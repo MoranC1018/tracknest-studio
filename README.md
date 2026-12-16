@@ -1,2 +1,3 @@
-# tracknest-studio
-Tracknest Studio: a native, voice-first music production workstation.
+# Tracknest Studio
+
+Tracknest is a native, voice-first music production workstation in development.
