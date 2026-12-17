@@ -4,7 +4,7 @@ The product goal is an audio workshop where a musician can finish a vocal-led so
 
 ## What works and what still requires another tool
 
-**Baseline** covers the private 0.2.0-rc5 build. The middle column names the work through 0.2.0-rc27 or the next priority when marked planned. The final column records open work. A check in the offline suite establishes a repeatable file or sample result. Input quality, discoverability and listening still require a person.
+**Baseline** covers the private 0.2.0-rc5 build. The middle column names the work through the current development revision or the next priority when marked planned. The final column records open work. A check in the offline suite establishes a repeatable file or sample result. Input quality, discoverability and listening still require a person.
 
 | Task | Available at baseline | Current capability | Open work in likely order of use |
 | --- | --- | --- | --- |

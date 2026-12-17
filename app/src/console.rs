@@ -16,6 +16,9 @@ fn meter(ui: &mut Ui, level: device::Level, h: f32) {
     let painter = ui.painter_at(rect);
     let position = |db: f32| rect.bottom() - h * ((db + 60.) / 66.).clamp(0., 1.);
     for mark in [-48, -36, -24, -18, -12, -6, 0] {
+        if h < 137. && mark % 12 != 0 {
+            continue;
+        }
         let y = position(mark as f32);
         painter.hline(rect.x_range(), y, Stroke::new(0.75_f32, EDGE));
         painter.text(
@@ -214,9 +217,6 @@ impl Studio {
                 m.pan = 0.
             }
         });
-        self.show_peak(ui, id);
-        let fader_area = ui.scope(|ui| fader(ui, &mut m.db, level, h)).response.rect;
-        self.mark(format!("level-{id}"), fader_area);
         if delay_lane {
             let b = ui.add_sized(
                 [138., 22.],
@@ -244,6 +244,9 @@ impl Studio {
                 .prefix("Reverb send "),
         );
         self.mark(format!("reverb-send-{id}"), room.rect);
+        self.show_peak(ui, id);
+        let fader_area = ui.scope(|ui| fader(ui, &mut m.db, level, h)).response.rect;
+        self.mark(format!("level-{id}"), fader_area);
         if self.advanced {
             ui.separator();
             overline(ui, "CHANNEL EQ");
@@ -308,15 +311,16 @@ impl Studio {
         ui.add_space(2.);
         hint(ui, "Post fader · dBFS");
         ui.add_space(3.);
-        self.show_peak(ui, 0);
-        fader(ui, &mut db, self.levels.main, h);
-        ui.add(
+        let ret_ctl = ui.add(
             DragValue::new(&mut ret)
                 .range(-90.0..=12.)
                 .speed(0.1)
                 .prefix("Return ")
                 .suffix(" dB"),
         );
+        self.mark("return-level", ret_ctl.rect);
+        self.show_peak(ui, 0);
+        fader(ui, &mut db, self.levels.main, h);
         if self.advanced {
             ui.separator();
             overline(ui, "SHARED RETURN");

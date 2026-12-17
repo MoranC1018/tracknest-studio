@@ -372,7 +372,7 @@ impl Outputs {
 pub struct Renderer {
     outputs: Outputs,
     // This counter advances while looping. A playhead rewind must not
-    // reverse gain smoothing or clear the shared delay.
+    // reverse gain smoothing or clear the shared effects.
     clock: u64,
     musical_time: crate::automation::Clock,
     ready: Ready,

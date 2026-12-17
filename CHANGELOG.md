@@ -3,13 +3,9 @@
 ## Unreleased
 
 - Keep the opened project intact when an edit requires a newer format. Save As asks for a separate name. Unknown future formats show both versions before any editable load.
-
 - Set room decay, pre-delay and damping, and adjust delay time, tempo sync and feedback in Mixer. Route both effects in parallel or series. Separate sends, processor levels, EQ bypass and compressor order use project format 15. Tail-enabled exports follow the effects up to one minute.
-
 - Play seven more synthesized sounds with velocity-sensitive resonances. Brush Snare and Frame Drum also work in the drum grid. Earlier instruments keep their original IDs and sound.
-
 - Load key-mapped WAV recordings as playable instruments in Create. Apply them to editable melodies, set strum time and direction, then save the samples with the song. These features require project format 14.
-
 - Dragging a note straight up or down now keeps its exact start time, including the small timing differences in a sung phrase. Moving it sideways still snaps it to the grid.
 - Fixed missed Save, Undo and Redo shortcuts when you release the modifier before the next screen refresh. Text fields keep their own undo history.
 - Find now uses the Shift key state at the moment you press Enter. A quick Shift+Enter on Deep Copy replaces the selected clip or group without leaving a second part playing over it.

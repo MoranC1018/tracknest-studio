@@ -34,6 +34,17 @@ fn effects_are_directly_reachable_and_each_drag_undoes_once() {
         r.drag(a, a + egui::vec2(41., 0.));
         assert!(r.app.session.p.track(lead).unwrap().mix.reverb > 0.);
         press(&mut r, "mix-effects");
+        for key in [
+            format!("reverb-send-{lead}"),
+            format!("delay-send-{lead}"),
+            "return-level".into(),
+        ] {
+            let rect = r.hit(&key).unwrap();
+            assert!(
+                rect.bottom() < h - 38.,
+                "{key} hidden under footer {rect:?}"
+            );
+        }
         for k in [
             "echo-enable",
             "echo-time",
@@ -67,6 +78,8 @@ fn effects_are_directly_reachable_and_each_drag_undoes_once() {
             r.app.session.p.effects.order,
             crate::effects::Order::DelayThenRoom
         );
+        press(&mut r, "room-enable");
+        assert!(r.app.session.p.effects.reverb_on);
         capture(
             &mut r,
             if w < 1000. {
