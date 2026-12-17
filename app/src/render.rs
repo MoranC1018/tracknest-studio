@@ -257,17 +257,23 @@ pub struct Renderer {
 }
 impl Renderer {
     pub fn new(p: &Project, tail: u64) -> Result<Self> {
-        Self::build(p, tail, false)
+        Self::build(p, tail, false, None)
     }
     /// Isolated block renders start at the item's audible boundary without song-length pre-roll.
     pub fn isolated(p: &Project, tail: u64) -> Result<Self> {
-        Self::build(p, tail, true)
+        Self::build(p, tail, true, None)
     }
-    fn build(p: &Project, tail: u64, isolated: bool) -> Result<Self> {
+    /// Silence only the selected song event at the punch boundary. Building
+    /// a new placement or shortening its span would move the original fades.
+    pub(crate) fn guide(p: &Project, main: Option<Id>, at: u64) -> Result<Self> {
+        Self::build(p, 0, true, main.map(|id| (id, at)))
+    }
+    fn build(p: &Project, tail: u64, isolated: bool, cut: Option<(Id, u64)>) -> Result<Self> {
         p.validate()?;
         let classic = p.legacy;
         let mut plan = Plan {
             p,
+            cut,
             channels: vec![],
             events: vec![],
             first: u64::MAX,
@@ -468,6 +474,7 @@ impl Renderer {
 }
 struct Plan<'a> {
     p: &'a Project,
+    cut: Option<(Id, u64)>,
     channels: Vec<Channel>,
     events: Vec<Event>,
     first: u64,
@@ -562,7 +569,10 @@ impl Plan<'_> {
                     channel,
                     start,
                     off: end,
-                    until: end,
+                    until: self
+                        .cut
+                        .filter(|(id, _)| *id == c.id && path.is_empty())
+                        .map_or(end, |(_, at)| at.min(end)),
                     sound,
                     mono_pan,
                     env,

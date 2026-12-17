@@ -38,6 +38,16 @@ Audio must be 8 to 192 kHz. Imports have a two-hour limit and use temporary loca
 4. In **Arrange**, select a song-level audio clip. Type a **Start frame** at 48,000 frames per second, or use **−** and **+** to move one frame. Hold Shift for 1 ms. The clip stays locked to this time across tempo changes. Inside a group, edit its relative musical position instead.
 5. You can also drag the block onto a track or use **Place at cursor**. These use the chosen position. The first placement replaces the pending cue. Undo restores it. Save a separate copy first if you want to keep the unplaced cue.
 
+### Sing a line again or loop a passage
+
+1. To keep a good vocal and try a different phrase, click its audio clip in the song and choose **Punch in**. For a new part, set the playhead and choose **Record → Punch / repeat**. Change the bar count to set a new window from the playhead. **Single take** returns to ordinary recording into Blocks.
+2. Drag on the ruler in either direction. **Snap to beats** follows the song tempo. Type **In** and **Out** as times or turn on **Frames** for exact song positions. Out is the first frame outside the passage. Allow some room for breaths and fades. Choose one to eight passes, up to two minutes of recorded audio in total.
+3. Put on headphones. **Four clicks** counts you in once. **Backing** plays up to one preceding bar once, including the selected voice if audible. At In the guide omits that placement. Other clips and effect tails can still sound. **Hear guide** rehearses all passes without opening the microphone. Check the entry and the hard loop back to In.
+4. Use **Check devices** and select the input channels. **Start recording** opens the input. It stays open through the lead-in and passes. The project retains only the dry audio between the chosen boundaries. No microphone sound goes to the speakers. Use **Stop + keep**, Space or Escape to keep a partial last pass. **Discard all passes** requires confirmation.
+5. Tracknest puts each pass on a separate track at In. When punching over a clip, the original stays as it was and new placements start muted. With a new part, only the first pass starts unmuted. Choose **Comp takes** while the clips are selected. After reopening, click the main take and Shift-click the alternatives. One song undo removes the entire recording operation. If insertion fails, **Save take as WAV** keeps all passes in order in one continuous file.
+
+The punch range and number of passes belong to the current setup. The recorded tracks persist. The clocks use the device rates. Physical I/O delay and drift can affect alignment. Check **Start frame** on each pass before comping. A time shift cannot recover sound outside the recorded window. In groups use an ordinary single take or return to the song to punch.
+
 ### Keep the best parts of different takes
 
 1. Place the takes where they belong in the song. They must overlap. Select the main audio clip in **Arrange**, then choose **Comp takes**. Add another recording with **+ Add take**, or Shift-click alternatives before opening the editor. The first selection sets the result's length, track mix and volume automation.

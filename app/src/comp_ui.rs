@@ -107,6 +107,27 @@ impl Draft {
             close: false,
         })
     }
+    // Use a short, unique source name consistently from recording to the
+    // phrase strip and precision editor. Repeated or long names get numbers.
+    fn lane_tag(&self, index: usize) -> String {
+        if index == 0 {
+            return "Main".into();
+        }
+        let label = &self.lanes[index].label;
+        if !label.trim().is_empty()
+            && !label.eq_ignore_ascii_case("main")
+            && label.chars().count() <= 12
+            && !self
+                .lanes
+                .iter()
+                .enumerate()
+                .any(|(i, l)| i != index && l.label.eq_ignore_ascii_case(label))
+        {
+            label.clone()
+        } else {
+            format!("Take {}", index + 1)
+        }
+    }
     fn window(&self) -> Range<u64> {
         if !self.whole {
             if let Some(Selection { area, .. }) = &self.selected {
@@ -597,10 +618,10 @@ impl Studio {
             let color = accent(lane);
             launch.rect_filled(block, 3., color);
             if block.width() > 40. {
-                launch.text(
+                launch.with_clip_rect(block).text(
                     block.center(),
                     Align2::CENTER_CENTER,
-                    format!("Take {}", lane + 1),
+                    clipped(&d.lane_tag(lane), ((block.width() - 6.) / 7.5) as usize),
                     FontId::proportional(13.),
                     BASE,
                 );
@@ -667,7 +688,10 @@ impl Studio {
             }
         }
         let height = (ui.available_height() - 181.).max(119.);
-        let row_height = (height / d.lanes.len().max(2) as f32 - 6.).clamp(53., 198.);
+        let rows = d.lanes.len().max(2) as f32;
+        let row_height = ((height - ui.spacing().item_spacing.y * (rows - 1.)) / rows)
+            .floor()
+            .clamp(53., 198.);
         let mut new_area = None;
         let mut selected_pick = None;
         let mut remove = None;
@@ -682,10 +706,14 @@ impl Studio {
                     if !ui.is_rect_visible(r) {
                         continue;
                     }
-                    let tag = if index == 0 {
-                        "Main".into()
+                    let tag = d.lane_tag(index);
+                    let detail = if tag == lane.label {
+                        format!(
+                            "{:.3} s",
+                            (lane.span.end - lane.span.start) as f64 / RATE as f64
+                        )
                     } else {
-                        format!("Take {}", index + 1)
+                        clipped(&lane.label, 16)
                     };
                     let color = accent(index);
                     let art = ui.painter_at(r);
@@ -702,10 +730,14 @@ impl Studio {
                         FontId::proportional(14.),
                         color,
                     );
-                    art.text(
+                    art.with_clip_rect(Rect::from_min_size(
+                        r.left_top(),
+                        vec2(LEFT - 40., r.height()),
+                    ))
+                    .text(
                         r.left_center() + vec2(10., 10.),
                         Align2::LEFT_CENTER,
-                        clipped(&lane.label, 18),
+                        detail,
                         FontId::proportional(13.),
                         TEXT,
                     );
@@ -750,17 +782,24 @@ impl Studio {
                         });
                     }
                     if index > 0 && !d.action.picks.iter().any(|p| p.clip == lane.id) {
-                        let remove_btn = ui
-                            .put(
-                                Rect::from_center_size(
-                                    r.left_center() + vec2(138., 0.),
-                                    vec2(24., 23.),
-                                ),
-                                Button::new("×"),
-                            )
-                            .on_hover_text(
-                                "Remove this lane from the draft. Keep the original clip.",
-                            );
+                        // The lane already owns its row. Putting a widget
+                        // on the parent moves its cursor to the button's
+                        // bottom and pulls the next take over this one.
+                        let bounds = Rect::from_center_size(
+                            r.left_center() + vec2(138., 0.),
+                            vec2(24., 23.),
+                        );
+                        let mut control = ui.new_child(
+                            egui::UiBuilder::new()
+                                .id_salt(("drop-take", lane.id))
+                                .max_rect(bounds)
+                                .layout(Layout::centered_and_justified(
+                                    egui::Direction::LeftToRight,
+                                )),
+                        );
+                        let remove_btn = control.add(Button::new("×")).on_hover_text(
+                            "Remove this lane from the draft. Keep the original clip.",
+                        );
                         self.mark(format!("comp-remove-{}", lane.id), remove_btn.rect);
                         if remove_btn.clicked() {
                             remove = Some(index);
@@ -937,14 +976,10 @@ impl Studio {
             if frames.clicked() {
                 d.frames = !d.frames;
             }
+            let tag = d.lane_tag(index);
             if let Some(selection) = &mut d.selected {
                 ui.separator();
                 let c = &mut selection.area;
-                let tag = if index == 0 {
-                    "Main".into()
-                } else {
-                    format!("Take {}", index + 1)
-                };
                 ui.colored_label(accent(index), tag);
                 let a = editor::trim_field(
                     ui,

@@ -2,6 +2,14 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc13
+
+1. Open **Morning Signal passes.nest**. Select **Take 01** and **Punch in**. Drag backwards across the first tempo change. Set In to **90017** and Out to **240030** with Frames enabled. Choose **Backing** and three passes. Use **Hear guide** on headphones. Verify a single lead-in, the selected voice dropping out, the remaining music and the hard repeat. The mic must stay off.
+2. Return to Arrange. Select Take 01 and Shift-click the three passes. Open **Comp takes**. Check four separate waveform rows and matching names after adding and removing an unused alternative. Choose frames **110003** to **214015** of **Pass 02** and a **5 ms** blend. Check undo, redo, save, reopen and the three slices against **Morning Signal punch.nest**. The partial Pass 03 has 49801 stereo frames at 44100 Hz.
+3. With consent, try **Record → Punch / repeat** from blank using headphones. Check Start, both meter lanes, the first and last transient of each pass, stop mid-pass and a second run that completes automatically. Compare a click lead to a backing lead. Verify that each source is separate and unaltered, the first pass plays, the rest start muted and one undo removes the stack. Repeat over an existing recording. Only the chosen placement should drop out in the guide, and its original mute state should survive the recording.
+4. Repeat with different input and output clocks and an independent wired timing reference. Log real offsets, drift, overflows, underruns and subjective transition quality. Try a device disconnect with a disposable project and verify retention or rescue of the partial audio. These require physical testing.
+5. The silent rehearsal checks all 325450 retained stereo frames at 44100 Hz, the reopened comp stem, three independent clip files, seven aligned tracks plus one wet return, and decoded 24-bit WAV and FLAC. It uses generated signals. It cannot establish acoustic quality or physical device timing.
+
 ## Changes to check in 0.2.0-rc12
 
 1. Open **Two performances.nest**. Select **Take 01** first, Shift-click **Take 02** and choose **Comp takes**. Repeat via **+ Add take**. Check the undo scope and cancel confirmation. At compact width, use Tab and Enter to select a lane, switch to **Frames**, type a boundary and try creating a track before applying the edit.

@@ -57,6 +57,15 @@ pub(super) fn trim_field(
         .on_hover_text("Drag to trim or enter minutes and seconds, such as 1:02.5 or 62.5.")
     }
 }
+pub(super) fn bars_field(ui: &mut Ui, value: &mut u64) -> egui::Response {
+    ui.add(
+        DragValue::new(value)
+            .range(1..=32)
+            .update_while_editing(false)
+            .custom_formatter(|n, _| plural(n as usize, "bar"))
+            .custom_parser(|s| s.split_whitespace().next()?.parse().ok()),
+    )
+}
 fn select_input(ui: &mut Ui, side: &str, index: &mut usize, channels: usize) {
     ui.label(side);
     ComboBox::from_id_salt(("input-port", side))
@@ -113,13 +122,49 @@ fn paint_cell(g: &mut Gesture, key: u8, tick: u64, step: u64, duration: u64) {
     g.old = Some((key, tick));
 }
 impl Studio {
+    fn record_button(&mut self, ui: &mut Ui) {
+        let ok = self
+            .endpoint
+            .as_ref()
+            .is_some_and(|info| info.check_route(info, self.input_route).is_ok());
+        let b = ui.add_enabled(
+            ok && !self.active(),
+            Button::new(RichText::new("Start recording").strong().color(BASE))
+                .fill(CORAL)
+                .min_size(vec2(0., 30.)),
+        );
+        self.mark("record-confirm", b.rect);
+        if b.clicked() {
+            self.record()
+        }
+    }
     fn microphone(&mut self, ui: &mut Ui) {
         use capture::InputRoute as Route;
-        ui.heading("Record a part");
-        hint(
-            ui,
-            "Use headphones. The microphone stays off until you start recording.",
-        );
+        if self.punch.is_some() && self.scope() != 0 {
+            self.punch = None;
+        }
+        if self.punch.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("Record a part");
+                if self.scope() == 0 {
+                    ui.separator();
+                    let b = ui.button("Punch / repeat").on_hover_text(
+                        "Choose the passage to record on new tracks. Loop for several takes.",
+                    );
+                    self.mark("punch-mode", b.rect);
+                    if b.clicked() {
+                        self.start_punch(None);
+                    }
+                }
+            });
+            hint(
+                ui,
+                "Use headphones. The microphone stays off until you start recording.",
+            );
+        }
+        if self.punch.is_some() {
+            self.punch_setup(ui);
+        }
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -142,7 +187,24 @@ impl Studio {
                     }
                 }
             }
-            ui.add(DragValue::new(&mut self.bars).range(1..=32).suffix(" bars"));
+            if let Some(setup) = self.punch {
+                if let Ok(plan) = setup.validate(self) {
+                    let preview = ui
+                        .add_enabled(!self.active(), Button::new("Hear guide"))
+                        .on_hover_text("Play the lead-in and all passes with the mic off.");
+                    self.mark("punch-preview", preview.rect);
+                    if preview.clicked() && !self.silent {
+                        let res = Device::preview_passes(&self.session, plan.request());
+                        self.start_audio(res, Transport::Preview);
+                    }
+                    self.record_button(ui);
+                    if self.endpoint.is_none() {
+                        hint(ui, "Check devices to enable recording.")
+                    }
+                }
+                return;
+            }
+            bars_field(ui, &mut self.bars);
             let at = self.view.at + self.view.cursor;
             match device::record_range(&self.session.p, at, self.bars) {
                 Ok((_, n)) => {
@@ -154,20 +216,7 @@ impl Studio {
                             bars(at)
                         ),
                     );
-                    let route_ok = self
-                        .endpoint
-                        .as_ref()
-                        .is_some_and(|info| info.check_route(info, self.input_route).is_ok());
-                    let b = ui.add_enabled(
-                        route_ok && !self.active(),
-                        Button::new(RichText::new("Start recording").strong().color(BASE))
-                            .fill(CORAL)
-                            .min_size(vec2(0., 30.)),
-                    );
-                    self.mark("record-confirm", b.rect);
-                    if b.clicked() {
-                        self.record()
-                    }
+                    self.record_button(ui);
                 }
                 Err(e) => {
                     ui.colored_label(CORAL, e);
@@ -289,16 +338,21 @@ impl Studio {
             .show(ui, |ui| {
                 let Some(mut block) = self.session.p.blocks.get(&self.focus).cloned() else {
                     ui.add_space(4.);
-                    ui.heading("Create a block");
-                    hint(
-                        ui,
-                        "Sing one part at a time, draw a pattern or bring your own recording.",
-                    );
-                    ui.add_space(10.);
+                    if self.punch.is_none() {
+                        ui.heading("Create a block");
+                        hint(
+                            ui,
+                            "Sing one part at a time, draw a pattern or bring your own recording.",
+                        );
+                        ui.add_space(10.);
+                    }
                     card().show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         self.microphone(ui);
                     });
+                    if self.punch.is_some() {
+                        return;
+                    }
                     ui.add_space(5.);
                     card().show(ui, |ui| {
                         ui.set_min_width(ui.available_width());

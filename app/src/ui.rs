@@ -329,12 +329,29 @@ impl Studio {
             let pos = d.elapsed();
             ui.colored_label(
                 CORAL,
-                if pos < d.lead {
+                if let Some(plan) = d.passage {
+                    if pos < d.lead {
+                        if plan.range.lead == crate::punch::Lead::Backing {
+                            format!("LEAD-IN   {}", time(d.lead - pos))
+                        } else {
+                            format!("COUNT IN   {}", 4 - pos * 4 / d.lead)
+                        }
+                    } else {
+                        let t = pos - d.lead;
+                        format!(
+                            "PASS {} / {}   {}",
+                            (1 + t / plan.period()).min(u64::from(plan.range.passes)),
+                            plan.range.passes,
+                            time(t % plan.period())
+                        )
+                    }
+                } else if pos < d.lead {
                     format!("COUNT IN   {}", 4 - pos * 4 / d.lead)
                 } else {
                     format!("RECORDING   {}", time(pos - d.lead))
                 },
             );
+            let multi = d.passage.is_some_and(|p| p.range.passes > 1);
             if self.discard_pending {
                 if ui.button("Keep recording").clicked() {
                     self.discard_pending = false;
@@ -345,13 +362,26 @@ impl Studio {
                     self.stop(false);
                 }
             } else {
-                let discard = ui.button("Discard take");
+                let discard = ui.button(if multi {
+                    "Discard all passes"
+                } else {
+                    "Discard take"
+                });
                 self.mark("discard-take", discard.rect);
                 if discard.clicked() {
                     self.discard_pending = true;
                 }
             }
-            hint(ui, "Space or Esc stops and keeps the take.");
+            if ui.available_width() > 240. {
+                hint(
+                    ui,
+                    if multi {
+                        "Space or Esc keeps all passes."
+                    } else {
+                        "Space or Esc stops and keeps the take."
+                    },
+                );
+            }
             return;
         }
         if ui
@@ -379,6 +409,7 @@ impl Studio {
         if b.on_hover_text("Prepare a take in Create. The mic remains off.")
             .clicked()
         {
+            self.punch = None;
             self.page = Page::Create;
             self.focus = 0;
             self.grid.gesture = None

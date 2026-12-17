@@ -129,6 +129,9 @@ def verify_masters(proof, report):
     comp = decode(proof / "Comp/Delivery.wav")
     if len(comp) != 6*384000 or comp != decode(proof / "Comp/Delivery.flac"):
         raise ValueError("The comp delivery differs in 24-bit WAV and FLAC")
+    punches = decode(proof / "Punch/Delivery.wav")
+    if len(punches) != 6*384000 or punches != decode(proof / "Punch/Delivery.flac"):
+        raise ValueError("The punch-in comp differs in 24-bit WAV and FLAC")
     recorded = decode(proof / "Recording/Delivery.wav")
     if len(recorded) != 6*336000 or recorded != decode(proof / "Recording/Delivery.flac"):
         raise ValueError("The corrected stereo take differs in 24-bit WAV and FLAC")
@@ -153,6 +156,7 @@ def verify_masters(proof, report):
             "automation_pcm_s24le_sha256": hashlib.sha256(automation).hexdigest(),
             "recorded_pcm_s24le_sha256": hashlib.sha256(recorded).hexdigest(),
             "comp_pcm_s24le_sha256": hashlib.sha256(comp).hexdigest(),
+            "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
             "integrated_lufs": lufs, "true_peak_dbtp": dbtp,
             "loudness_tolerance_lu": 0.2, "true_peak_tolerance_db": 0.3}
@@ -304,8 +308,21 @@ def main():
             or (proof / "Comp/Two performances.nest").read_bytes()[:8] != b"TRACKN06"
             or (proof / "Comp/Morning Signal.nest").read_bytes()[:8] != b"TRACKN06"):
         raise ValueError("Take selections, fades, individual clips or delivery differ")
-    for view in ["Select takes", "Choose phrases", "Hard cut", "Comp track"]:
-        shutil.copy2(proof / "Comp" / (view+".png"),proof / (view+".png"))
+    punches = report["punch"]
+    if (punches["hardware"] is not False or punches["source_frames_checked"] is not True
+            or punches["rate"] != 44100 or punches["tempo"] != [96,120] or punches["frames"] != 384000
+            or punches["from"] != 90017 or punches["to"] != 240030 or punches["lead"] != 90017
+            or punches["guide_frames"] != 496177 or punches["cuts"] != [0,137825,275649,325450]
+            or punches["passes"] != 3 or punches["dry_frames"] != 325450 or punches["partial_frames"] != 49801
+            or punches["chosen_pass"] != 2 or punches["phrase"] != [110003,214015]
+            or punches["pieces"] != [[0,110124],[109883,214136],[213895,384000]]
+            or punches["tracks"] != 7 or punches["media"] != 4
+            or not 0 <= punches["sample_error"] < 2e-6 or not 0 <= punches["stem_error"] < 2e-6
+            or (proof / "Punch/Morning Signal passes.nest").read_bytes()[:8] != b"TRACKN06"
+            or (proof / "Punch/Morning Signal punch.nest").read_bytes()[:8] != b"TRACKN06"):
+        raise ValueError("Punch timing, pass retention or edited delivery changed")
+    for view in ["Choose range", "Third pass", "Recordings", "Punch comp"]:
+        shutil.copy2(proof / "Punch" / (view+".png"),proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -316,10 +333,10 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Select takes": "At 980 x 640, locate Comp takes on a song audio clip. Check the inspector and mute controls.",
-            "Choose phrases": "Find the two chosen phrases, four crossfades, exact range fields, copy mode and the choice to mute originals.",
-            "Hard cut": "Compare the zoomed second phrase and absence of crossfade markers. Check whole-take and backing previews.",
-            "Comp track": "At 1340 x 940, compare the five editable clips to the two intact muted recordings. Check the precise fade and trim.",
+            "Choose range": "Check the wave selection, exact punch points, three passes, backing lead-in and explicit mic start.",
+            "Third pass": "Compare the pass and total clocks. Confirm the partial third pass and independent stereo meters.",
+            "Recordings": "Check the unchanged lead, muted alternatives, tempo change and selection for comping.",
+            "Punch comp": "Verify that all four rows stay distinct. Follow Pass 02 from its waveform to the chosen phrase and both joins.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -332,7 +349,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -368,7 +385,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 11:
+    if len(installed_examples) != 13:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

@@ -14,7 +14,7 @@ const LENGTH: u64 = 384000;
 const PICKS: [(u64, u64); 2] = [(48000, 144000), (240000, 336000)];
 const RAMP: u64 = 240;
 
-fn line(rate: u32, alternate: bool) -> Vec<f32> {
+pub(super) fn line(rate: u32, alternate: bool) -> Vec<f32> {
     let pitches = [
         64., 67., 69., 71., 69., 67., 64., 62., 64., 71., 72., 74., 71., 67., 64.,
     ];
@@ -50,7 +50,7 @@ fn line(rate: u32, alternate: bool) -> Vec<f32> {
         })
         .collect()
 }
-fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
+pub(super) fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
     for pressed in [true, false] {
         r.frame(vec![Event::Key {
             key,
@@ -61,7 +61,7 @@ fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
         }]);
     }
 }
-fn type_in(r: &mut Rig, field: &str, value: &str) -> Result<()> {
+pub(super) fn type_in(r: &mut Rig, field: &str, value: &str) -> Result<()> {
     r.press(field)?;
     key(r, Key::A, Modifiers::COMMAND);
     r.frame(vec![Event::Text(value.into())]);
@@ -70,7 +70,7 @@ fn type_in(r: &mut Rig, field: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-fn record(r: &mut Rig, data: &[f32], rate: u32, first: bool) -> Result<Id> {
+pub(super) fn record(r: &mut Rig, data: &[f32], rate: u32, first: bool) -> Result<Id> {
     r.press(if first { "blank-record" } else { "prepare" })?;
     r.app.checked_ports(device::Endpoints {
         input: "Generated voice".into(),
@@ -109,7 +109,7 @@ fn record(r: &mut Rig, data: &[f32], rate: u32, first: bool) -> Result<Id> {
     )?;
     Ok(clip)
 }
-fn add_backing(s: &mut Session) -> Result<()> {
+pub(super) fn add_backing(s: &mut Session) -> Result<()> {
     let keys = s.apply(Command::Create(Block::notes(
         "Open chords",
         "soft-keys",

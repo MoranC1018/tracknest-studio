@@ -1,5 +1,13 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc13 | Private Windows x64 candidate | 17 December 2026
+
+- Use **Punch in** on a song recording or **Punch / repeat** from Create. Drag a range, snap to beats or type exact boundaries. Rehearse a four-click or backing lead-in and record up to eight passes with one explicit start.
+- Keep every pass, including an early stop, on an independent track at the same song frame. The original stays intact. Open **Comp takes** with the stack selected. Undo the entire recording operation or recover a failed insertion as one continuous float WAV.
+- Keep the stereo input clock continuous between passes. Correct an end-of-window rounding error and preserve even one remaining sample at high input rates.
+- Keep unused take controls from overlapping later waveforms. Use the same short, unique names throughout comping and show the number of selected placements on Remove.
+- Compare **Morning Signal passes.nest** with **Morning Signal punch.nest**. The project format is unchanged. Live device timing and listening remain open checks.
+
 ## 0.2.0-rc12 | Private Windows x64 candidate | 17 December 2026
 
 - Combine phrases from overlapping song clips in **Comp takes**. Compare against the main performance, with or without backing. Drag, type exact positions or use Tab and Enter. Choose cuts or short crossfades.

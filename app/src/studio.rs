@@ -30,6 +30,8 @@ mod console;
 mod editor;
 #[path = "files.rs"]
 mod files;
+#[path = "punch_ui.rs"]
+mod punch_ui;
 #[path = "recording.rs"]
 mod recording;
 #[path = "ui.rs"]
@@ -305,6 +307,7 @@ pub struct Studio {
     input_route: capture::InputRoute,
     take_cues: BTreeMap<Id, recording::TakeCue>,
     bars: u64,
+    punch: Option<punch_ui::Setup>,
     started: Instant,
     looping: bool,
     levels: Levels,
@@ -364,6 +367,7 @@ impl Studio {
             input_route: Default::default(),
             take_cues: BTreeMap::new(),
             bars: 4,
+            punch: None,
             started: Instant::now(),
             looping: false,
             levels: Levels::default(),
@@ -499,7 +503,9 @@ impl Studio {
             Command::Master { db, return_db } => Some(Change::Output(*db, *return_db)),
             _ => None,
         };
-        if self.recording() && live.is_none() {
+        if self.recording()
+            && (live.is_none() || self.device.as_ref().is_some_and(|d| d.passage.is_some()))
+        {
             self.warn("Finish recording before changing the arrangement.");
             return None;
         }
@@ -910,9 +916,15 @@ impl Studio {
             return;
         };
         let at = self.view.at + self.view.cursor;
-        let res = self.monitor_score().and_then(|score| {
-            Device::record_routed(&score, at, self.bars, endpoints, self.input_route)
-        });
+        let res = if let Some(setup) = self.punch {
+            setup.validate(self).and_then(|_| {
+                Device::record_passes(&self.session, setup.range, endpoints, self.input_route)
+            })
+        } else {
+            self.monitor_score().and_then(|score| {
+                Device::record_routed(&score, at, self.bars, endpoints, self.input_route)
+            })
+        };
         self.reset_at = self.view.cursor;
         self.start_audio(res, Transport::Recording);
     }
@@ -951,6 +963,7 @@ impl Studio {
         let Some(d) = self.device.take() else { return };
         let issue = d.error();
         let origin = d.start;
+        let passage = d.passage;
         let drops = d.underruns();
         let take = d.stop_measured();
         self.discard_pending = false;
@@ -958,8 +971,15 @@ impl Studio {
         if self.transport == Transport::Recording {
             self.view.cursor = self.reset_at
         }
-        match take {
-            Ok(Some((audio, level))) if keep_take => {
+        match (take, passage) {
+            (Ok(Some((audio, level))), Some(plan)) if keep_take => {
+                if let Err(reason) = self.keep_passes(plan, &audio, level) {
+                    self.held_take = Some(HeldTake { audio, reason });
+                    self.warn("Passes still in memory. Save the complete recording as a WAV before leaving.");
+                    return;
+                }
+            }
+            (Ok(Some((audio, level))), _) if keep_take => {
                 let name = format!("Take {:02}", self.session.p.media.len() + 1);
                 let song = self.scope() == 0;
                 let inserted = self.session.transaction(|p| {
@@ -1002,10 +1022,11 @@ impl Studio {
                     }
                 }
             }
-            Ok(Some(_)) => self.tell("Take discarded."),
-            Ok(None) => self.tell("Stopped."),
-            Err(e) if keep_take => self.warn(e),
-            Err(_) => self.tell("Capture cancelled."),
+            (Ok(Some(_)), Some(_)) => self.tell("Passes discarded."),
+            (Ok(Some(_)), _) => self.tell("Take discarded."),
+            (Ok(None), _) => self.tell("Stopped."),
+            (Err(e), _) if keep_take => self.warn(e),
+            (Err(_), _) => self.tell("Capture cancelled."),
         }
         if let Some(e) = issue {
             self.warn(e)
@@ -1034,13 +1055,15 @@ impl Studio {
             }
             self.levels = levels;
         }
-        let timeout = if self.recording() {
+        let timeout = if !self.recording() {
+            Duration::MAX
+        } else if let Some(plan) = d.passage {
+            Duration::from_secs(6 + (plan.lead() + plan.duration()).div_ceil(u64::from(RATE)))
+        } else {
             let (a, b) =
                 device::record_range(&self.session.p, self.view.at + self.reset_at, self.bars)
                     .unwrap_or((0, RATE as u64 * 120));
             Duration::from_secs(6 + (a + b) / RATE as u64)
-        } else {
-            Duration::MAX
         };
         if d.done() || self.started.elapsed() > timeout {
             let was_song = self.transport == Transport::Song;
@@ -1050,7 +1073,9 @@ impl Studio {
                 self.view.cursor = self.reset_at;
             }
             if timed && self.held_take.is_none() {
-                self.warn("Recording timed out. Check Blocks for a partial take and review the input device.")
+                self.warn(
+                    "Recording timed out. Check for partial takes and review the input device.",
+                )
             }
         }
     }
@@ -1462,3 +1487,7 @@ mod take_safety {
         assert_eq!(r.app.session.p.media.values().next().unwrap().frames, 4800);
     }
 }
+
+#[cfg(test)]
+#[path = "punch_control_tests.rs"]
+mod punch_controls;

@@ -165,9 +165,15 @@ impl Studio {
         let verified = self.endpoint.as_ref().ok_or("No simulated layout")?;
         verified.check_route(verified, self.input_route)?;
         let at = self.view.at + self.view.cursor;
-        let (lead, duration) = device::record_range(&self.session.p, at, self.bars)?;
-        let device = Device::fixture_channels(
-            self.session.p.frame(at),
+        let plan = self.punch.map(|setup| setup.validate(self)).transpose()?;
+        let (start, lead, duration) = if let Some(guide) = plan {
+            (guide.range.from, guide.lead(), guide.duration())
+        } else {
+            let (lead, duration) = device::record_range(&self.session.p, at, self.bars)?;
+            (self.session.p.frame(at), lead, duration)
+        };
+        let mut device = Device::fixture_channels(
+            start,
             lead,
             duration,
             verified.input_rate,
@@ -175,6 +181,7 @@ impl Studio {
             self.input_route,
             samples,
         )?;
+        device.passage = plan;
         self.reset_at = self.view.cursor;
         self.start_audio(Ok(device), Transport::Recording);
         Ok(())
@@ -185,6 +192,8 @@ impl Studio {
             return;
         };
         let cue = device.elapsed() < device.lead;
+        let passage = device.passage;
+        let backing = passage.is_some_and(|plan| plan.range.lead == crate::punch::Lead::Backing);
         let level = snapshot.lanes[0].0;
         let pair = snapshot.lanes.len() == 2;
         let start = self.view.at + self.reset_at;
@@ -193,18 +202,37 @@ impl Studio {
         let progress = level.frames as f32 / level.capacity as f32;
         ui.add_space(8.);
         ui.horizontal(|ui| {
-            ui.heading(format!("Take {:02}", self.session.p.media.len() + 1));
-            ui.separator();
-            hint(
-                ui,
-                format!(
-                    "{} Hz   /   {}   /   {} bars   /   From {}",
-                    level.rate,
-                    snapshot.route.title(),
-                    self.bars,
-                    bars(start)
-                ),
-            );
+            if let Some(plan) = passage {
+                let current = plan
+                    .boundaries(level.rate)
+                    .unwrap_or_default()
+                    .partition_point(|cut| *cut <= level.frames)
+                    .min(plan.range.passes as usize);
+                ui.heading(format!("Pass {current} of {}", plan.range.passes));
+                ui.separator();
+                hint(
+                    ui,
+                    format!(
+                        "{} Hz   /   {}   /   {} per pass",
+                        level.rate,
+                        snapshot.route.title(),
+                        time(plan.period())
+                    ),
+                );
+            } else {
+                ui.heading(format!("Take {:02}", self.session.p.media.len() + 1));
+                ui.separator();
+                hint(
+                    ui,
+                    format!(
+                        "{} Hz   /   {}   /   {}   /   From {}",
+                        level.rate,
+                        snapshot.route.title(),
+                        plural(self.bars as usize, "bar"),
+                        bars(start)
+                    ),
+                );
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!("{}  /  {}", time(frames), time(total)))
@@ -228,23 +256,49 @@ impl Studio {
             egui::Color32::from_rgb(44, 34, 41),
         );
         p.hline(outer.x_range(), wave.top(), Stroke::new(1.0_f32, EDGE));
-        let origin = self.session.p.frame(start);
-        for i in 0..self.bars {
-            let tick = start + i * BAR;
-            let offset = self.session.p.frame(tick).saturating_sub(origin);
-            let at = wave.left() + wave.width() * offset as f32 / total.max(1) as f32;
-            if at >= wave.right() {
-                break;
-            }
-            p.vline(at, wave.y_range(), Stroke::new(1.0_f32, EDGE));
-            if self.bars <= 16 || i % 2 == 0 {
+        if let Some(plan) = passage {
+            for i in 0..plan.range.passes {
+                let width = wave.width() / f32::from(plan.range.passes);
+                let at = wave.left() + width * f32::from(i);
+                let band = Rect::from_min_size(pos2(at, outer.top()), vec2(width, 24.));
+                self.mark(format!("punch-progress-{}", i + 1), band);
+                let active = now >= at && now < at + width;
+                let color = if active {
+                    CORAL
+                } else if now >= at + width {
+                    MINT
+                } else {
+                    MUTED
+                };
+                p.rect_filled(band.shrink2(vec2(1., 2.)), 3., color.gamma_multiply(0.12));
+                p.vline(at, wave.y_range(), Stroke::new(1.0_f32, EDGE));
                 p.text(
-                    pos2(at + 6., outer.top() + 12.),
-                    Align2::LEFT_CENTER,
-                    format!("{}", tick / BAR + 1),
-                    FontId::monospace(12.),
-                    MUTED,
+                    band.center(),
+                    Align2::CENTER_CENTER,
+                    format!("Pass {}", i + 1),
+                    FontId::proportional(13.),
+                    color,
                 );
+            }
+        } else {
+            let origin = self.session.p.frame(start);
+            for i in 0..self.bars {
+                let tick = start + i * BAR;
+                let offset = self.session.p.frame(tick).saturating_sub(origin);
+                let at = wave.left() + wave.width() * offset as f32 / total.max(1) as f32;
+                if at >= wave.right() {
+                    break;
+                }
+                p.vline(at, wave.y_range(), Stroke::new(1.0_f32, EDGE));
+                if self.bars <= 16 || i % 2 == 0 {
+                    p.text(
+                        pos2(at + 6., outer.top() + 12.),
+                        Align2::LEFT_CENTER,
+                        format!("{}", tick / BAR + 1),
+                        FontId::monospace(12.),
+                        MUTED,
+                    );
+                }
             }
         }
         for (index, (_, peaks)) in snapshot.lanes.iter().enumerate() {
@@ -302,7 +356,11 @@ impl Studio {
             p.text(
                 wave.center(),
                 Align2::CENTER_CENTER,
-                "Start singing after four beats",
+                if backing {
+                    "Backing lead-in"
+                } else {
+                    "Start singing after four beats"
+                },
                 FontId::proportional(25.),
                 TEXT,
             );
@@ -328,7 +386,12 @@ impl Studio {
                     hint(ui, format!("RMS   {}", dbfs(level.rms)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let label = if cue {
-                            "Waiting for downbeat".to_owned()
+                            if backing {
+                                "Waiting for In"
+                            } else {
+                                "Waiting for downbeat"
+                            }
+                            .to_owned()
                         } else {
                             format!("Take peak   {}", dbfs(level.peak))
                         };
@@ -392,7 +455,11 @@ impl Studio {
         ui.add_space(6.);
         hint(
             ui,
-            "Stop + keep adds a separate block. The count-in stays out of the recording.",
+            if passage.is_some() {
+                "Stop + keep saves each pass on a new track, including a partial last pass. The lead-in is excluded."
+            } else {
+                "Stop + keep adds a separate block. The count-in stays out of the recording."
+            },
         );
     }
 

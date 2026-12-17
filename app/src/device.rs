@@ -3,6 +3,7 @@
 use crate::{
     capture::{Capture, InputLevel, InputRoute},
     project::*,
+    punch::{input_frame, Lead, Prepared, Punch},
     render::Renderer,
 };
 use cpal::{
@@ -137,7 +138,7 @@ pub fn record_range(p: &Project, at: u64, bars: u64) -> Result<(u64, u64)> {
             "The project is full. Save it and start a new session before recording.".into(),
         );
     }
-    if !(1..=32).contains(&bars) || at > END {
+    if !(1..=32).contains(&bars) || at > END - bars * BAR {
         return Err("Choose 1 to 32 bars within the timeline".into());
     }
     let lead = (RATE as f64 * 240. / p.bpm(at) as f64).round() as u64;
@@ -152,6 +153,8 @@ pub fn record_range(p: &Project, at: u64, bars: u64) -> Result<(u64, u64)> {
 struct Adapter {
     render: Renderer,
     origin: Option<crate::render::LoopOrigin>,
+    passage: Option<Prepared>,
+    pickup: Option<crate::render::LoopOrigin>,
     lead: u64,
     rate: u64,
     n: u64,
@@ -179,6 +182,8 @@ impl Adapter {
         Ok(Self {
             render,
             origin: None,
+            passage: None,
+            pickup: None,
             lead,
             rate: rate as u64,
             n: 0,
@@ -207,6 +212,19 @@ impl Adapter {
         // A fractional final sample must not borrow audio from outside the chosen range.
         if self.origin.is_none() && i >= self.boundary {
             return Ok([0.; 2]);
+        }
+        if let Some(plan) = self.passage {
+            if i < self.lead && plan.range.lead == Lead::Backing {
+                return self.render.next_frame();
+            }
+            if i == self.lead {
+                self.pickup = Some(self.render.loop_origin());
+            } else if i > self.lead && (i - self.lead).is_multiple_of(plan.period()) {
+                // Rewind the voices and automation at the selected entry.
+                // Effects, output phase, input stream and count keep running.
+                self.render
+                    .rewind(self.pickup.as_ref().ok_or("Missing punch start")?);
+            }
         }
         if i >= self.lead {
             return self.render.next_frame();
@@ -347,26 +365,92 @@ fn drain(
     }
     Ok(out)
 }
-fn produce(
-    p: Project,
-    hz: u32,
+/// The same playback window is used for guide rehearsal, actual recording
+/// and a silent test. Only a separate, verified input choice can arm a stream.
+#[derive(Clone, Copy)]
+struct Window {
     start: u64,
     lead: u64,
     duration: Option<u64>,
-    pipe: &Pipe,
-) -> Result<()> {
-    let mut r = Renderer::isolated(&p, if duration.is_none() { PLAY_TAIL } else { 0 })?;
-    // Seeking late into an isolated phrase can skip genuinely empty pre-roll.
-    r.cursor = r.cursor.min(start);
-    while r.cursor < start.min(r.end) {
-        if pipe.stop.load(Acquire) {
-            return Ok(());
+    passage: Option<Prepared>,
+}
+impl Window {
+    fn new(start: u64, lead: u64, duration: Option<u64>) -> Self {
+        Self {
+            start,
+            lead,
+            duration,
+            passage: None,
         }
-        r.seek_forward(start.min(r.cursor + 1024))?;
     }
-    let mut source = match duration {
-        Some(length) => Adapter::new(r, hz, lead, length)?,
-        None => Adapter::song(r, hz)?,
+    fn punch(plan: Prepared) -> Self {
+        Self {
+            start: plan.range.from,
+            lead: plan.lead(),
+            duration: Some(plan.duration()),
+            passage: Some(plan),
+        }
+    }
+    fn adapter(self, p: &Project, hz: u32, pipe: &Pipe) -> Result<Option<Adapter>> {
+        let (mut r, start) = if let Some(plan) = self.passage {
+            let start = if plan.range.lead == Lead::Backing {
+                self.start - self.lead
+            } else {
+                self.start
+            };
+            (Renderer::guide(p, plan.range.main, self.start)?, start)
+        } else {
+            (
+                Renderer::isolated(
+                    p,
+                    if self.duration.is_none() {
+                        PLAY_TAIL
+                    } else {
+                        0
+                    },
+                )?,
+                self.start,
+            )
+        };
+        // Seeking late into an isolated phrase can skip genuinely empty pre-roll.
+        r.cursor = r.cursor.min(start);
+        while r.cursor < start.min(r.end) {
+            if pipe.stop.load(Acquire) {
+                return Ok(None);
+            }
+            r.seek_forward(start.min(r.cursor + 1024))?;
+        }
+        let mut source = match self.duration {
+            Some(length) => Adapter::new(r, hz, self.lead, length)?,
+            None => Adapter::song(r, hz)?,
+        };
+        source.passage = self.passage;
+        Ok(Some(source))
+    }
+}
+
+/// Check the same bounded guide through the actual render worker's adapter
+/// with no device access and no material from after the punch range.
+pub fn rehearse_punch(
+    s: &crate::commands::Session,
+    range: Punch,
+    hz: u32,
+    buffer: usize,
+) -> Result<Vec<Stereo>> {
+    let plan = range.prepare(s)?;
+    if !(8000..=192000).contains(&hz) || plan.range.to > u64::from(RATE) * 180 {
+        return Err("Use a supported rate inside the first three minutes of the rehearsal.".into());
+    }
+    let source = Window::punch(plan)
+        .adapter(&s.p, hz, &Pipe::new(hz))?
+        .ok_or("Guide stopped")?;
+    let count = source.count;
+    drain(source, hz, buffer, count, false)
+}
+
+fn produce(p: Project, hz: u32, window: Window, pipe: &Pipe) -> Result<()> {
+    let Some(mut source) = window.adapter(&p, hz, pipe)? else {
+        return Ok(());
     };
     let mut snapshot = 0;
     while source.n < source.count && !pipe.stop.load(Acquire) {
@@ -446,14 +530,24 @@ fn input_buffer(
     lead: u64,
     length: u64,
 ) -> Result<Capture> {
-    let convert = |frames: u64| (frames as f64 * rate as f64 / RATE as f64).round() as usize;
-    Capture::routed(rate, convert(lead), convert(length), count, route)
+    if !(8000..=192000).contains(&rate) || length.saturating_add(lead) > 140 * u64::from(RATE) {
+        return Err("Unsupported capture duration or rate".into());
+    }
+    let skip = input_frame(lead, rate);
+    Capture::routed(
+        rate,
+        skip,
+        input_frame(lead + length, rate) - skip,
+        count,
+        route,
+    )
 }
 pub struct Device {
     output: Option<Stream>,
     input: Option<Stream>,
     pipe: Arc<Pipe>,
     capture: Option<Arc<Capture>>,
+    pub(crate) passage: Option<Prepared>,
     pub start: u64,
     pub lead: u64,
     pub hz: u32,
@@ -473,7 +567,7 @@ impl Device {
         if p.tracks.iter().all(|t| t.clips.is_empty()) {
             return Err("Drop a block on the timeline before playing".into());
         }
-        Self::start(p, start, 0, None, None, repeat)
+        Self::start(p, Window::new(start, 0, None), None, repeat)
     }
     pub(crate) fn play_window(p: &Project, window: std::ops::Range<u64>) -> Result<Self> {
         if window.is_empty() || window.end > u64::from(RATE) * 86400 * 64 {
@@ -481,9 +575,7 @@ impl Device {
         }
         Self::start(
             p,
-            window.start,
-            0,
-            Some(window.end - window.start),
+            Window::new(window.start, 0, Some(window.end - window.start)),
             None,
             false,
         )
@@ -503,22 +595,38 @@ impl Device {
         route.validate(verified.input_channels)?;
         Self::start(
             p,
-            p.frame(at),
-            lead,
-            Some(duration),
+            Window::new(p.frame(at), lead, Some(duration)),
             Some((verified, route)),
             false,
         )
     }
+    pub fn record_passes(
+        s: &crate::commands::Session,
+        range: Punch,
+        verified: &Endpoints,
+        route: InputRoute,
+    ) -> Result<Self> {
+        let plan = range.prepare(s)?;
+        route.validate(verified.input_channels)?;
+        Self::start(&s.p, Window::punch(plan), Some((verified, route)), false)
+    }
+    pub fn preview_passes(s: &crate::commands::Session, range: Punch) -> Result<Self> {
+        let plan = range.prepare(s)?;
+        Self::start(&s.p, Window::punch(plan), None, false)
+    }
     fn start(
         p: &Project,
-        start: u64,
-        lead: u64,
-        duration: Option<u64>,
+        window: Window,
         confirmed: Option<(&Endpoints, InputRoute)>,
         repeat: bool,
     ) -> Result<Self> {
         p.validate()?;
+        let Window {
+            start,
+            lead,
+            duration,
+            passage,
+        } = window;
         let host = cpal::default_host();
         let dev = host
             .default_output_device()
@@ -605,6 +713,7 @@ impl Device {
             input,
             pipe: pipe.clone(),
             capture,
+            passage,
             start,
             lead,
             hz,
@@ -613,7 +722,7 @@ impl Device {
         thread::Builder::new()
             .name("Tracknest render".into())
             .spawn(move || {
-                if let Err(e) = produce(score, hz, start, lead, duration, &pipe) {
+                if let Err(e) = produce(score, hz, window, &pipe) {
                     if let Ok(mut m) = pipe.error.lock() {
                         *m = Some(e)
                     }
@@ -640,7 +749,19 @@ impl Device {
         self.pipe.elapsed.load(Acquire) * RATE as u64 / self.hz as u64
     }
     pub fn frame(&self) -> u64 {
-        self.start + self.pipe.playhead(self.elapsed().saturating_sub(self.lead))
+        let elapsed = self.elapsed();
+        if let Some(plan) = self.passage {
+            if elapsed < self.lead && plan.range.lead == Lead::Backing {
+                return self.start - self.lead + elapsed;
+            }
+            let time = elapsed.saturating_sub(self.lead);
+            return if time >= plan.duration() {
+                plan.range.to
+            } else {
+                self.start + time % plan.period()
+            };
+        }
+        self.start + self.pipe.playhead(elapsed.saturating_sub(self.lead))
     }
     pub fn set_looping(&self, repeat: bool) {
         if !self.recorded() {
@@ -689,9 +810,9 @@ impl Device {
         let capture = Arc::new(input_buffer(rate, inputs, route, lead, duration)?);
         if samples.is_empty()
             || !samples.len().is_multiple_of(inputs)
-            || samples.len() / inputs >= capture.level().capacity
+            || samples.len() / inputs > capture.level().capacity
         {
-            return Err("Use whole frames shorter than the rehearsal region.".into());
+            return Err("Use whole frames within the rehearsal region.".into());
         }
         capture.arm();
         let cues = vec![0.8; 113 * inputs];
@@ -712,6 +833,7 @@ impl Device {
             input: None,
             pipe,
             capture: Some(capture),
+            passage: None,
             start,
             lead,
             hz: RATE,
@@ -755,6 +877,7 @@ impl Device {
             input: None,
             pipe: Arc::new(Pipe::new(RATE)),
             capture: None,
+            passage: None,
             start: 0,
             lead: 0,
             hz: RATE,
@@ -856,3 +979,7 @@ mod playback_checks {
         assert_eq!(pipe.elapsed.load(Acquire), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "punch_device_tests.rs"]
+mod punch_checks;

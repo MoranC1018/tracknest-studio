@@ -492,6 +492,16 @@ impl Studio {
             });
         });
     }
+    fn punch_button(&mut self, ui: &mut Ui, id: Id) -> bool {
+        let punch = ui
+            .button("Punch in")
+            .on_hover_text("Record another version of part of this clip. Keep the original.");
+        self.mark("punch-open", punch.rect);
+        if punch.clicked() {
+            self.start_punch(Some(id));
+        }
+        punch.clicked()
+    }
     fn inspector(&mut self, ui: &mut Ui) {
         let Some(id) = self.selected().first().copied() else {
             return;
@@ -542,6 +552,7 @@ impl Studio {
                 let edit=ui.button("Comp takes").on_hover_text("Keep the best phrases from overlapping audio clips. Shift-click to select alternatives first.");
                 self.mark("comp-open",edit.rect);
                 if edit.clicked(){ self.open_comp(); action=true; }
+                if count==1 && !compact && self.punch_button(ui,id){action=true;}
             }
             let btn = ui.button("Group");
             self.mark("group", btn.rect);
@@ -563,7 +574,8 @@ impl Studio {
                     action = true
                 }
             }
-            let remove=ui.button("Remove").on_hover_text("Remove placement. Keep source blocks.");
+            let label=if count==1{"Remove".to_owned()}else{format!("Remove {count}")};
+            let remove=ui.button(label).on_hover_text("Remove all selected placements, including any outside the view. Keep the source blocks.");
             self.mark("clip-remove",remove.rect);
             if remove.clicked(){
                 self.remove_selected();
@@ -621,6 +633,9 @@ impl Studio {
                 }
                 if frame != now {
                     precise = Some(frame)
+                }
+                if compact {
+                    self.punch_button(ui, id);
                 }
             } else {
                 hint(ui, if audio { "Time lock" } else { "Beat lock" });
@@ -1088,6 +1103,7 @@ impl Studio {
                 if button.clicked() {
                     match key {
                         "blank-record" => {
+                            self.punch = None;
                             self.page = Page::Create;
                             self.focus = 0;
                             self.grid.gesture = None;

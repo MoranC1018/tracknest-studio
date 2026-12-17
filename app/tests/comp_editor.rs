@@ -240,3 +240,56 @@ fn song_audio_actions_fit_one_row_at_the_minimum_width_and_mutes_read_as_text() 
     r.frame(vec![]);
     r.hit(&format!("clip-muted-{a}")).unwrap();
 }
+
+#[test]
+fn unused_lane_controls_never_move_the_next_take_over_the_previous_waveform() {
+    let (mut r, main, _) = two(1210., 810.);
+    let mark = r.app.session.p.clip(main).unwrap().clone();
+    let mut ids = vec![main];
+    for _ in 0..3 {
+        let id = r
+            .app
+            .session
+            .apply(Command::PlaceAudio {
+                block: mark.block,
+                frame: 4800,
+                trim: 0,
+            })
+            .unwrap();
+        ids.push(id);
+    }
+    // Open the editor from the original, adding three alternate lanes.
+    r.frame(vec![]);
+    r.frame(vec![]);
+    r.press("comp-open").unwrap();
+    r.frame(vec![]);
+    for id in &ids[1..] {
+        r.press("comp-add").unwrap();
+        r.press(&format!("comp-add-{id}")).unwrap();
+        r.frame(vec![]);
+    }
+    let mut previous = None;
+    for id in &ids {
+        let rect = r.hit(&format!("take-lane-{id}")).unwrap();
+        if let Some(y) = previous {
+            assert!(
+                rect.top() > y,
+                "Overlapping take lanes. Top {} after {y}",
+                rect.top()
+            );
+        }
+        previous = Some(rect.bottom());
+    }
+    let initial = r.hit(&format!("take-lane-{}", ids[3])).unwrap();
+    let middle = r.hit(&format!("take-lane-{}", ids[1])).unwrap();
+    r.drag(
+        middle.left_center() + vec2(15., 0.),
+        middle.right_center() - vec2(15., 0.),
+    );
+    r.frame(vec![]);
+    assert_eq!(r.hit(&format!("take-lane-{}", ids[3])).unwrap(), initial);
+    r.press(&format!("comp-remove-{}", ids[2])).unwrap();
+    r.frame(vec![]);
+    assert!(r.hit(&format!("take-lane-{}", ids[2])).is_err());
+    assert!(r.hit(&format!("take-lane-{}", ids[1])).is_ok());
+}

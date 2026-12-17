@@ -216,10 +216,12 @@ impl Block {
         } = &self.kind
         {
             let rate = p.media.get(source)?.rate;
-            return Some(
-                ((to.saturating_sub(*from)) as f64 * RATE as f64 / (rate as f64 * *speed as f64))
-                    .round() as u64,
-            );
+            let frames = ((to.saturating_sub(*from)) as f64 * RATE as f64
+                / (rate as f64 * *speed as f64))
+                .round() as u64;
+            // A final input sample at a high device rate can occupy less
+            // than half a project frame. A nonempty slice must stay playable.
+            return Some(frames.max(u64::from(to > from)));
         }
         None
     }
