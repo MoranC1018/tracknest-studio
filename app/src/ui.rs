@@ -263,6 +263,7 @@ impl Studio {
             if b.clicked() {
                 self.page = page;
                 self.drag = None;
+                self.edge = None;
                 self.grid.gesture = None
             }
         }
@@ -505,6 +506,11 @@ impl Studio {
     }
 
     fn keys(&mut self, ctx: &Context) {
+        if self.edge.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.edge = None;
+            self.tell("Cancelled the clip edit.");
+            return;
+        }
         if self.recording() {
             // A focused button must never swallow a stop request or turn
             // Space into a second click on the discard action.
@@ -612,6 +618,17 @@ impl Studio {
                 }
             }
         } else if self.page == Page::Arrange {
+            if !mods.alt && !self.view.volume {
+                for (key, brace) in [
+                    (Key::OpenBracket, Key::OpenCurlyBracket),
+                    (Key::CloseBracket, Key::CloseCurlyBracket),
+                ] {
+                    if down(key) || down(brace) {
+                        self.edge_key(key, mods.shift || down(brace));
+                        return;
+                    }
+                }
+            }
             if !mods.alt {
                 for key in [
                     Key::A,
@@ -839,6 +856,14 @@ impl Studio {
                     }
                     ui.separator();
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        if let Some(draft) = self.edge {
+                            let t = ui.add(
+                                egui::Label::new(RichText::new(draft.help()).size(13.).color(TEXT))
+                                    .truncate(),
+                            );
+                            self.mark("edge-instructions", t.rect);
+                            return;
+                        }
                         ui.add(
                             egui::Label::new(
                                 RichText::new(&self.alert).size(13.).color(if self.warning {
@@ -898,6 +923,7 @@ impl Studio {
         }
         if ctx.input(|i| !i.pointer.any_down()) {
             self.session.end_gesture();
+            self.edge = None;
             self.drag = None;
             self.grid.gesture = None
         }

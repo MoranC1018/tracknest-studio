@@ -18,28 +18,7 @@ fn rhythm(r: &mut Rig) -> Result<Id> {
     )?;
     press(r, "blank-pattern", true)?;
     let kick = r.app.focus();
-    press(r, "instrument-picker", false)?;
-    for _ in 0..9 {
-        let bounds = r.hit("instrument-list")?;
-        let target = r.hit("sound-tight-kick")?.center();
-        if bounds.shrink(3.).contains(target) {
-            r.click(target);
-            settle(r)?;
-            break;
-        }
-        r.wheel(
-            bounds.center(),
-            if target.y > bounds.center().y {
-                -4.
-            } else {
-                4.
-            },
-        );
-        for _ in 0..24 {
-            r.frame(vec![]);
-        }
-    }
-    press(r, "apply-sound", true)?;
+    choose_instrument(r, "tight-kick")?;
     need(
         matches!(&r.app.session.p.blocks[&kick].kind,Kind::Notes{preset,..} if preset=="tight-kick"),
         "Kick preset not applied",

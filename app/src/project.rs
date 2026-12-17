@@ -773,13 +773,15 @@ impl Project {
                         .and_then(|x| x.locks.get(&path))
                         .copied()
                         .filter(|_| old_positions.get(&path) == Some(&at));
-                    // An explicit song audio start can lie between ticks.
-                    // Adjust cannot supply its own locks and a deliberate move
-                    // clears them. An ordinary tempo change keeps the prior time.
+                    // A leading trim explicitly shifts each existing occurrence,
+                    // including nested paths. Moves clear their locks, Adjust
+                    // ignores user-supplied locks, and tempo edits keep prior time.
                     let exact = c.locks.get(&path).copied().filter(|frame| {
-                        path.is_empty()
-                            && old.id == self.id
-                            && previous.is_some_and(|x| x.locks.get(&path) != Some(frame))
+                        old.id == self.id
+                            && previous.is_some_and(|x| {
+                                (path.is_empty() || x.locks.contains_key(&path))
+                                    && x.locks.get(&path) != Some(frame)
+                            })
                     });
                     let anchor = exact
                         .or(prior)

@@ -191,6 +191,18 @@ Open **Examples/Channel repair.nest** to try a four-second example. The left inp
 
 Drag from **Blocks** to a new or existing track, or choose **Place at cursor**. Drag a placed clip to move it. Overlaps layer. Select a clip for gain, pan, mute, fade and trim controls. Pattern trim uses ticks. Audio trim uses 48 kHz timeline frames. Click the ruler inside a clip, then **Split** to create two independently trimmed placements of the same source.
 
+### Trim or fade a single clip
+
+1. Select one clip in **Arrange**. Close **Automation**. If the clip looks too small for handles, zoom in or use the fields below the timeline.
+2. Drag the white handle on the left or right. The opposite end stays put. The shaded part will be hidden. Drag back to restore material from the same block. Snap follows the grid. Hold Shift to trim more precisely. To change which part plays while keeping the start in place, use **Offset** instead.
+3. Drag a gold triangle to soften the start or end. The line shows a linear change in volume. The two fades can overlap. Each can last up to 30 seconds. The **In** and **Out** fields show milliseconds.
+4. Release to commit. Press Esc during the drag to cancel. Ctrl+Z undoes a complete drag. Move the clip from its centre.
+5. For a keyboard edit, put the playhead inside the clip. Press `[` to trim the start or `]` to trim the end. Shift with the same key fades in to the playhead or out from it. In **Find**, search for **trim start**, **trim end**, **fade in** or **fade out**.
+
+In **Window Seat**, the two voice clips share a recording. The first keeps six beats, the second uses all eight. Both have independent fades. A group can fade as a whole. To trim a part inside it, double-click the group. Editing a shared group changes all its repeats. To change only one repeat, Shift-click **Deep Copy** before opening it.
+
+### Rehearse and reuse
+
 Click the ruler to seek. To rehearse a passage, place the playhead, turn on **Loop** and choose **Play**. Repetition returns to this starting point at the arrangement end. The delay can ring across the boundary. Turn Loop off to finish the current pass and hear its release. Allow for the short amount of audio already queued at the output. **Go to start** stops and rewinds.
 
 In a nested arrangement, **Play group** monitors the open group by itself, with its inner mixer, effect return and master. Its song occurrence supplies the tempo and timing of each take. The parent strip is bypassed while you work inside. The **Back** button stops group playback and returns to the previous level. Recording in a group uses the same isolated backing and keeps the new dry take in Blocks.
@@ -271,7 +283,7 @@ The waveform shows the stereo mix before dither. Click it to seek in **Arrange**
 
 Use **Choose destination** to write the file. Both 24-bit options stop at a sample peak of 0 dBFS or higher. Lower the master fader to leave headroom. The float WAV preserves overs for further work. MP3, M4A and Ogg are import formats.
 
-Choose a new folder name for stems or blocks. The manifest records IDs, start times and tempo context. Whole-song folders use version 2. Selected files and range stems use version 3. It lists the placement paths and mute choices or the exact interval and total frames including the tail. An audio source region uses native sample frames, an exclusive end frame and speed. A changed block includes its duration ratio and pitch in cents. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
+Choose a new folder name for stems or blocks. The manifest records IDs, start times and tempo context. Whole-song folders use version 2. Selected files and range stems use version 3. It lists the placement paths and mute choices or the exact interval and total frames including the tail. An audio source region uses native sample frames, an exclusive end frame and speed. A changed block includes its duration ratio and pitch in cents. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Each block entry includes its two fade lengths in 48 kHz project frames. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
 
 ## Save, recover and open by double-click
 
@@ -287,4 +299,4 @@ For optional Windows integration, keep the unzipped folder in a permanent locati
 
 ## Shortcuts
 
-Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles automation. Choose Volume, Pan or Delay send. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.
+Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles automation. Choose Volume, Pan or Delay send. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Use `[` and `]` for trim or add Shift for fades. Shortcuts yield to text fields.

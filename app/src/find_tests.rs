@@ -525,3 +525,37 @@ fn keyboard_moves_stay_in_the_open_bus_or_nested_group_and_close_cleanly() {
     assert_eq!(r.app.scope(), 0);
     assert!(r.hit("volume-plot").is_err());
 }
+
+#[test]
+fn find_all_four_clip_edges_with_a_real_playhead_and_no_source_edits() {
+    let (mut r, id, block) = arranged(980., 640.);
+    let source = r.app.session.p.blocks[&block].clone();
+    find(&mut r, "trim start");
+    assert!(r.hit("find-blocked-trim-start").is_ok());
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    for (query, tick) in [
+        ("trim start", 240),
+        ("trim end", 1200),
+        ("fade in to playhead", 480),
+        ("fade out from playhead", 960),
+    ] {
+        r.app.view.cursor = tick;
+        let before = r.app.session.rev;
+        run(&mut r, query);
+        assert_eq!(r.app.session.rev, before + 1);
+    }
+    let c = r.app.session.p.clip(id).unwrap();
+    assert_eq!(
+        (c.offset, c.span, c.fade_in, c.fade_out),
+        (7500, Some(30000), 7500, 7500)
+    );
+    assert_eq!(source, r.app.session.p.blocks[&block]);
+    r.app.view.volume = true;
+    find(&mut r, "trim end");
+    assert!(r.hit("find-blocked-trim-end").is_ok());
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    r.app.view.volume = false;
+    r.app.view.selected.clear();
+    find(&mut r, "fade in to playhead");
+    assert!(r.hit("find-blocked-fade-in").is_ok());
+}

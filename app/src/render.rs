@@ -219,15 +219,20 @@ struct Envelope {
     gain: f32,
     pan: f32,
 }
+// Keep the audible envelope and its arrangement preview on one frame scale.
+#[inline]
+pub(crate) fn fade(mut g: f32, frame: u64, start: u64, end: u64, i: u32, o: u32) -> f32 {
+    if i > 0 {
+        g *= ((frame.saturating_sub(start)) as f32 / i as f32).min(1.);
+    }
+    if o > 0 {
+        g *= (end.saturating_sub(frame + 1) as f32 / o as f32).min(1.);
+    }
+    g
+}
 impl Envelope {
     fn apply(&self, frame: u64, s: Stereo) -> Stereo {
-        let mut g = self.gain;
-        if self.i > 0 {
-            g *= ((frame.saturating_sub(self.start)) as f32 / self.i as f32).min(1.);
-        }
-        if self.o > 0 {
-            g *= (self.end.saturating_sub(frame + 1) as f32 / self.o as f32).min(1.);
-        }
+        let g = fade(self.gain, frame, self.start, self.end, self.i, self.o);
         let v = [s[0] * g, s[1] * g];
         if self.pan != 0. {
             Pan::new(self.pan).stereo(v)

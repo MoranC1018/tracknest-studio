@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc22 | Private Windows x64 candidate | 17 December 2026
+
+- Trim a recording or pattern on the timeline. The far end stays in place. Hold Shift for free timing and Esc to cancel. Drag the gold triangles to fade clips or groups.
+- Find four playhead actions for trimming and fading. Bracket keys trim. Shift with a bracket fades.
+- Align waveform timing to the musical ruler across tempo changes. Block exports now list both fade lengths.
+- Try **Window Seat**. A dry synthetic guide leads into a plucked melody and a beat. Two placements share the source and keep different trims and fades. Existing project versions still apply.
+
 ## 0.2.0-rc21 | Private Windows x64 candidate | 17 December 2026
 
 - Draw a beat from blank, Blocks or Find. Paint a row in one gesture. Use the keyboard, set individual hit strengths, adjust timing, add swing or repeat a bar.

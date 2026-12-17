@@ -433,15 +433,11 @@ def drum_events(data):
     return sorted(events), ends
 
 
-def verify_drums(proof, raw):
-    """Rebuild the linked rhythm and independent ending from their unprocessed parts."""
+def read_prints(root, raw, frames, title, tempo):
+    """Validate the complete set of printed float files before comparing samples."""
+    from array import array
     import math
     import sys
-    from array import array
-
-    root = proof / "Drums"
-    tempo = [{"at": 0, "bpm": 96000}, {"at": 7680, "bpm": 120000}]
-    frames = 336000
 
     def floats(path, length=frames):
         data = array("f")
@@ -449,7 +445,7 @@ def verify_drums(proof, raw):
         if sys.byteorder != "little":
             data.byteswap()
         if len(data) != length * 2 or not all(map(math.isfinite, data)):
-            raise ValueError("Wrong drum print length or sample in " + path.name)
+            raise ValueError("Wrong print length or sample in " + path.name)
         return data
 
     def bundle(folder, size, tail=0):
@@ -457,12 +453,24 @@ def verify_drums(proof, raw):
         m = json.loads((base / "manifest.json").read_bytes())
         files = m["files"]
         if (m["version"] != 2 or m["sample_rate"] != 48000 or m["ppq"] != 960
-                or m["session"] != "Switchback" or m["tail_frames"] != tail or m["tempo_millibpm"] != tempo
+                or m["session"] != title or m["tail_frames"] != tail or m["tempo_millibpm"] != tempo
                 or len(files) != size or len(set(item["file"] for item in files)) != size
                 or {item["file"] for item in files} != {path.name for path in base.glob("*.wav")}):
-            raise ValueError("Wrong drum export list or tempo in " + folder)
+            raise ValueError("Wrong export list or tempo in " + folder)
         return m, [floats(base / row["file"], row["frames"]) for row in files]
 
+    return floats, bundle
+
+
+def verify_drums(proof, raw):
+    """Rebuild the linked rhythm and independent ending from their unprocessed parts."""
+    from array import array
+
+    root = proof / "Drums"
+    tempo = [{"at": 0, "bpm": 96000}, {"at": 7680, "bpm": 120000}]
+    frames = 336000
+
+    floats, bundle = read_prints(root, raw, frames, "Switchback", tempo)
     s, stems = bundle("Stems", 3)
     g, groups = bundle("Groups", 3)
     p, parts = bundle("Parts", 14)
@@ -560,6 +568,115 @@ def verify_drums(proof, raw):
             "extra_kick_peaks": peaks, "note_pairs_per_file": len(notes), "sample_rate": 48000}
 
 
+def verify_edges(proof, raw, report):
+    """Calculate both vocal edits directly from the immutable 44.1 kHz source."""
+    from array import array
+    import math
+    import struct
+    import sys
+
+    root = proof / "Edges"
+    frames = 432000
+    tempo = [{"at": 3840 * i, "bpm": v} for i, v in enumerate([96000, 120000] * 2)]
+    data = (root / "Window Seat.nest").read_bytes()
+    start = 48 + int.from_bytes(data[8:16], "little")
+    if data[:8] != b"TRACKN02" or hashlib.sha256(data[48:start]).digest() != data[16:48]:
+        raise ValueError("Wrong header or manifest checksum for Window Seat")
+    doc = json.loads(data[48:start])
+    source = data[start:]
+    digest = hashlib.sha256(struct.pack("<IHQ", 44100, 1, 198450) + source).hexdigest()
+    if (doc["media"] != {digest: {"rate": 44100, "channels": 1, "frames": 198450}}
+            or digest != report["dry_sha256"] or len(source) != 4 * 198450 or doc["tempos"] != tempo):
+        raise ValueError("A trimmed phrase changed the recording or its time map")
+    pcm = array("f")
+    pcm.frombytes(source)
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    if not all(map(math.isfinite, pcm)) or max(map(abs, pcm)) < 0.15:
+        raise ValueError("Expected one finite dry melody")
+    floats, bundle = read_prints(root, raw, frames, "Window Seat", tempo)
+    s, stems = bundle("Stems", 4)
+    g, groups = bundle("Groups", 6)
+    p, parts = bundle("Parts", 12)
+    master = floats(root / "Mix.wav")
+    if (not s["session_id"] == g["session_id"] == p["session_id"] == str(doc["id"])
+            or s["master_db"] != -6 or any(stems[3])
+            or [v["name"] for v in s["files"][:3]] != ["Voice", "Nylon", "Drums"]
+            or any(v["frames"] != frames or v["start_frame"] for v in s["files"])):
+        raise ValueError("Expected three aligned tracks and a silent wet return")
+
+    def gain(j, length, fi, fo):
+        up = min(1, j / fi) if fi else 1
+        down = min(1, (length - 1 - j) / fo) if fo else 1
+        return up * down
+
+    def read_group(track, name, start, length, fades):
+        track_id = s["files"][track]["track"]
+        hits = [(r, a) for r, a in zip(g["files"], groups) if r["tracks"] == [track_id]
+                and r["name"] == name and r["start_frame"] == start]
+        if len(hits) != 1:
+            raise ValueError("Expected exactly one " + name + " at frame " + str(start))
+        row, printed = hits[0]
+        if row["frames"] != length or (row["fade_in_frames"], row["fade_out_frames"]) != fades:
+            raise ValueError("Incorrect fades or length for " + name)
+        children = {v["name"]: a for v, a in zip(p["files"], parts)
+                    if v["placements"][:1] == row["placements"] and v["tracks"][:1] == [track_id]
+                    and v["frames"] == length and v["start_frame"] == start}
+        return row, printed, children
+
+    cut_error = 0.
+    totals = [array("d", [0.]) * (2 * frames) for _ in range(3)]
+    voice = doc["tracks"][0]["clips"]
+    if len(voice) != 2 or voice[0]["block"] != voice[1]["block"] or voice[0]["id"] == voice[1]["id"]:
+        raise ValueError("Expected separate placements of one editable line")
+    for clip, (at, n, offset, fade_out) in zip(voice, [(30000, 162000, 30000, 12000),
+                                                      (216000, 216000, 0, 24000)]):
+        r, file, parts_here = read_group(0, "First line", at, n, (15000, fade_out))
+        region = r["source_region"]
+        if (r["definition"] != clip["block"] or r["placements"] != [clip["id"]]
+                or r["placement_trim"] != {"offset": offset, "span": n if offset else None, "unit": "project_frames"}
+                or [region[k] for k in ("sample_rate", "start_frame", "end_frame_exclusive")] != [44100, 0, 198450]
+                or parts_here != {"First line": file}):
+            raise ValueError("The trimmed print lost its original bounds or its identity")
+        for j in range(n):
+            # Rational sample positions avoid accumulating resampler error over a long phrase.
+            i, rem = divmod((j + offset) * 147, 160)
+            value = pcm[i] + (pcm[min(i + 1, len(pcm)-1)] - pcm[i]) * (rem / 160)
+            expected = value * gain(j, n, 15000, fade_out) * math.sqrt(.5)
+            for side in (0, 1):
+                totals[0][2*(at+j)+side] = expected
+                cut_error = max(cut_error, abs(file[2*j+side]-expected))
+
+    _, nylon, split = read_group(1, "First line melody", 216000, 216000, (0, 0))
+    if split != {"First line melody": nylon} or max(map(abs, nylon)) < .03:
+        raise ValueError("The extracted melody was lost")
+    for j, sample in enumerate(nylon, 2*216000):
+        totals[1][j] = sample * 10**(-9/20)
+    layer_error = 0.
+    patterns = set()
+    for at, n, fades in [(120000, 96000, (48000, 0)), (216000, 120000, (0, 0)),
+                         (336000, 96000, (0, 24000))]:
+        row, printed, sounds = read_group(2, "Brushes", at, n, fades)
+        patterns.add(row["definition"])
+        if sounds.keys() != {"Tight Kick", "Room Snare", "Dry Shaker"}:
+            raise ValueError("Wrong number of drum parts")
+        for j, three in enumerate(zip(*sounds.values())):
+            value = sum(three) * 10**(-9/20) * gain(j // 2, n, *fades)
+            totals[2][2*at+j] += value
+            layer_error = max(layer_error, abs(printed[j]-value))
+    if len(patterns) != 1:
+        raise ValueError("Expected one shared beat")
+    track_errors = [max(abs(a-b) for a, b in zip(stem, values))
+                    for stem, values in zip(stems[:3], totals)]
+    master_error = max(abs(sum(trio) * 10**(-6/20) - final)
+                       for trio, final in zip(zip(*totals), master))
+    error = max(cut_error, layer_error, master_error, *track_errors)
+    if error >= 2e-6:
+        raise ValueError(f"Vocal {cut_error}, drums {layer_error}, stems {track_errors}, master {master_error}")
+    return {"dry_sha256": digest, "voice_error": cut_error, "beat_error": layer_error,
+            "stem_errors": track_errors, "master_error": master_error, "max_error": error}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -624,6 +741,10 @@ def verify_masters(proof, report):
     if len(beat) != 6 * 336000 or beat != decode(proof / "Drums/Delivery.flac"):
         raise ValueError("Drum deliveries differ between WAV and FLAC")
     drums = verify_drums(proof, raw)
+    cut = decode(proof / "Edges/Delivery.wav")
+    if len(cut) != 6 * 432000 or cut != decode(proof / "Edges/Delivery.flac"):
+        raise ValueError("Vocal deliveries differ between WAV and FLAC")
+    edges = verify_edges(proof, raw, report["clip_edges"])
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -672,6 +793,8 @@ def verify_masters(proof, report):
             "motion_comparison": motion,
             "drum_pcm_s24le_sha256": hashlib.sha256(beat).hexdigest(),
             "drum_comparison": drums,
+            "edge_pcm_s24le_sha256": hashlib.sha256(cut).hexdigest(),
+            "edge_comparison": edges,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -931,6 +1054,17 @@ def main():
         raise ValueError("The drum rehearsal lost its tempo, drums, mix or portable save")
     for view in ["Draw a beat", "Linked bars and fill", "Drum MIDI"]:
         shutil.copy2(proof / "Drums" / (view + ".png"), proof / (view + ".png"))
+    edges = report["clip_edges"]
+    expected = {"version": 2, "frames": 432000, "rate": 48000, "source_rate": 44100,
+                "tempo_frames": [0, 120000, 216000, 336000], "voice_starts": [30000, 216000],
+                "voice_lengths": [162000, 216000], "notes": 8, "stems": 4, "parts": 12, "groups": 6,
+                "fades": [[15000, 12000], [15000, 24000], [48000, 0], [0, 0], [0, 24000]]}
+    if (any(edges[k] != v for k, v in expected.items()) or edges["hardware"] is not False
+            or edges["monitor_matches"] is not True or not 0 <= edges["stem_error"] < 2e-6
+            or not 0.04 < edges["peak"] < 0.89):
+        raise ValueError("The vocal edits lost their clip bounds, fades or backing")
+    for view in ["Trim a phrase", "Vocal and beat", "Fade at playhead"]:
+        shutil.copy2(proof / "Edges" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -941,9 +1075,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Draw a beat": "Check the selected kick, 60% swing, hi-hat accents and two linked uses.",
-            "Linked bars and fill": "Check the linked first two bars and the independent Fill at the faster tempo.",
-            "Drum MIDI": "Check the option for drum keys on channel 10 and separate audio choices.",
+            "Trim a phrase": "Check the pending cut, original waveform and cancel instructions before release.",
+            "Vocal and beat": "Compare the two vocal clips, the new melody and the different fades on one linked beat.",
+            "Fade at playhead": "Check the compact Find results and shortcuts for fading either end.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -957,7 +1091,7 @@ def main():
     examples = app / "Examples"
     examples.mkdir()
     expected_examples = {}
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest", "Edges/Window Seat.nest"]:
         project = examples / Path(rel).name
         if project.name.casefold() in expected_examples:
             raise ValueError(f"Duplicate example filename: {project.name}")

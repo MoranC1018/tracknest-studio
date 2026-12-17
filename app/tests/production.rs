@@ -127,9 +127,17 @@ fn group_as_file_or_exploded_with_manifest() {
 
 #[test]
 fn block_manifest_distinguishes_source_region_from_placement_trim() {
-    let p = tracknest::fixture::ode().unwrap();
+    let mut p = tracknest::fixture::ode().unwrap();
     let tmp = scratch();
     let root = tmp.join("pickup");
+    let voice = p
+        .tracks
+        .iter_mut()
+        .flat_map(|t| &mut t.clips)
+        .find(|c| p.blocks[&c.block].name == "Dry pickup")
+        .unwrap();
+    voice.fade_in = 15000;
+    voice.fade_out = 12000;
     export(&p, &root, Output::Blocks, 0, &AtomicBool::new(false)).unwrap();
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("manifest.json")).unwrap()).unwrap();
@@ -145,4 +153,6 @@ fn block_manifest_distinguishes_source_region_from_placement_trim() {
     assert_eq!(c["source_region"]["speed"], 1.0);
     assert_eq!(c["placement_trim"]["offset"], 0);
     assert_eq!(c["placement_trim"]["unit"], "project_frames");
+    assert_eq!(c["fade_in_frames"], 15000);
+    assert_eq!(c["fade_out_frames"], 12000);
 }

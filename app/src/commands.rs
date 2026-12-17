@@ -25,6 +25,7 @@ pub enum Command {
     },
     Create(Block),
     Beat(crate::beats::Edit),
+    ClipEdge(crate::edges::Edit),
     Comp(crate::comp::Comp),
     Edit(Block),
     Channels {
@@ -321,6 +322,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
         }
         Create(b) => Ok(p.add(b)),
         Beat(edit) => edit.apply(p),
+        ClipEdge(edit) => edit.apply(p),
         Comp(edit) => edit.apply(p),
         Channels { block, action } => crate::channels::derive(p, block, action),
         Edit(mut b) => {
@@ -497,10 +499,27 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             if depth > 0 || commands.is_empty() || commands.len() > 1024 {
                 return Err("Provide 1 to 1024 non-nested edits".into());
             }
+            // Absolute frame edits must observe earlier moves in the batch,
+            // and a later move must intentionally reset its occurrence anchor.
+            // Refresh inside the draft only. History still gets a single edit.
+            let exact = commands.len() > 1
+                && commands.iter().any(|command| {
+                    matches!(
+                        command,
+                        ClipEdge(crate::edges::Edit {
+                            change: crate::edges::Change::AudioIn(_),
+                            ..
+                        })
+                    )
+                });
             let mut id = 0;
             for c in commands {
+                let previous = exact.then(|| p.clone());
                 id = execute(p, c, depth + 1)?;
-                p.validate()?
+                p.validate()?;
+                if let Some(previous) = previous {
+                    p.refresh_locks(&previous);
+                }
             }
             Ok(id)
         }

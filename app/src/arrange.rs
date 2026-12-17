@@ -18,25 +18,7 @@ fn short(text: &str, n: usize) -> String {
         )
     }
 }
-fn waveform(
-    painter: &egui::Painter,
-    rect: Rect,
-    peaks: &mut Peaks,
-    hash: &str,
-    channels: &Arc<crate::channels::Route>,
-    range: std::ops::Range<f64>,
-    color: Color32,
-) {
-    if !rect.is_positive() {
-        return;
-    }
-    let key = peaks.request(hash, channels);
-    let Some(cache) = peaks.values.get(&key) else {
-        painter.hline(rect.x_range(), rect.center().y, Line::new(1.0_f32, color));
-        return;
-    };
-    draw_peaks(painter, rect, &cache.bins, range, None, color)
-}
+use super::ruler::Ruler;
 pub(super) fn draw_peaks(
     painter: &egui::Painter,
     rect: Rect,
@@ -45,16 +27,44 @@ pub(super) fn draw_peaks(
     channel: Option<usize>,
     color: Color32,
 ) {
+    draw_columns(painter, rect, cache, channel, color, |x| {
+        let t = f64::from((x - rect.left()) / rect.width());
+        range.start + (range.end - range.start) * t
+    });
+}
+fn draw_columns(
+    painter: &egui::Painter,
+    rect: Rect,
+    cache: &PeakBins,
+    channel: Option<usize>,
+    color: Color32,
+    position: impl Fn(f32) -> f64,
+) {
     if cache.is_empty() || !rect.is_positive() {
         return;
     }
-    let (start, end) = (range.start, range.end);
     let scale = cache.len() as f64;
     let visible = rect.intersect(painter.clip_rect());
-    for x in visible.left().floor() as i32..visible.right().ceil() as i32 {
-        let t = (x as f32 - rect.left()) / rect.width();
-        let i = (scale * (start + (end - start) * t as f64)) as usize;
-        let j = (scale * (start + (end - start) * (t + 1. / rect.width()) as f64)) as usize;
+    if !visible.is_positive() {
+        return;
+    }
+    // Cover the first and last sample even under the one-pixel border.
+    let bin = |x: f32| (scale * position(x).clamp(0., 1.)) as usize;
+    let left = visible.left().floor() as i32;
+    let right = visible.right().ceil() as i32;
+    let mut next = bin(if visible.left() <= rect.left() + 1.5 {
+        rect.left()
+    } else {
+        left as f32
+    });
+    for x in left..right {
+        let i = next;
+        let j = bin(if x + 1 == right && visible.right() >= rect.right() - 1.5 {
+            rect.right()
+        } else {
+            (x + 1) as f32
+        });
+        next = j;
         let mut v = [0f32; 2];
         for pair in &cache[i.min(cache.len() - 1)..(j + 1).min(cache.len())] {
             if let Some(which) = channel {
@@ -103,88 +113,146 @@ pub(super) fn miniature(
     c: &Placement,
     col: Color32,
 ) {
-    if rect.width() < 5. || rect.height() < 2. {
-        return;
+    ClipArt {
+        p,
+        peaks,
+        ruler: None,
     }
-    let visible = painter.clip_rect().intersect(rect);
-    if !visible.is_positive() {
-        return;
-    }
-    let painter = painter.with_clip_rect(visible);
-    match &b.kind {
-        Kind::Audio {
-            source,
-            from,
-            to,
-            channels,
-            ..
-        } => {
-            let total = p.media[source].frames as f64;
-            let dur = b.audio_frames(p).unwrap_or(1).max(1);
-            let pos =
-                |f: u64| (*from as f64 + (*to - *from) as f64 * f as f64 / dur as f64) / total;
-            waveform(
-                &painter,
-                rect,
-                peaks,
-                b.input_source().unwrap_or(source),
+    .paint(painter, rect, b, c, col)
+}
+struct ClipArt<'a> {
+    p: &'a Project,
+    peaks: &'a mut Peaks,
+    ruler: Option<Ruler<'a>>,
+}
+impl ClipArt<'_> {
+    fn paint(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        b: &Block,
+        c: &Placement,
+        col: Color32,
+    ) {
+        let p = self.p;
+        if rect.width() < 5. || rect.height() < 2. {
+            return;
+        }
+        let visible = painter.clip_rect().intersect(rect);
+        if !visible.is_positive() {
+            return;
+        }
+        let painter = painter.with_clip_rect(visible);
+        match &b.kind {
+            Kind::Audio {
+                source,
+                from,
+                to,
                 channels,
-                pos(c.offset)..pos(c.offset + c.span.unwrap_or(dur - c.offset)),
-                col,
-            )
-        }
-        Kind::Notes { notes, .. } => {
-            let low = notes
-                .iter()
-                .map(|n| n.key)
-                .min()
-                .unwrap_or(60)
-                .saturating_sub(2);
-            let high = notes
-                .iter()
-                .map(|n| n.key)
-                .max()
-                .unwrap_or(72)
-                .saturating_add(2);
-            let width = rect.width() / c.span.unwrap_or(b.length - c.offset) as f32;
-            for n in notes {
-                let y = rect.bottom() - rect.height() * (n.key - low) as f32 / (high - low) as f32;
-                let x = rect.left() + width * (n.at as f32 - c.offset as f32);
-                painter.rect_filled(
-                    Rect::from_min_size(pos2(x, y), vec2((width * n.len as f32 - 1.).max(1.), 2.5)),
-                    0.5,
-                    col,
-                );
-            }
-        }
-        Kind::Group { tracks } => {
-            // Show what the group contains. Keep the strips aligned to this
-            // occurrence and stop expanding once individual marks no longer fit.
-            let h = rect.height() / tracks.len().clamp(1, 15) as f32;
-            let width = rect.width() / (p.visible_ticks(c).1.saturating_sub(c.at).max(1)) as f32;
-            for (i, t) in tracks.iter().enumerate().take(15) {
-                for child in &t.clips {
-                    let resolved = c.child(child);
-                    let (a, end) = p.visible_ticks(&resolved);
-                    let x = rect.left() + (a as f64 - c.at as f64) as f32 * width;
-                    let child_rect = Rect::from_min_size(
-                        pos2(x, rect.top() + h * i as f32),
-                        vec2(((end - a) as f32 * width - 1.).max(1.), (h - 1.).max(1.)),
+                ..
+            } => {
+                let total = p.media[source].frames as f64;
+                let dur = b.audio_frames(p).unwrap_or(1).max(1);
+                let pos =
+                    |f: u64| (*from as f64 + (*to - *from) as f64 * f as f64 / dur as f64) / total;
+                let region = pos(c.offset)..pos(c.offset + c.span.unwrap_or(dur - c.offset));
+                let key = self
+                    .peaks
+                    .request(b.input_source().unwrap_or(source), channels);
+                let Some(cache) = self.peaks.values.get(&key) else {
+                    painter.hline(rect.x_range(), rect.center().y, Line::new(1.0_f32, col));
+                    return;
+                };
+                if let Some(axis) = self.ruler {
+                    let start = p.start(c);
+                    let frames = start..start + c.span.unwrap_or(dur - c.offset);
+                    let actual = Rect::from_min_max(
+                        pos2(axis.x(start), rect.top()),
+                        pos2(axis.x(frames.end), rect.bottom()),
                     );
-                    if !child_rect.intersects(visible) {
+                    draw_columns(&painter, actual, &cache.bins, None, col, |x| {
+                        axis.source(x, frames.clone(), region.clone())
+                    });
+                } else {
+                    // Punch and comp lanes already use a linear sample ruler.
+                    draw_peaks(&painter, rect, &cache.bins, region, None, col);
+                }
+            }
+            Kind::Notes { notes, .. } => {
+                let low = notes
+                    .iter()
+                    .map(|n| n.key)
+                    .min()
+                    .unwrap_or(60)
+                    .saturating_sub(2);
+                let high = notes
+                    .iter()
+                    .map(|n| n.key)
+                    .max()
+                    .unwrap_or(72)
+                    .saturating_add(2);
+                let width = rect.width() / c.span.unwrap_or(b.length - c.offset) as f32;
+                for n in notes {
+                    let y =
+                        rect.bottom() - rect.height() * (n.key - low) as f32 / (high - low) as f32;
+                    let start = n.at.max(c.offset);
+                    let end = (n.at + n.len).min(c.offset + c.span.unwrap_or(b.length - c.offset));
+                    if end <= start {
                         continue;
                     }
-                    let block = &p.blocks[&child.block];
-                    let color = if child.mute || t.mix.mute || col == MUTED {
-                        MUTED
-                    } else {
-                        tint(block)
-                    };
-                    if h < 6. || child_rect.width() < 9. {
-                        painter.rect_filled(child_rect, 1., color);
-                    } else {
-                        painter.rect_filled(child_rect, 1., color.gamma_multiply(0.14));
-                        miniature(&painter, child_rect, peaks, p, block, &resolved, color);
+                    let x = self.ruler.map_or_else(
+                        || rect.left() + width * (start - c.offset) as f32,
+                        |axis| axis.at_tick(c.at + start - c.offset),
+                    );
+                    let len = self.ruler.map_or(width * (end - start) as f32, |axis| {
+                        axis.at_tick(c.at + end - c.offset) - x
+                    });
+                    if x > visible.right() || x + len < visible.left() {
+                        continue;
+                    }
+                    painter.rect_filled(
+                        Rect::from_min_size(pos2(x, y), vec2((len - 1.).max(1.), 2.5)),
+                        0.5,
+                        col,
+                    );
+                }
+            }
+            Kind::Group { tracks } => {
+                // Show what the group contains. Keep the strips aligned to this
+                // occurrence and stop expanding once individual marks no longer fit.
+                let h = rect.height() / tracks.len().clamp(1, 15) as f32;
+                let width =
+                    rect.width() / (p.visible_ticks(c).1.saturating_sub(c.at).max(1)) as f32;
+                for (i, t) in tracks.iter().enumerate().take(15) {
+                    for child in &t.clips {
+                        let resolved = c.child(child);
+                        let (a, end) = p.visible_ticks(&resolved);
+                        let x = self.ruler.map_or_else(
+                            || rect.left() + (a as f64 - c.at as f64) as f32 * width,
+                            |axis| axis.at_tick(a),
+                        );
+                        let len = self
+                            .ruler
+                            .map_or((end - a) as f32 * width, |axis| axis.at_tick(end) - x);
+                        let child_rect = Rect::from_min_size(
+                            pos2(x, rect.top() + h * i as f32),
+                            vec2(len.max(1.), (h - 1.).max(1.)),
+                        );
+                        if !child_rect.intersects(visible) {
+                            continue;
+                        }
+                        let block = &p.blocks[&child.block];
+                        let color = if child.mute || t.mix.mute || col == MUTED {
+                            MUTED
+                        } else {
+                            tint(block)
+                        };
+                        if h < 6. || child_rect.width() < 9. {
+                            painter.rect_filled(child_rect, 1., color);
+                        } else {
+                            painter.rect_filled(child_rect, 1., color.gamma_multiply(0.14));
+                            self.paint(&painter, child_rect, block, &resolved, color);
+                        }
                     }
                 }
             }
@@ -504,6 +572,8 @@ impl Studio {
                         ui,
                         if self.view.volume {
                             "Select a different track to switch lanes"
+                        } else if self.selected().len() == 1 {
+                            "Drag edges to trim  ·  Triangles fade"
                         } else {
                             "Drag to place  ·  Double-click to edit"
                         },
@@ -713,8 +783,9 @@ impl Studio {
                         DragValue::new(&mut c.offset)
                             .range(0..=natural - 1)
                             .speed(if audio { 48. } else { 10. })
-                            .prefix("Trim "),
+                            .prefix("Offset "),
                     )
+                    .on_hover_text("Change which part of the source starts here. To keep the end in place, drag the left clip edge or press [ at the playhead.")
                     .changed()
                 {
                     c.span = c.span.map(|s| s.min(natural - c.offset));
@@ -796,6 +867,8 @@ impl Studio {
         let x = all.left() + HEADER;
         let left = self.view.first;
         let scroll = self.zoom;
+        let clock = crate::automation::Clock::new(&self.session.p);
+        let axis = Ruler::new(&clock, x, self.view.at + left, scroll);
         let pixel = |t: u64| x + (t as f64 - left as f64) as f32 * scroll / PPQ as f32;
         let snap = self.snap.max(1);
         let to_tick = |pos: f32| {
@@ -825,6 +898,10 @@ impl Studio {
         let mut clips = vec![];
         let mut hits = vec![];
         let mut markers = vec![];
+        let mut handles = Vec::<edge_ui::Grip>::new();
+        let live_drag = self.edge.is_some();
+        let can_edit =
+            ui.is_enabled() && !self.view.volume && !self.recording() && self.selected().len() == 1;
         let use_counts = self.session.p.usage();
         canvas.text(
             all.min + vec2(11., 8.),
@@ -1053,15 +1130,29 @@ impl Studio {
                 if c.mute && visible.width() > 62. {
                     hits.push((format!("clip-muted-{}", c.id), visible));
                 }
-                miniature(
+                let occurrence = self.view.resolve(&self.session.p, c);
+                ClipArt {
+                    p: &self.session.p,
+                    peaks: &mut self.peaks,
+                    ruler: Some(axis),
+                }
+                .paint(
                     &art,
-                    Rect::from_min_max(r.min + vec2(5., 25.), r.max - vec2(5., 7.)),
-                    &mut self.peaks,
-                    &self.session.p,
+                    Rect::from_min_max(
+                        pos2(pixel(a), r.top() + 25.),
+                        pos2(pixel(b), r.bottom() - 7.),
+                    ),
                     block,
-                    &self.view.resolve(&self.session.p, c),
+                    &occurrence,
                     col,
                 );
+                let chosen = can_edit && picked;
+                if (chosen && !live_drag)
+                    || ((c.fade_in != 0 || c.fade_out != 0) && !(live_drag && picked))
+                {
+                    let bounds = edge_ui::Bounds::of(&self.session.p, &occurrence);
+                    edge_ui::decorate(&art, r, axis, bounds, &occurrence, chosen, &mut handles);
+                }
                 clips.push((c.id, visible, a));
                 hits.push((format!("clip-{}", c.id), visible));
             }
@@ -1156,6 +1247,11 @@ impl Studio {
                 self.hits.entry(key).or_insert(r);
             }
         }
+        if self.silent {
+            for grip in &handles {
+                self.mark(grip.key(), grip.area);
+            }
+        }
         let pointer = ui.input(|i| i.pointer.latest_pos());
         let clip_at = |pos: Pos2| {
             clips
@@ -1164,8 +1260,18 @@ impl Studio {
                 .find(|(_, r, _)| r.contains(pos))
                 .copied()
         };
+        let grip_at = |pos: Pos2| {
+            let owner = clip_at(pos)?.0;
+            handles
+                .iter()
+                .find(|g| g.id == owner && g.area.contains(pos))
+                .copied()
+        };
         if response.hovered() && !response.dragged() {
-            if let Some((id, _, _)) = pointer.and_then(clip_at) {
+            if let Some(grip) = pointer.and_then(grip_at) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                response.clone().on_hover_text(grip.hint());
+            } else if let Some((id, _, _)) = pointer.and_then(clip_at) {
                 if let Some(c) = self.session.p.clip(id) {
                     let b = &self.session.p.blocks[&c.block];
                     let note = if c.mute { "Muted clip  /  " } else { "" };
@@ -1175,15 +1281,31 @@ impl Studio {
         }
         if let Some(origin) = ui
             .input(|i| i.pointer.press_origin())
-            .filter(|_| response.drag_started())
+            .filter(|_| response.drag_started_by(egui::PointerButton::Primary))
         {
-            if let Some((id, _, a)) = clip_at(origin) {
+            if let Some(grip) = grip_at(origin) {
+                self.edge = Some(edge_ui::Draft::begin(self, grip, origin.x));
+                self.drag = None;
+            } else if let Some((id, _, a)) = clip_at(origin) {
                 self.drag = Some(Drag::Clip(id, to_tick(origin.x).saturating_sub(a)));
                 self.select_clip(id, false);
             }
         }
+        if ui.input(|i| {
+            !i.focused
+                || i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerGone | egui::Event::WindowFocused(false)
+                    )
+                })
+        }) {
+            self.edge = None;
+        }
         if let Some(pos) = pointer {
-            if let Some(drag) = self.drag {
+            if self.edge.is_some() {
+                self.edge_drag(ui, &painter, axis, pos);
+            } else if let Some(drag) = self.drag {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 if let Some(lane) = lanes.iter().find(|l| l.region.contains(pos)) {
                     let (block, shift) = match drag {
@@ -1280,7 +1402,7 @@ impl Studio {
         }
 
         let max_row = (count + 1).saturating_sub(rows);
-        if response.hovered() {
+        if response.hovered() && self.edge.is_none() {
             let (wheel, shift, ctrl) =
                 ui.input(|i| (i.raw_scroll_delta, i.modifiers.shift, i.modifiers.command));
             if ctrl && wheel.y != 0. {

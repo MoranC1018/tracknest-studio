@@ -2,6 +2,12 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc22
+
+1. Start with a voice idea and make a Linked Copy. Drag a white edge on the first placement and fade its end. Compare the start and end of the second placement. Try a pattern, a group fade and an audio clip inside a repeated group. Use Undo and Redo, save, close and reopen. Keep a Deep Copy independent.
+2. In **Examples/Window Seat.nest** zoom in on the first clip. Check the shading, Shift for free timing and Esc before release. Move the playhead inside the clip and use Find or the bracket shortcuts. Listen for clicks at both ends and for the drum fade as the tempo changes. Test at compact width as well.
+3. **Verification/Edges** uses a synthetic 44.1 kHz dry line, eight extracted notes and a beat drawn on the grid. The silent check uses the real placement, editing and export controls. After reopen it compares 432,000 monitored frames with the float master, six grouped files, twelve parts and four aligned files including the return. An independent reader reconstructs both vocal clips from the embedded samples and the drums from their parts. It compares the resulting stems and master with decoded files, and checks agreement between 24-bit WAV and FLAC. This leaves hardware, listening and the native chooser for manual review.
+
 ## Changes to check in 0.2.0-rc21
 
 1. Draw a beat from blank. Paint and erase across a row in both directions. Undo and redo a stroke. Try the keyboard, accents, wheel, typed strength and timing, swing, repeat, append and trim. In a quiet monitoring setup, compare the sound of individual drums and the full beat. Check timing at two playback rates.

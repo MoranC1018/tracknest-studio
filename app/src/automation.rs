@@ -276,6 +276,24 @@ impl Clock {
         }
         Self(map)
     }
+    /// Fractional tick conversion for the arrangement display. Round only
+    /// once at a sample boundary, as the playback clock does.
+    pub(crate) fn frame_at(&self, tick: f64) -> f64 {
+        let i = self
+            .0
+            .partition_point(|s| s.at as f64 <= tick)
+            .saturating_sub(1);
+        let s = &self.0[i];
+        s.epoch + (tick - s.at as f64) * (RATE as f64 * 60000.) / s.divisor
+    }
+    pub(crate) fn tick_at(&self, frame: u64) -> f64 {
+        let i = self
+            .0
+            .partition_point(|s| s.epoch <= frame as f64)
+            .saturating_sub(1);
+        let s = &self.0[i];
+        s.at as f64 + (frame as f64 - s.epoch) * s.divisor / (RATE as f64 * 60000.)
+    }
 }
 
 /// One cached linear section per active lane, sharing the immutable points.

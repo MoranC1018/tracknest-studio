@@ -25,6 +25,7 @@ enum Task {
     Group,
     Back,
     Split,
+    Edge(edge_ui::Part),
     Bounce,
     Wave(Tool),
     Faders,
@@ -140,6 +141,7 @@ impl Studio {
             Group if self.page != Page::Arrange || self.selected().is_empty() => {
                 Some("Select one or more placements in Arrange.")
             }
+            Edge(part) => self.edge_at_playhead(part).err(),
             Split => {
                 let c = p.clip(self.selected()[0])?;
                 let (start, end) = self.view.ticks(p, c);
@@ -306,6 +308,7 @@ impl Studio {
             Group => self.group_selected(),
             Back => self.back(),
             Split => self.split(),
+            Edge(part) => self.commit_edge(part),
             Bounce => self.bounce(),
             Wave(tool) => {
                 self.edit(self.focus);

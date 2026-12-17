@@ -38,6 +38,11 @@ mod comp_ui;
 mod console;
 #[path = "delivery.rs"]
 mod delivery;
+#[cfg(test)]
+#[path = "edge_controls.rs"]
+mod edge_controls;
+#[path = "edge_ui.rs"]
+mod edge_ui;
 #[path = "editor.rs"]
 mod editor;
 #[cfg(test)]
@@ -54,6 +59,8 @@ mod find_tests;
 mod punch_ui;
 #[path = "recording.rs"]
 mod recording;
+#[path = "ruler.rs"]
+mod ruler;
 #[path = "ui.rs"]
 mod ui;
 #[path = "volume_ui.rs"]
@@ -312,6 +319,7 @@ pub struct Studio {
     parents: Vec<View>,
     focus: Id,
     drag: Option<Drag>,
+    edge: Option<edge_ui::Draft>,
     zoom: f32,
     snap: u64,
     grid: Grid,
@@ -381,6 +389,7 @@ impl Studio {
             parents: vec![],
             focus: 0,
             drag: None,
+            edge: None,
             zoom: 42.,
             snap: 240,
             grid: Grid::default(),
@@ -592,6 +601,7 @@ impl Studio {
         }
         self.stop(false);
         self.drag = None;
+        self.edge = None;
         self.grid.gesture = None;
         self.beat.cancel();
         if redo {

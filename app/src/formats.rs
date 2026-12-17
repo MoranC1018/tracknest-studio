@@ -389,9 +389,9 @@ fn blocks(
         if selection.is_some() || item.parent_muted {
             entry["parent_muted"] = json!(item.parent_muted);
             entry["rendered_muted"] = json!(actual.mute);
-            entry["fade_in_frames"] = json!(c.fade_in);
-            entry["fade_out_frames"] = json!(c.fade_out);
         }
+        entry["fade_in_frames"] = json!(c.fade_in);
+        entry["fade_out_frames"] = json!(c.fade_out);
         entries.push(entry);
     }
     if entries.is_empty() {

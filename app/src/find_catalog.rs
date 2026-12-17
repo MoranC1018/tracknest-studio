@@ -1,4 +1,5 @@
 //! Visible labels, keyboard hints and searchable musician vocabulary.
+use super::edge_ui::Part;
 use super::{Entry, ExportKind, Output, Task::*, Tool};
 
 const fn entry(
@@ -165,6 +166,42 @@ pub(super) static ITEMS: &[Entry] = &[
         "Divide one placement at the current time.",
         "slice cut scissors clip split cursor",
         "",
+    ),
+    entry(
+        Edge(Part::Left),
+        "trim-start",
+        "Arrange",
+        "Trim start to playhead",
+        "Keep the ending fixed and change the first sound in this placement.",
+        "crop clip edge left cut start cursor shorten",
+        "[",
+    ),
+    entry(
+        Edge(Part::Right),
+        "trim-end",
+        "Arrange",
+        "Trim end to playhead",
+        "Keep the start fixed and change the last sound in this placement.",
+        "crop clip edge right cut end cursor shorten",
+        "]",
+    ),
+    entry(
+        Edge(Part::In),
+        "fade-in",
+        "Arrange",
+        "Fade in to playhead",
+        "Start silent and rise to full level at this point.",
+        "clip smooth entrance ramp soften beginning",
+        "Shift+[",
+    ),
+    entry(
+        Edge(Part::Out),
+        "fade-out",
+        "Arrange",
+        "Fade out from playhead",
+        "Start fading here and reach silence on the last frame.",
+        "clip smooth ending ramp tail soften",
+        "Shift+]",
     ),
     entry(
         Bounce,

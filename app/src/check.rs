@@ -21,6 +21,8 @@ mod bus_gate;
 mod click_gate;
 #[path = "comp_gate.rs"]
 mod comp_gate;
+#[path = "edge_gate.rs"]
+mod edge_gate;
 #[path = "find_gate.rs"]
 mod find_gate;
 #[path = "motion_gate.rs"]
@@ -66,6 +68,30 @@ fn press(r: &mut Rig, name: &str, change: bool) -> Result<()> {
         r.app.session.rev == rev + u64::from(change),
         &format!("{name} failed: {}", r.app.notice()),
     )
+}
+fn choose_instrument(r: &mut Rig, sound: &str) -> Result<()> {
+    press(r, "instrument-picker", false)?;
+    for _ in 0..9 {
+        let bounds = r.hit("instrument-list")?;
+        let target = r.hit(&format!("sound-{sound}"))?.center();
+        if bounds.shrink(3.).contains(target) {
+            r.click(target);
+            settle(r)?;
+            break;
+        }
+        r.wheel(
+            bounds.center(),
+            if target.y > bounds.center().y {
+                -4.
+            } else {
+                4.
+            },
+        );
+        for _ in 0..24 {
+            r.frame(vec![]);
+        }
+    }
+    press(r, "apply-sound", true)
 }
 /// The source remains available on a muted, independently editable track.
 fn place_pair(
@@ -290,6 +316,11 @@ impl Rig {
     pub fn screenshot(&mut self, path: &Path) -> Result<()> {
         self.frame(vec![Event::PointerGone]);
         self.await_job()?;
+        self.capture_frame(path)
+    }
+    /// Preserve a held drag for a preview check. Sending PointerGone here
+    /// would correctly cancel the draft before it could be inspected.
+    pub(crate) fn capture_frame(&mut self, path: &Path) -> Result<()> {
         let out = self.frame(vec![]);
         let prim = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         self.raster.save(self.screen.size(), prim, path)
@@ -483,6 +514,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let search = find_gate::verify(&dir.join("Find"))?;
     let motion = motion_gate::verify(&dir.join("Motion"))?;
     let drums = beat_gate::verify(&dir.join("Drums"))?;
+    let edges = edge_gate::verify(&dir.join("Edges"))?;
     let excerpts = excerpt_gate::verify(&dir.join("Excerpts"), &dir.join("Punch"))?;
     let project = fixture::ode()?;
     let pitch: Vec<u8> = project
@@ -609,7 +641,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"mix_automation":motion,"drum_grid":drums,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"mix_automation":motion,"drum_grid":drums,"clip_edges":edges,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,
