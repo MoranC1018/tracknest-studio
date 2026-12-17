@@ -124,7 +124,7 @@ Try **Examples/Morning Signal drafts.nest**. **First answer** takes one phrase f
 
 ### Draw or correct a pattern
 
-Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag the body of a note to move it, or pull either edge to resize. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
+Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag a note straight up or down to change pitch and keep its timing. Drag sideways to move it on the grid. Pull either edge to resize. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
 
 Select a note to edit pitch, start, length or velocity. A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
 

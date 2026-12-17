@@ -1341,6 +1341,48 @@ mod vocal_flow {
     use super::*;
     use crate::{check::Rig, fixture};
     #[test]
+    fn vertical_pitch_corrections_preserve_sung_timing_and_horizontal_moves_snap() {
+        for (width, height, drift) in [(1366., 808., 0.), (980., 640., 1.)] {
+            let mut r = Rig::new(width, height);
+            let mut note = Note::new(65, 1932, 891);
+            note.performance = Some([1.258, 1.838, 0.995]);
+            let id = r
+                .app
+                .session
+                .apply(Command::Create(Block::notes(
+                    "Guide",
+                    "reed-organ",
+                    BAR,
+                    vec![note],
+                )))
+                .unwrap();
+            r.app.edit(id);
+            r.frame(vec![]);
+            r.frame(vec![]);
+            let original = r.app.session.p.blocks[&id].notes_ref()[0].clone();
+            let start = r.hit("note-0").unwrap().center();
+            let piano = r.hit("piano").unwrap();
+            let row = piano.height() / 17.;
+            r.drag(start, start + egui::vec2(drift, -row));
+            let mut corrected = original.clone();
+            corrected.key = 66;
+            assert_eq!(r.app.session.p.blocks[&id].notes_ref()[0], corrected);
+            r.app.history(false);
+            assert_eq!(r.app.session.p.blocks[&id].notes_ref()[0], original);
+            r.app.history(true);
+            assert_eq!(r.app.session.p.blocks[&id].notes_ref()[0], corrected);
+
+            r.frame(vec![]);
+            let start = r.hit("note-0").unwrap().center();
+            let step = piano.width() * r.app.grid.zoom * r.app.grid.step as f32 / BAR as f32;
+            r.drag(start, start + egui::vec2(step, row));
+            let mut moved = original;
+            moved.at = 2160;
+            assert_eq!(r.app.session.p.blocks[&id].notes_ref()[0], moved);
+        }
+    }
+
+    #[test]
     fn wav_import_to_notes_to_arrange_keeps_the_dry_performance() {
         let a = fixture::take().unwrap();
         let dir = crate::scratch::dir("vocal");

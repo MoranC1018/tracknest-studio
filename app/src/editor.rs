@@ -800,7 +800,16 @@ impl Studio {
                     Stroke::Move(i, delta) => {
                         let n = &mut g.block.notes_mut().unwrap()[i];
                         if response.dragged() || response.drag_stopped() {
-                            n.at = snapped(tick.saturating_sub(delta)).min(length - n.len);
+                            // Correcting pitch must not quantize an off-grid performance.
+                            // Allow a little hand movement, bounded by the visible grid.
+                            let start = block.notes_ref()[i].at;
+                            let moved = tick.saturating_sub(delta);
+                            let tolerance = 3.0_f32.min(step as f32 * width * 0.25);
+                            n.at = if moved.abs_diff(start) as f32 * width <= tolerance {
+                                start
+                            } else {
+                                snapped(moved).min(length - n.len)
+                            };
                             n.key = key;
                         }
                     }

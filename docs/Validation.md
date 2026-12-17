@@ -2,6 +2,10 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Pitch correction in development builds
+
+Start at 96 BPM. Import the original synthetic **Verification/Sections/Dry guide.wav**, choose **Reed Organ** and leave **Snap** off. Extract eight notes and place the melody and dry take on separate tracks at bar one. Save a copy. In the melody, drag the third note from F4 straight up to F♯4. Its start must remain 1932 ticks and its length 891 ticks. Check Undo, Redo, save and reopen. A deliberate move one sixteenth to the right should snap to tick 2160. The dry take should still start at frame zero and last 240,000 frames.
+
 ## Changes to check in 0.2.0-rc27
 
 1. Start with a blank window. In **Create** open **Choose devices**, compare a numbered row with **Windows default**, change a tentative choice and press Escape. Check that nothing started, the song stayed clean and the previous choice remains. Repeat with **Ctrl+K** and the arrow keys. At compact width, check that Tab can reach **Use devices**.
