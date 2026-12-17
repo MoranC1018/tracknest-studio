@@ -916,6 +916,22 @@ impl Studio {
 }
 
 #[cfg(test)]
+impl crate::check::Rig {
+    /// Exercise the desktop Save shortcut on a known test project. Do not
+    /// open a picker or depend on unrelated background waveform work.
+    pub(crate) fn save_known_path_shortcut(&mut self) {
+        assert!(self.app.silent && self.app.path.is_some() && !self.app.active());
+        assert!(!self.file_job_pending());
+        self.app.silent = false;
+        crate::check::key(self, egui::Key::S, egui::Modifiers::COMMAND);
+        self.app.silent = true;
+    }
+    pub(crate) fn file_job_pending(&self) -> bool {
+        self.app.job.is_some() || self.app.waiting_save.is_some()
+    }
+}
+
+#[cfg(test)]
 mod format_checks {
     use super::*;
 

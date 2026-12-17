@@ -27,6 +27,7 @@ pub enum Command {
     Beat(crate::beats::Edit),
     ClipEdge(crate::edges::Edit),
     Region(crate::regions::Edit),
+    CompDraft(crate::comp_drafts::Edit),
     Comp(crate::comp::Comp),
     Edit(Block),
     Channels {
@@ -325,6 +326,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
         Beat(edit) => edit.apply(p),
         ClipEdge(edit) => edit.apply(p),
         Region(edit) => edit.apply(p),
+        CompDraft(edit) => edit.apply(p),
         Comp(edit) => edit.apply(p),
         Channels { block, action } => crate::channels::derive(p, block, action),
         Edit(mut b) => {
@@ -509,6 +511,10 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                     matches!(
                         command,
                         Region(_)
+                            | Tempo { .. }
+                            | RemoveTempo(_)
+                            | Comp(_)
+                            | CompDraft(_)
                             | ClipEdge(crate::edges::Edit {
                                 change: crate::edges::Change::AudioIn(_),
                                 ..

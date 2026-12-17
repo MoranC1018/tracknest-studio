@@ -853,6 +853,120 @@ def verify_wired(proof, raw, decode, report):
             "hardware": False}
 
 
+def verify_drafts(proof, report, decode, reference):
+    """Compare saved choices and printed PCM with the independent direct performance."""
+    from struct import pack
+
+    folder = proof / "Drafts"
+    direct = proof / "Comp"
+    if (report["hardware"] is not False or report["version"] != 13
+            or report["tempo"] != [96, 120] or report["frames"] != 384000 or report["fade"] != 240
+            or not 0 <= report["sample_error"] < 2e-6 or not 0 <= report["stem_error"] < 2e-6):
+        raise ValueError("Unexpected draft exercise parameters or measured errors")
+
+    def read(file, version):
+        raw = file.read_bytes()
+        end = 48 + int.from_bytes(raw[8:16], "little")
+        if raw[:8] != version or end > len(raw) or hashlib.sha256(raw[48:end]).digest() != raw[16:48]:
+            raise ValueError("Unexpected draft version, length or manifest digest")
+        return json.loads(raw[48:end]), raw[end:]
+
+    baseline, dry = read(direct / "Morning Signal.nest", b"TRACKN06")
+    source = baseline["media"]
+    if len(source) != 2 or report["dry"] != sorted(source):
+        raise ValueError("Expected the original two voices")
+    cursor = 0
+    for digest, asset in sorted(source.items()):
+        frames, rate = asset["frames"], asset["rate"]
+        end = cursor + frames * 4
+        if (asset["channels"] != 1 or end > len(dry)
+                or hashlib.sha256(pack("<IHQ", rate, 1, frames) + dry[cursor:end]).hexdigest() != digest):
+            raise ValueError("The dry source changed")
+        cursor = end
+    if cursor != len(dry):
+        raise ValueError("Unexpected extra vocal data")
+
+    anchors = []
+    for i, strip in enumerate(baseline["tracks"][:2]):
+        clip, = strip["clips"]
+        block = baseline["blocks"][str(clip["block"])]
+        digest = block["kind"]["source"]
+        rate, frames = [(48000, 384000), (44100, 348390)][i]
+        if source[digest] != {"rate": rate, "frames": frames, "channels": 1}:
+            raise ValueError("Changed dry take length or rate")
+        anchors.append(dict(clip=clip["id"], track=strip["id"], block=clip["block"], source=digest,
+                            rate=rate, frame=[0, 24][i], offset=0, length=[384000, 379200][i],
+                            speed=1065353216, stretch=4607182418800017408,
+                            **{"from": 0, "to": frames}))
+    ids = [a["clip"] for a in anchors]
+    if report["takes"] != ids or len(set(report["drafts"])) != 2:
+        raise ValueError("Unexpected take or draft identity")
+    expected = []
+    for i, name in enumerate(["First answer", "Two answers"]):
+        intervals = [(48000, 144000), (240000, 336000)][:i+1]
+        picks = [{"clip": ids[1], "from": start, "to": end} for start, end in intervals]
+        action = dict(takes=ids, fade=240*i, deep=bool(i), mute_originals=True, picks=picks)
+        expected.append(dict(id=report["drafts"][i], name=name, action=action, anchors=anchors))
+
+    for step, name in enumerate(["One phrase.nest", "Both versions.nest", "Morning Signal drafts.nest"]):
+        doc, pcm = read(folder / name, b"TRACKN13")
+        rows = doc["tracks"]
+        if doc["media"] != source or pcm != dry:
+            raise ValueError("Drafts must reuse both complete dry sources")
+        if (doc["comp_drafts"] != expected[:step+1] or len(rows) != (5 if step == 2 else 4)
+                or doc["tempos"] != baseline["tempos"] or rows[2:4] != baseline["tracks"][2:4]):
+            raise ValueError("Changed vocal choices, tempo or backing")
+        for i, row in enumerate(rows[:2]):
+            clip, = row["clips"]
+            original, = baseline["tracks"][i]["clips"]
+            if clip != dict(original, mute=step == 2) or row["id"] != anchors[i]["track"]:
+                raise ValueError("A draft changed the original clip")
+    result = rows[4]
+    clips = result["clips"]
+    if (result["id"] != report["track"] or len(clips) != 5
+            or len({x["block"] for x in clips}) != 2 or len(doc["blocks"]) != 6):
+        raise ValueError("Missing independent comp track")
+    for c, ref in zip(clips, baseline["tracks"][4]["clips"], strict=True):
+        current = doc["blocks"][str(c["block"])]
+        original = baseline["blocks"][str(ref["block"])]
+        if (c["block"] in {a["block"] for a in anchors} or current["kind"] != original["kind"]
+                or c != dict(ref, id=c["id"], block=c["block"])):
+            raise ValueError("The finished crossfades, offsets or source identity changed")
+
+    if decode(folder / "Delivery.wav") != reference or decode(folder / "Delivery.flac") != reference:
+        raise ValueError("The reopened comp did not reproduce the direct WAV and FLAC")
+    for kind, count in [("Stems", 6), ("Blocks", 9)]:
+        printed = sorted((folder / kind).glob("*.wav"))
+        previous = sorted((direct / kind).glob("*.wav"))
+        if len(printed) != count or len(previous) != count:
+            raise ValueError("Missing or extra printed " + kind)
+        if kind == "Stems":
+            if any(x.read_bytes() != y.read_bytes() for x, y in zip(printed, previous, strict=True)):
+                raise ValueError("The stem files must match the direct render, including the wet return")
+        else:
+            def entries(base):
+                return json.loads((base / kind / "manifest.json").read_bytes())["files"]
+
+            actual, prior = entries(folder), entries(direct)
+            if len(actual) != count or len(prior) != count:
+                raise ValueError("Unexpected draft block inventory")
+            for i, (x, y) in enumerate(zip(actual, prior, strict=True)):
+                row = rows[min(i, 4)]
+                placement = row["clips"][max(i-4, 0)]
+                filename = f"item-{placement['id']}-block-{placement['block']}.wav"
+                before = direct / kind / y["file"]
+                after = folder / kind / filename
+                if (x["file"] != filename or x["placements"] != [placement["id"]]
+                        or x["definition"] != placement["block"] or x["tracks"] != [row["id"]]
+                        or any(x[k] != y[k] for k in ("frames", "start_frame", "start_tick", "muted",
+                                "placement_trim", "fade_in_frames", "fade_out_frames", "gain_db", "pan"))
+                        or before not in previous or after not in printed or before.read_bytes() != after.read_bytes()):
+                    raise ValueError("Changed block identity, timing, fade or samples")
+    return {"version": 13, "voices": 2, "drafts": 2, "pieces": 5, "unchanged_stems": 6,
+            "unchanged_blocks": 9, "pcm_s24le_sha256": hashlib.sha256(reference).hexdigest(),
+            "hardware": False}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -927,6 +1041,7 @@ def verify_masters(proof, report):
     ranges = verify_ranges(proof, raw, report["rehearsal"])
     listening = verify_listening(proof, raw, report["listening"])
     wired = verify_wired(proof, raw, decode, report["wired_return"])
+    drafts = verify_drafts(proof, report["comp_drafts"], decode, comp)
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -981,6 +1096,7 @@ def verify_masters(proof, report):
             "range_comparison": ranges,
             "listening_comparison": listening,
             "wired_comparison": wired,
+            "draft_comparison": drafts,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -1265,6 +1381,8 @@ def main():
         shutil.copy2(proof / "Monitor" / (view + ".png"), proof / (view + ".png"))
     for view in ["Wired return", "Compare ten runs", "Place the guide"]:
         shutil.copy2(proof / "Timing" / (view + ".png"), proof / (view + ".png"))
+    for view in ["Keep a vocal draft", "Choose a version", "Resume the vocal"]:
+        shutil.copy2(proof / "Drafts" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -1275,9 +1393,10 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Wired return": "Look for the temporary input label, pulse markers and a single elapsed time. Stop must discard the check.",
-            "Compare ten runs": "Check the median, spread, last drift and explicit acknowledgement before every run.",
-            "Place the guide": "Compare the recorded start and proposed position. Reset delay should leave the take unplaced.",        }
+            "Keep a vocal draft": "Look for the draft name, hard cut, copy mode and reminder to save the project.",
+            "Choose a version": "Compare the linked single phrase and the independent version with two choices.",
+            "Resume the vocal": "Check the two green phrases, 5 ms fades and the separate Keep draft and Create track actions.",
+        }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
                   "views":[]}
@@ -1290,7 +1409,7 @@ def main():
     examples = app / "Examples"
     examples.mkdir()
     expected_examples = {}
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest", "Edges/Window Seat.nest", "Ranges/Window Seat rehearsal.nest", "Timing/Between Lines.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest", "Edges/Window Seat.nest", "Ranges/Window Seat rehearsal.nest", "Timing/Between Lines.nest", "Drafts/Morning Signal drafts.nest"]:
         project = examples / Path(rel).name
         if project.name.casefold() in expected_examples:
             raise ValueError(f"Duplicate example filename: {project.name}")

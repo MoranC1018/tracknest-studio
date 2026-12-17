@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06, TRACKN07, TRACKN08, TRACKN09, TRACKN10, TRACKN11 and TRACKN12 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN13 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -48,7 +48,29 @@ pub(crate) fn check_capacity(p: &Project) -> Result<()> {
     // A later save may have to reference a superseded recovery hash, and
     // undo preserves the largest allocated ID even if its edit is undone.
     const AVAILABLE: usize = MANIFEST_LIMIT as usize - 192;
+    if manifest_bound(p) > AVAILABLE {
+        encode_manifest(p, std::io::sink(), AVAILABLE)?;
+    }
+    Ok(())
+}
+
+fn manifest_bound(p: &Project) -> usize {
+    use crate::automation::{Curve, Motion};
+    let strip = |name: &str, volume: &Curve, motion: &Motion| {
+        // Includes one optional output route and a static mixer strip.
+        2048 + 6 * name.len()
+            + 96 * (volume.points.len() + motion.pan.points.len() + motion.delay.points.len())
+    };
     let mut bytes = 8192 + p.tempos.len() * 128 + p.pending_takes.len() * 256 + p.media.len() * 256;
+    for item in p.comp_drafts() {
+        bytes += item.maximum_bytes();
+    }
+    for r in p.regions() {
+        bytes += 256 + 6 * r.name.len();
+    }
+    for bus in p.buses() {
+        bytes += strip(&bus.name, &bus.volume, &bus.motion);
+    }
     for b in p.blocks.values() {
         bytes += 2048 + 6 * b.name.len();
         match &b.kind {
@@ -75,15 +97,12 @@ pub(crate) fn check_capacity(p: &Project) -> Result<()> {
         }
     }
     for t in p.all_tracks() {
-        bytes += 2048 + 6 * t.name.len() + t.volume.points.len() * 96 + t.clips.len() * 512;
+        bytes += strip(&t.name, &t.volume, &t.motion) + t.clips.len() * 512;
         for key in t.clips.iter().flat_map(|c| c.locks.keys()) {
             bytes += 32 + 6 * key.len();
         }
     }
-    if bytes > AVAILABLE {
-        encode_manifest(p, std::io::sink(), AVAILABLE)?;
-    }
-    Ok(())
+    bytes
 }
 
 const MAGIC: &[u8; 8] = b"TRACKN02";
@@ -99,7 +118,11 @@ const REDUCTION: &[u8; 8] = b"TRACKN09";
 const BUSES: &[u8; 8] = b"TRACKN10";
 const MIX_MOVES: &[u8; 8] = b"TRACKN11";
 const REGIONS: &[u8; 8] = b"TRACKN12";
+const COMP_DRAFTS: &[u8; 8] = b"TRACKN13";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if !p.comp_drafts().is_empty() {
+        return COMP_DRAFTS;
+    }
     if !p.regions().is_empty() {
         return REGIONS;
     }
@@ -158,6 +181,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == BUSES
         || magic == MIX_MOVES
         || magic == REGIONS
+        || magic == COMP_DRAFTS
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
@@ -675,6 +699,96 @@ pub fn migrate(old: song::Song) -> Result<Project> {
 #[cfg(test)]
 mod safety {
     use super::*;
+    #[test]
+    fn dense_pan_and_send_writes_must_fit_before_the_edit_is_accepted() {
+        use crate::automation::{Curve, Point, LIMIT};
+        let mut s = crate::commands::Session::new();
+        let before = s.rev;
+        let keys = Curve {
+            points: Arc::new(
+                (0..LIMIT)
+                    .map(|i| Point {
+                        at: i as u64 * PPQ,
+                        gain: 0.4182857,
+                    })
+                    .collect(),
+            ),
+            bypass: false,
+        };
+        let edit = s.transaction(|p| {
+            // These lanes share immutable keys in memory. On disk, each channel
+            // has its own curve. A project can be too large even without notes.
+            for _ in 0..160 {
+                let id = p.add_track(0, "Backing")?;
+                let t = p.track_mut(id)?;
+                t.motion.pan = keys.clone();
+                t.motion.delay = keys.clone();
+            }
+            p.validate()?;
+            assert!(encode_manifest(p, std::io::sink(), MANIFEST_LIMIT as usize).is_err());
+            Ok(p.id)
+        });
+        assert!(edit.unwrap_err().contains("32 MiB"));
+        assert!(s.p.tracks.is_empty());
+        assert_eq!(s.rev, before);
+    }
+
+    #[test]
+    fn mixer_and_group_curves_and_escaped_range_names_fit_the_preflight_count() {
+        use crate::{
+            automation::{Curve, Point},
+            regions::{Region, Span},
+        };
+        let mut p = Project::new();
+        let before = manifest_bound(&p);
+        let actual = |p: &Project| serde_json::to_vec(p).unwrap().len();
+        let bare = actual(&p);
+        let keys = Curve {
+            points: Arc::new(
+                (0..2048)
+                    .map(|i| Point {
+                        at: i * PPQ,
+                        gain: 0.3,
+                    })
+                    .collect(),
+            ),
+            bypass: false,
+        };
+        let group = p.add(Block {
+            id: 0,
+            name: "Chorus".into(),
+            length: 512 * BAR,
+            kind: Kind::Group { tracks: vec![] },
+        });
+        let t = p.add_track(group, "Harmonies").unwrap();
+        let child = p.track_mut(t).unwrap();
+        child.motion.pan = keys.clone();
+        child.motion.delay = keys.clone();
+        assert!(manifest_bound(&p) - before >= actual(&p) - bare);
+        let prev = (manifest_bound(&p), actual(&p));
+        let voice = p.add_track(0, "Verse").unwrap();
+        let id = p.new_bus("Room".into(), vec![voice]).unwrap();
+        let b = p.bus_mut(id).unwrap();
+        b.motion.pan = keys.clone();
+        b.motion.delay = keys.clone();
+        b.volume = keys;
+        assert!(manifest_bound(&p) - prev.0 >= actual(&p) - prev.1);
+        let prev = (manifest_bound(&p), actual(&p));
+        for i in 1..=16 {
+            let id = p.alloc();
+            p.regions.push(Region {
+                id,
+                name: format!("{} {i}", "\"".repeat(480)),
+                span: Span::Beats {
+                    start: 0,
+                    end: i * PPQ,
+                },
+            });
+        }
+        p.validate().unwrap();
+        assert!(manifest_bound(&p) - prev.0 >= actual(&p) - prev.1);
+    }
+
     #[test]
     fn many_small_patterns_can_still_save_when_the_size_estimate_exceeds_the_limit() {
         let mut s = crate::commands::Session::new();

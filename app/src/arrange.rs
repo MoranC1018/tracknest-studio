@@ -296,6 +296,7 @@ impl Studio {
                 self.pick_audio()
             }
         });
+        self.drafts_button(ui);
         if !self.session.p.blocks.is_empty() {
             let search = ui.add(
                 egui::TextEdit::singleline(&mut self.search)

@@ -822,7 +822,7 @@ impl Studio {
             }
             return;
         }
-        if self.finder.is_none() {
+        if self.finder.is_none() && self.drafts.is_none() {
             self.keys(ctx);
         }
         let title = format!("{}  |  Tracknest", self.session_title());
@@ -830,7 +830,8 @@ impl Studio {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.last_title = title;
         }
-        let enabled = !self.busy() && self.intent.is_none() && self.finder.is_none();
+        let enabled =
+            !self.busy() && self.intent.is_none() && self.finder.is_none() && self.drafts.is_none();
         if enabled && !self.recording() {
             let dropped = ctx.input(|i| {
                 i.raw
@@ -958,6 +959,7 @@ impl Studio {
             self.monitor_panel(ctx);
         }
         self.overlays(ctx);
+        self.drafts_panel(ctx);
         self.finder_panel(ctx);
         let focus = ctx.memory(|m| m.focused());
         self.had_keyboard_focus = focus.is_some();

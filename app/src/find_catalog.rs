@@ -258,6 +258,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        Drafts,
+        "drafts",
+        "Arrange",
+        "Comp drafts",
+        "Resume a saved version of your vocal takes or remove its choices.",
+        "resume vocal pass recall retained phrases compare versions takes keep draft",
+        "",
+    ),
+    entry(
         Wave(Tool::Trim),
         "trim",
         "Create",

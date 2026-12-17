@@ -365,6 +365,42 @@ fn inspect(file: &Path, which: Option<usize>, a: &[f32], b: &[f32]) -> Result<f3
     )?;
     Ok(largest)
 }
+pub(super) fn check_exports(
+    p: &Project,
+    folder: &Path,
+    a: &[f32],
+    b: &[f32],
+) -> Result<(f32, f32)> {
+    let track = &p.tracks[4];
+    let mut error = inspect(
+        &folder.join(format!("Stems/track-005-{}.wav", track.id)),
+        None,
+        a,
+        b,
+    )?;
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(folder.join("Blocks/manifest.json")).map_err(err)?)
+            .map_err(err)?;
+    for (i, c) in track.clips.iter().enumerate() {
+        let (start, end) = PIECES[i];
+        let name = format!("item-{}-block-{}.wav", c.id, c.block);
+        need(
+            p.start(c) == start
+                && c.span == Some(end - start)
+                && manifest["files"].as_array().is_some_and(|files| {
+                    files.iter().any(|item| {
+                        item["file"] == name
+                            && item["start_frame"] == start
+                            && item["frames"] == end - start
+                    })
+                }),
+            "A clip or placement manifest moved",
+        )?;
+        error = error.max(inspect(&folder.join("Blocks").join(name), Some(i), a, b)?);
+    }
+    let sum = accept::reconstruction(p, &folder.join("Stems"), 0)?;
+    Ok((error, sum))
+}
 pub(super) fn verify(folder: &Path) -> Result<Value> {
     fs::create_dir(folder).map_err(err)?;
     let a = line(RATE, false);
@@ -399,33 +435,7 @@ pub(super) fn verify(folder: &Path) -> Result<Value> {
         }
     }
     let track = &p.tracks[4];
-    let mut error = inspect(
-        &folder.join(format!("Stems/track-005-{}.wav", track.id)),
-        None,
-        &a,
-        &b,
-    )?;
-    let manifest: Value =
-        serde_json::from_slice(&fs::read(folder.join("Blocks/manifest.json")).map_err(err)?)
-            .map_err(err)?;
-    for (i, c) in track.clips.iter().enumerate() {
-        let (start, end) = PIECES[i];
-        let name = format!("item-{}-block-{}.wav", c.id, c.block);
-        need(
-            p.start(c) == start
-                && c.span == Some(end - start)
-                && manifest["files"].as_array().is_some_and(|files| {
-                    files.iter().any(|item| {
-                        item["file"] == name
-                            && item["start_frame"] == start
-                            && item["frames"] == end - start
-                    })
-                }),
-            "A clip or placement manifest moved",
-        )?;
-        error = error.max(inspect(&folder.join("Blocks").join(name), Some(i), &a, &b)?);
-    }
-    let sum = accept::reconstruction(&p, &folder.join("Stems"), 0)?;
+    let (error, sum) = check_exports(&p, folder, &a, &b)?;
     Ok(
         json!({"source_rates":[RATE,SECOND_RATE],"source_lengths":[a.len(),b.len()],"alternate_delay":DELAY,
         "frames":LENGTH,"tempo":[96,120],"crossfade_frames":RAMP,"picks":PICKS,"placements":PIECES,

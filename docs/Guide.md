@@ -11,6 +11,7 @@ Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K 
 | Try typing | What happens |
 | --- | --- |
 | `record a vocal` | Opens input setup with the mic off. Choose the source and start the take yourself |
+| `comp drafts` | Resume a version saved with Keep draft |
 | `latency` or `input delay` | Opens wired timing setup. Input stays off |
 | `headphones` | Opens Monitor. Set a listening level or hear the mix in mono |
 | `drum grid` | Starts an empty beat. Choose the hits and place the beat yourself |
@@ -88,9 +89,21 @@ The punch range and number of passes belong to the current setup. The recorded t
 4. Compare **Hear main** with **Hear comp**. The selected phrase includes up to half a second on each side. **Whole take** previews the full performance. **With backing** includes the rest of the song. The comparison excludes the other selected takes. If you hear nothing with the backing, check track mute and solo.
 5. Try the default **5 ms** crossfade, a longer transition or **Hard cut**. Crossfades use real overlapping audio. A join can move to one side of the cut to stay within a recording. If there is too little room, shorten the fade or move the boundary.
 6. **Deep Copy** makes new blocks. Edits to an original will leave those blocks alone. Repeated slices from the same block still share one definition inside the new performance. **Linked Copy** keeps using the original blocks. By default the selected original clips will be muted. Clear the mute checkbox if you want layers. Listen for doubling.
-7. Choose **Create track**. The new track keeps each clip's gain, pan and source edits. It uses the main clip's outside fades and the chosen transitions for the internal joins. The original recordings and other clips stay intact. One song undo removes the new track and restores the previous mute settings.
+7. Choose **Create track** when you want the result in Arrange. To work on the choices later, use **Keep draft** first. The new track keeps each clip's gain, pan and source edits. It uses the main clip's outside fades and the chosen transitions for the internal joins. The original recordings and other clips stay intact. One song undo removes the new track and restores the previous mute settings.
 
-The lane view is a temporary draft. The project saves the finished track as editable clips with their exact positions, trims and fades. Create the track before saving. To try a different performance later, select the original muted clips again. Check that the previous result is muted if you want to hear the new one alone.
+### Keep vocal choices for another day
+
+1. In **Comp takes**, choose at least one phrase from another take. A drag sets a phrase when you release the mouse. After typing a boundary, choose **Use range** or **Reset range** before continuing.
+2. Choose **Keep draft**. Type a short name over the suggestion and press Enter, or choose **Keep draft** again. You return to Arrange. The tracks still sound the same. **Save** the song with Ctrl+S to write your choices to disk. If you need an older copy, choose **Save As** and use a different name.
+3. Open **Comp drafts** under the Blocks controls in the main arrangement. You can also press **Ctrl+K** and type **comp drafts**. Choose **Resume**. The lane order, phrase boundaries, fade, mute setting and copy mode return. Choose **Hear comp** to check the current sound of the takes.
+4. To revise the version, choose **Keep draft** then **Update draft**. To keep an alternative too, type a new name and choose **Keep both**. Pressing Enter in this name field leaves the stored version unchanged. **Cancel** and **Discard changes** leave your earlier choices intact.
+5. **Create track** makes editable clips from the current choices. It leaves any stored version alone. If you want both the revised choices and the resulting track, update the draft first, resume it and create the track. Mute an earlier result if you only want to hear the new one.
+
+**Remove** in the version list asks for confirmation. Removing a draft leaves takes and finished tracks in the song. Undo restores the draft. You can keep up to 64 versions in a song. Saving choices reuses the original media.
+
+If a version says **Unavailable**, check that the original clips still belong to the same tracks with the same timing and trims. Undo a move, replacement or grouping change to restore them. For an offline take, open an intact copy of the project. Tracknest keeps the choices even if it cannot resume them. It never picks a replacement by name. Changes to gain, tone and the mix are audible when you resume.
+
+Try **Examples/Morning Signal drafts.nest**. **First answer** takes one phrase from the second performance with hard cuts. **Two answers** uses two phrases and a 5 ms crossfade. Both share the original takes. The finished track uses independent editable blocks.
 
 ### Turn a melody into notes
 
@@ -199,7 +212,7 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Named song ranges require .nest version 12 and RC23 or newer. You can use a temporary range in an older project and keep its format. Pan and delay points on tracks and any automation on buses require .nest version 11 and RC20 or newer, even when bypassed. Mixer buses without these points require .nest version 10 and RC18 or newer. Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** Kept vocal drafts require .nest version 13 and RC26 or newer. Creating the result track alone keeps the previous requirements. Named song ranges require .nest version 12 and RC23 or newer. You can use a temporary range in an older project and keep its format. Pan and delay points on tracks and any automation on buses require .nest version 11 and RC20 or newer, even when bypassed. Mixer buses without these points require .nest version 10 and RC18 or newer. Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 

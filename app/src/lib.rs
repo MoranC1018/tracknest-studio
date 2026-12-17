@@ -7,6 +7,7 @@ pub mod capture;
 pub mod channels;
 pub mod commands;
 pub mod comp;
+pub mod comp_drafts;
 mod decode;
 pub mod device;
 pub mod edges;

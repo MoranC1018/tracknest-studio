@@ -43,6 +43,8 @@ mod cycle_controls;
 mod cycle_ui;
 #[path = "delivery.rs"]
 mod delivery;
+#[path = "draft_picker.rs"]
+mod draft_picker;
 #[cfg(test)]
 #[path = "edge_controls.rs"]
 mod edge_controls;
@@ -342,6 +344,7 @@ pub struct Studio {
     pub(crate) silent_preview: Option<Box<Project>>,
     view: View,
     comp: Option<comp_ui::Draft>,
+    drafts: Option<draft_picker::Picker>,
     parents: Vec<View>,
     focus: Id,
     drag: Option<Drag>,
@@ -414,6 +417,7 @@ impl Studio {
             silent_preview: None,
             view: View::default(),
             comp: None,
+            drafts: None,
             parents: vec![],
             focus: 0,
             drag: None,

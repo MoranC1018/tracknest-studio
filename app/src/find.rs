@@ -16,6 +16,7 @@ enum Task {
     Punch,
     Extract,
     Comp,
+    Drafts,
     AddTrack,
     SongTempo,
     Timeline,
@@ -126,7 +127,7 @@ impl Studio {
         let at_song = self.scope() == 0;
         match task {
             Wired if self.active() => Some("Stop playback before checking input timing."),
-            Wired | Route | AddBus | Punch | Comp | SongTempo if !at_song => {
+            Wired | Route | AddBus | Punch | Comp | Drafts | SongTempo if !at_song => {
                 Some("Go back to the song first.")
             }
             AddBus if p.buses().len() >= crate::bus::MAX_BUSES => {
@@ -158,6 +159,7 @@ impl Studio {
                     None
                 }
             }
+            Drafts if p.comp_drafts().is_empty() => Some("Use Keep draft in Comp takes first."),
             Comp if self.page != Page::Arrange
                 || self.selected().is_empty()
                 || !self
@@ -298,6 +300,7 @@ impl Studio {
             Wired => self.open_timing(),
             Punch => self.start_punch(None),
             Comp => self.open_comp(),
+            Drafts => self.open_drafts(),
             Extract => self.extract(),
             AddTrack => self.new_track(),
             SongTempo => {
@@ -368,6 +371,7 @@ impl Studio {
             && self.intent.is_none()
             && !self.closing
             && self.comp.is_none()
+            && self.drafts.is_none()
             && self.drag.is_none()
             && self.grid.gesture.is_none()
     }

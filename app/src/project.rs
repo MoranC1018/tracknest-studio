@@ -180,6 +180,14 @@ pub struct Block {
     pub length: u64,
     pub kind: Kind,
 }
+pub(crate) fn playback_frames(from: u64, to: u64, rate: u32, speed: f32, stretch: f64) -> u64 {
+    let frames = (to.saturating_sub(from) as f64 * RATE as f64 * stretch
+        / (rate as f64 * speed as f64))
+        .round() as u64;
+    // A final input sample at a high device rate can cover less than a
+    // project frame. A nonempty slice must stay playable.
+    frames.max(u64::from(to > from))
+}
 impl Block {
     pub fn notes(
         name: impl Into<String>,
@@ -223,13 +231,13 @@ impl Block {
         } = &self.kind
         {
             let rate = p.media.get(source)?.rate;
-            let frames =
-                ((to.saturating_sub(*from)) as f64 * RATE as f64 * self.time_pitch().length
-                    / (rate as f64 * *speed as f64))
-                    .round() as u64;
-            // A final input sample at a high device rate can occupy less
-            // than half a project frame. A nonempty slice must stay playable.
-            return Some(frames.max(u64::from(to > from)));
+            return Some(playback_frames(
+                *from,
+                *to,
+                rate,
+                *speed,
+                self.time_pitch().length,
+            ));
         }
         None
     }
@@ -271,6 +279,8 @@ pub(crate) struct TakeOrigin {
 pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) regions: Vec<crate::regions::Region>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) comp_drafts: Vec<Arc<crate::comp_drafts::Saved>>,
     #[serde(default, skip_serializing_if = "crate::bus::Routing::empty")]
     pub(crate) routing: crate::bus::Routing,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -325,6 +335,7 @@ impl Project {
         Self {
             id: new_project_id(),
             regions: vec![],
+            comp_drafts: vec![],
             routing: Default::default(),
             next: 1,
             name: "Untitled".into(),
@@ -582,6 +593,7 @@ impl Project {
             check(region.id)?;
             region.check()?;
         }
+        self.check_comp_drafts(&mut check)?;
         for (id, origin) in &self.pending_takes {
             if origin.frame > u64::from(RATE) * 86400 * 64
                 || !self

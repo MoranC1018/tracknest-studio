@@ -21,6 +21,11 @@ mod bus_gate;
 mod click_gate;
 #[path = "comp_gate.rs"]
 mod comp_gate;
+#[cfg(test)]
+#[path = "draft_control_tests.rs"]
+mod draft_control_tests;
+#[path = "draft_gate.rs"]
+mod draft_gate;
 #[path = "edge_gate.rs"]
 mod edge_gate;
 #[path = "find_gate.rs"]
@@ -513,6 +518,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let recording = take_gate::verify(&dir.join("Recording"))?;
     let wired = timing_gate::verify(&dir.join("Timing"))?;
     let comp = comp_gate::verify(&dir.join("Comp"))?;
+    let drafts = draft_gate::verify(&dir.join("Drafts"))?;
     let punch = punch_gate::verify(&dir.join("Punch"))?;
     let time_pitch = elastic_gate::verify(&dir.join("Time pitch"))?;
     let click = click_gate::verify(&dir.join("Clicks"))?;
@@ -650,7 +656,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"wired_return":wired,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"mix_automation":motion,"listening":monitor,"drum_grid":drums,"clip_edges":edges,"rehearsal":ranges,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"wired_return":wired,"take_comp":comp,"comp_drafts":drafts,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"mix_automation":motion,"listening":monitor,"drum_grid":drums,"clip_edges":edges,"rehearsal":ranges,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,

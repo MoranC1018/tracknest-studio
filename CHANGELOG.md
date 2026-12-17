@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc26 | Private Windows x64 candidate | 17 December 2026
+
+- Keep named vocal drafts, compare versions and resume the same phrases after reopening a song. **Create track** remains a separate action.
+- Distinguish unavailable takes from valid versions and preserve the last choices across undo, removal, recovery and Save As. Projects with a kept draft need version 13. Keep an earlier copy for older builds.
+- Preserve the timing of a moved recording when a later tempo change arrives in the same edit batch.
+- Include grouped mixer automation, buses, named ranges and vocal drafts in the project size check. An oversized edit now fails before it can leave the song too large to save.
+
 ## 0.2.0-rc25 | Private Windows x64 candidate | 17 December 2026
 
 - Find **Check wired timing** in recording setup or search for **input delay**. A separate acknowledgement starts each optional six-second test. No temporary recording enters the song.

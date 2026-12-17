@@ -122,6 +122,22 @@ impl Comp {
     }
 
     fn plan(&self, p: &Project) -> Result<Vec<Slice>> {
+        self.plan_from(|id| {
+            let (_, c) = song_take(p, id)?;
+            Ok((bounds(p, c)?, c.fade_in, c.fade_out))
+        })
+    }
+
+    // Validate an inert draft against its saved intervals even when the
+    // corresponding takes are gone. Current clip fades apply only on resume.
+    pub(crate) fn check_saved(&self, mut read: impl FnMut(Id) -> Result<Range<u64>>) -> Result<()> {
+        self.plan_from(|id| Ok((read(id)?, 0, 0))).map(|_| ())
+    }
+
+    fn plan_from(
+        &self,
+        mut read: impl FnMut(Id) -> Result<(Range<u64>, u32, u32)>,
+    ) -> Result<Vec<Slice>> {
         if !(2..=MAX_TAKES).contains(&self.takes.len()) {
             return Err("Choose a main take and up to 31 overlapping alternatives.".into());
         }
@@ -132,11 +148,10 @@ impl Comp {
             return Err("Set crossfade to 500 ms or less.".into());
         }
         let main = self.takes[0];
-        let (_, first) = song_take(p, main)?;
-        let bound = bounds(p, first)?;
-        let mut spans = BTreeMap::new();
-        for &id in &self.takes {
-            let span = bounds(p, song_take(p, id)?.1)?;
+        let (bound, fade_in, fade_out) = read(main)?;
+        let mut spans = BTreeMap::from([(main, bound.clone())]);
+        for &id in &self.takes[1..] {
+            let (span, _, _) = read(id)?;
             if span.end <= bound.start
                 || span.start >= bound.end
                 || spans.insert(id, span).is_some()
@@ -184,8 +199,8 @@ impl Comp {
                 fade_out: 0,
             })
             .collect();
-        slices[0].fade_in = first.fade_in;
-        slices.last_mut().unwrap().fade_out = first.fade_out;
+        slices[0].fade_in = fade_in;
+        slices.last_mut().unwrap().fade_out = fade_out;
         if self.fade > 0 {
             // Existing clip envelopes reach unity after N intervals. Include
             // both endpoints so coincident linear ramps add to exactly one.

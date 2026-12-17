@@ -61,6 +61,8 @@ struct Snapshot {
 pub(super) struct Draft {
     rev: u64,
     action: Comp,
+    saved: Option<Id>,
+    naming: Option<Naming>,
     lanes: Vec<Lane>,
     span: Range<u64>,
     visible: Range<u64>,
@@ -93,6 +95,8 @@ impl Draft {
         Ok(Self {
             rev: s.rev,
             action: Comp::new(ids),
+            saved: None,
+            naming: None,
             lanes,
             visible: span.clone(),
             span,
@@ -237,7 +241,46 @@ impl Draft {
         };
     }
 }
+#[derive(Default)]
+struct Naming {
+    text: String,
+    first: bool,
+    problem: Option<String>,
+}
+impl Draft {
+    fn changed(&self, p: &Project) -> bool {
+        self.pending()
+            || match self.saved.and_then(|id| p.comp_draft(id)) {
+                Some(d) => d.action != self.action,
+                None => !self.action.picks.is_empty(),
+            }
+    }
+
+    fn begin_name(&mut self, p: &Project) {
+        let text = self
+            .saved
+            .and_then(|id| p.comp_draft(id))
+            .map(|item| item.name.clone())
+            .unwrap_or_else(|| {
+                (1..=crate::comp_drafts::MAX_DRAFTS + 1)
+                    .map(|i| format!("Vocal {i}"))
+                    .find(|name| {
+                        !p.comp_drafts()
+                            .iter()
+                            .any(|d| d.name.eq_ignore_ascii_case(name))
+                    })
+                    .unwrap_or_default()
+            });
+        self.naming = Some(Naming {
+            text,
+            first: true,
+            problem: None,
+        });
+    }
+}
+
 enum Finish {
+    Keep,
     Create,
     Cancel,
     Close,
@@ -257,6 +300,167 @@ impl Studio {
             Err(e) => self.warn(e),
         }
     }
+    pub(super) fn resume_draft(&mut self, id: Id) {
+        let p = &self.session.p;
+        let result = p.resume_comp(id).and_then(|action| {
+            let mut draft = Draft::new(&self.session, action.takes.clone())?;
+            draft.saved = Some(id);
+            draft.action = action;
+            Ok(draft)
+        });
+        match result {
+            Ok(d) => {
+                self.stop(false);
+                self.page = Page::Arrange;
+                self.last_pick = None;
+                self.comp = Some(d);
+                self.tell(
+                    "Keep draft updates your choices. Create track adds a separate performance.",
+                );
+            }
+            Err(e) => self.warn(e),
+        }
+    }
+
+    fn name_draft(&mut self, ctx: &egui::Context, d: &mut Draft) -> bool {
+        use crate::comp_drafts::{Edit, MAX_DRAFTS};
+        let Some(mut name) = d.naming.take() else {
+            return false;
+        };
+        let mut choice = None;
+        let mut back = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        let editor = egui::Id::new("comp-name-input");
+        let enter = d.saved.is_none()
+            && ctx.memory(|m| m.has_focus(editor))
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
+        let modal = egui::Modal::new(egui::Id::new("keep-draft"))
+            .frame(card().inner_margin(18))
+            .backdrop_color(Color32::from_black_alpha(165))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.screen_rect().width() - 90.).clamp(310., 522.));
+                ui.heading("Keep vocal choices");
+                ui.add_space(5.);
+                hint(ui, draft_picker::summary(&d.action));
+                ui.add_space(10.);
+                ui.label("Draft name");
+                let mut field = egui::TextEdit::singleline(&mut name.text)
+                    .id(editor)
+                    .desired_width(f32::INFINITY)
+                    .char_limit(256)
+                    .show(ui);
+                self.mark("draft-title", field.response.rect);
+                if name.first {
+                    use egui::text::{CCursor, CCursorRange};
+                    name.first = false;
+                    field.response.request_focus();
+                    let last = CCursor::new(name.text.chars().count());
+                    field
+                        .state
+                        .cursor
+                        .set_char_range(Some(CCursorRange::two(CCursor::new(0), last)));
+                    field.state.store(ctx, editor);
+                }
+                if field.response.changed() {
+                    name.problem = None;
+                }
+                let text = name.text.trim();
+                let existing = d.saved.and_then(|id| self.session.p.comp_draft(id));
+                let lower = text.to_lowercase();
+                let taken = self
+                    .session
+                    .p
+                    .comp_drafts()
+                    .iter()
+                    .find(|k| k.name.to_lowercase() == lower)
+                    .map(|k| k.id);
+                let full = self.session.p.comp_drafts().len() >= MAX_DRAFTS;
+                let can_add = !full && taken.is_none();
+                let valid =
+                    !text.is_empty() && text.len() <= 256 && !text.chars().any(char::is_control);
+                let can_update = existing.is_some_and(|e| {
+                    (taken.is_none() || Some(e.id) == taken)
+                        && (e.name != text || e.action != d.action)
+                });
+                ui.add_space(5.);
+                if let Some(e) = &name.problem {
+                    ui.colored_label(CORAL, e);
+                } else if !valid {
+                    ui.colored_label(GOLD, "Enter a short name on one line.");
+                } else if taken.is_some() && taken != d.saved {
+                    ui.colored_label(GOLD, "That name is already in use. Choose another.");
+                } else if full {
+                    ui.colored_label(GOLD, "Remove one of the 64 drafts before keeping another.");
+                } else if let Some(item) = existing {
+                    let current = clipped(&item.name, 32);
+                    let help =
+                        format!("Update \"{current}\" or use a new name to keep both versions.");
+                    ui.add(egui::Label::new(help).wrap());
+                } else {
+                    ui.label("Keep these choices in the song without creating a track.");
+                }
+                ui.add_space(6.);
+                hint(ui, "Save the project in Arrange to keep the draft on disk.");
+                hint(
+                    ui,
+                    "Older versions of Tracknest cannot open songs with drafts.",
+                );
+                ui.add_space(12.);
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(id) = d.saved {
+                        let update = ui
+                            .add_enabled_ui(valid && can_update, |ui| {
+                                primary(ui, "Update draft", MINT)
+                            })
+                            .inner;
+                        self.mark("draft-update", update.rect);
+                        if update.clicked() {
+                            choice = Some(Edit::Update {
+                                id,
+                                name: text.into(),
+                                action: d.action.clone(),
+                            });
+                        }
+                    }
+                    let (label, color) = if d.saved.is_some() {
+                        ("Keep both", LILAC)
+                    } else {
+                        ("Keep draft", MINT)
+                    };
+                    let add = ui
+                        .add_enabled_ui(valid && can_add, |ui| primary(ui, label, color))
+                        .inner;
+                    self.mark("draft-add", add.rect);
+                    if add.clicked() || (enter && valid && can_add) {
+                        choice = Some(Edit::Add {
+                            name: text.into(),
+                            action: d.action.clone(),
+                        });
+                    }
+                    let cancel = ui.button("Back to editing");
+                    self.mark("draft-back", cancel.rect);
+                    if cancel.clicked() {
+                        back = true;
+                    }
+                });
+            });
+        if back || modal.backdrop_response.clicked() {
+            ctx.memory_mut(|m| m.stop_text_input());
+            return false;
+        }
+        if let Some(edit) = choice {
+            if self.apply(Command::CompDraft(edit)).is_some() {
+                self.tell(
+                    "Draft kept. Save the song to keep it on disk. Resume it from Comp drafts.",
+                );
+                ctx.memory_mut(|m| m.stop_text_input());
+                return true;
+            }
+            name.problem = Some(self.alert.clone());
+        }
+        d.naming = Some(name);
+        false
+    }
+
     fn hear_comp(&mut self, d: &Draft, mix: bool) {
         self.stop(false);
         let score = match d.action.audition(&self.session.p, mix, d.backing) {
@@ -318,7 +522,11 @@ impl Studio {
             self.warn("The song changed. Reopen the selected takes.");
             return;
         }
-        if !typing && (d.confirm || !self.escape_monitor(ctx)) {
+        if d.confirm {
+            d.naming = None;
+        }
+        let naming = d.naming.is_some();
+        if !typing && !naming && (d.confirm || !self.escape_monitor(ctx)) {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 if d.confirm {
                     d.confirm = false;
@@ -352,7 +560,7 @@ impl Studio {
                 }
             }
         }
-        if d.confirm && !d.pending() && d.action.picks.is_empty() {
+        if d.confirm && !d.changed(&self.session.p) {
             finish = Some(if d.close {
                 Finish::Close
             } else {
@@ -372,14 +580,24 @@ impl Studio {
                     self.logo(ui);
                     ui.separator();
                     ui.label(RichText::new("Comp takes").size(20.).color(TEXT));
-                    ui.label(RichText::new("Draft").color(GOLD));
+                    let status = if d.saved.is_none() {
+                        "Draft"
+                    } else if d.changed(&self.session.p) {
+                        "Edited"
+                    } else {
+                        "Kept"
+                    };
+                    ui.colored_label(if status == "Kept" { MINT } else { GOLD }, status);
                     if d.confirm {
                         return;
                     }
                     ui.separator();
-                    let title = self.session_title();
+                    let mut title = self.session_title();
+                    if let Some(x) = d.saved.and_then(|id| self.session.p.comp_draft(id)) {
+                        title = format!("{}  /  {title}", x.name);
+                    }
                     ui.add_sized(
-                        [(ui.available_width() - 325.).clamp(80., 400.), 24.],
+                        [(ui.available_width() - 412.).clamp(60., 460.), 24.],
                         egui::Label::new(&title).truncate(),
                     )
                     .on_hover_text(&title);
@@ -392,14 +610,31 @@ impl Studio {
                         if create.clicked() {
                             finish = Some(Finish::Create);
                         }
+                        let keep = ui.add_enabled(
+                            valid.is_ok(),
+                            Button::new(RichText::new("Keep draft").color(LILAC)),
+                        );
+                        self.mark("comp-keep", keep.rect);
+                        if keep.clicked() {
+                            self.stop(false);
+                            d.begin_name(&self.session.p);
+                        }
                         if let Err(e) = valid {
-                            create.on_disabled_hover_text(e);
+                            create.on_disabled_hover_text(&e);
+                            keep.on_disabled_hover_text(e);
+                        } else {
+                            create.on_hover_text(
+                                "Make an editable performance. Any kept versions remain unchanged.",
+                            );
+                            keep.on_hover_text(
+                                "Return to these choices later without creating a track.",
+                            );
                         }
                         let cancel = ui.button("Cancel");
                         self.mark("comp-cancel", cancel.rect);
                         if cancel.clicked() {
                             self.stop(false);
-                            if !d.pending() && d.action.picks.is_empty() {
+                            if !d.changed(&self.session.p) {
                                 finish = Some(Finish::Cancel)
                             } else {
                                 d.confirm = true
@@ -443,13 +678,13 @@ impl Studio {
             if d.confirm{
                 ui.vertical_centered(|ui|{
                     ui.add_space(ui.available_height()*0.28);
-                    ui.heading("Discard the draft comp?");
-                    hint(ui,"The original takes will stay in the song. Your phrase choices will be lost.");
+                    ui.heading(if d.saved.is_some(){"Discard your changes?"}else{"Discard the draft comp?"});
+                    hint(ui,if d.saved.is_some(){"The kept version and the original takes will stay in the song."}else{"Your takes will stay in the song. Use Keep draft to return to your choices later."});
                     ui.add_space(12.);
                     let stay=primary(ui,"Keep editing",MINT);
                     self.mark("comp-stay",stay.rect);
                     if stay.clicked(){d.confirm=false;d.close=false;}
-                    let discard=ui.button("Discard choices");
+                    let discard=ui.button(if d.saved.is_some(){"Discard changes"}else{"Discard choices"});
                     self.mark("comp-discard",discard.rect);
                     if discard.clicked(){finish=Some(if d.close{Finish::Close}else{Finish::Cancel})}
                 });
@@ -459,10 +694,14 @@ impl Studio {
             ui.add_enabled_ui(!d.pending(),|ui|self.comp_lanes(ui,&mut d));
             self.comp_options(ui,&mut d);
         });
-        if !d.confirm {
+        if !d.confirm && !naming {
             self.monitor_panel(ctx);
         }
+        if d.naming.is_some() && !d.confirm && self.name_draft(ctx, &mut d) {
+            finish = Some(Finish::Keep);
+        }
         match finish {
+            Some(Finish::Keep) => {}
             Some(Finish::Create) if self.commit_comp(&d) => {}
             Some(Finish::Cancel) => {
                 self.stop(false);

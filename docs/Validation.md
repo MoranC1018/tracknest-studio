@@ -2,6 +2,14 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc26
+
+1. In **Two performances.nest**, select both takes and open **Comp takes**. Drag a short phrase. Use **Keep draft** at compact and wide sizes. Type a name and press Enter. Confirm that no clip moved or changed mute. Save under a new name with the native picker. Reopen with this candidate.
+2. Use **Ctrl+K** to find **Comp drafts**. Resume, adjust a boundary, cancel and discard the change. The saved boundary must return. Keep a second version, update it, then undo and redo. Remove one draft, undo, save and reopen. Check the independent names and choices.
+3. Move a take one frame. Confirm that the draft remains listed as unavailable and cannot substitute another take. Undo the move, resume and create a track. Try a missing source, a shortened file and a recovery snapshot. Work on disposable files. Earlier versions must decline version 13 without changing it.
+4. Compare **Morning Signal drafts.nest** with **Morning Signal.nest**. Check the same five finished clips, including blends on either side of the tempo change. The silent exercise starts from blank, supplies two generated recordings, keeps a version set to Linked Copy and revises a second version set to Deep Copy. The package check compares two complete sources, both sets of choices, the WAV and FLAC master, six stems including the return, and nine files in the block export. Check the joins by ear with a participant.
+5. Repeat the device, file-picker, performance and first-use checks below. This build still needs a real vocal-led production and a contrasting beat-led production.
+
 ## Changes to check in 0.2.0-rc25
 
 1. From a blank project use **Ctrl+K** and find **latency**. Check the input is off and no song changes. With no device selected, pressing Enter must leave the input off. Escape returns to recording setup. Try both compact and wide windows. Keep the separate blank-to-export Windows picker and listening checks below.
