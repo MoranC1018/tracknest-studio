@@ -10,6 +10,12 @@ The menu bar stays above the workspace. **File** handles songs and media. **Edit
 
 Choose **Create > Open as Panel** or **Window > Create panel** to see the current editor. Arrange, Mixer and Export have the same choice. The tab below the menu stays available when the menu closes. Changing panels keeps your project and undo history. For a first beat, choose **Create > Draw a beat**, add a few hits, choose **Arrange > Place at cursor**, then open **Mixer > Delay and reverb**.
 
+Drag a tab away from the row to give that panel its own Windows window, or choose **Window > Float active panel**. The main window keeps at least one panel. Purple tab text means the tool is already open in a separate window. Select its tab or choose it in **Window** to bring it forward. Use the title bar for Windows Snap. To change displays directly, right-click a tab and choose **Move to display**. The numbers run from left to right, then top to bottom for stacked displays.
+
+For example, keep Arrange in front of you, move Mixer to the left display and Create to the right. Draw a pattern in Create and undo it from Mixer. All panels share the song, playback and undo history. Look in the main window for confirmations and the recording screen. To dock a window, drag its **Drag to move or dock** header onto the main tabs, or choose **Dock panel**. Closing a floating window returns its tool to the tab row. Reopen it from **Window**.
+
+Use **Window > Save layout…** to keep the selected tab and floating panel positions and sizes in a separate .tnlayout file. Choose **Open layout…** to use it in another session. Tracknest returns unreachable panels to the tabs if a saved display is missing. Choose **Reset layout** to bring everything back and select Arrange. The layout file contains no audio, device settings or song edits.
+
 Press **F10** to focus File, then use Left or Right, Enter to open the menu, Tab to reach an action and Enter to choose it. Escape closes a menu. **Help > Feature guide** or **F1** opens the offline feature index. Select a control name for its instructions or type a label, such as **Strum**, in the filter. Select **Feature index** to return to the list. **Help > Keyboard shortcuts** jumps to the key list. These actions stay unavailable while a recording or a safety prompt needs your attention.
 
 ### Shape an instrumental part

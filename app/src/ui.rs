@@ -192,19 +192,34 @@ impl Studio {
             (Page::Export, "Export"),
         ] {
             let on = self.page == page;
+            let out = self.workspace.out(page);
             let b = ui.add_enabled(
                 !self.recording(),
                 Button::new(
                     RichText::new(label)
                         .size(15.)
-                        .color(if on { MINT } else { MUTED })
+                        .color(if on {
+                            MINT
+                        } else if out {
+                            LILAC
+                        } else {
+                            MUTED
+                        })
                         .strong(),
                 )
                 .fill(if on { Col::from_rgb(34, 58, 58) } else { PANEL })
+                .sense(egui::Sense::click_and_drag())
                 .min_size(vec2(70., 28.)),
             );
             self.mark(format!("page-{label}"), b.rect);
-            if b.clicked() {
+            self.tab_drag(ui, page, &b);
+            if b.on_hover_text(if out {
+                "Bring the separate window to the front. Right-click to dock."
+            } else {
+                "Drag away from the tabs to float, or right-click for window options."
+            })
+            .clicked()
+            {
                 self.select_panel(page);
             }
         }
@@ -259,7 +274,7 @@ impl Studio {
             item.on_hover_text(format!("{}\n{}", self.session.p.name, tooltip));
         });
     }
-    fn transport_bar(&mut self, ui: &mut Ui) {
+    pub(super) fn transport_bar(&mut self, ui: &mut Ui) {
         let recording = self.recording();
         let button = if self.active() {
             primary(
@@ -459,7 +474,7 @@ impl Studio {
         }
     }
 
-    fn keys(&mut self, ctx: &Context) {
+    pub(super) fn keys(&mut self, ctx: &Context) {
         if self.cycle_drag.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.cycle_drag = None;
             self.tell("Cancelled the range edit.");
@@ -723,6 +738,53 @@ impl Studio {
                 });
         }
     }
+    pub(super) fn workspace_enabled(&self) -> bool {
+        !self.busy()
+            && self.intent.is_none()
+            && self.finder.is_none()
+            && self.guide.is_none()
+            && self.drafts.is_none()
+            && self.equipment.is_none()
+            && self.comp.is_none()
+            && !self.closing
+    }
+    pub(super) fn draw_panel(&mut self, ctx: &Context, enabled: bool) {
+        if !self.recording()
+            && self.held_take.is_none()
+            && matches!(self.page, Page::Arrange | Page::Create)
+        {
+            egui::SidePanel::left(egui::Id::new((ctx.viewport_id(), "blocks")))
+                .default_width(220.)
+                .width_range(190.0..=340.)
+                .frame(Frame::new().fill(PANEL).inner_margin(11))
+                .show(ctx, |ui| {
+                    if !enabled || self.recording() {
+                        ui.disable()
+                    }
+                    self.bin(ui)
+                });
+        }
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(BASE).inner_margin(12))
+            .show(ctx, |ui| {
+                if self.recording() {
+                    self.capture_panel(ui);
+                    return;
+                }
+                if self.held_take.is_some() {
+                    return;
+                }
+                if !enabled {
+                    ui.disable()
+                }
+                match self.page {
+                    Page::Arrange => self.arrange(ui),
+                    Page::Create => self.create(ui),
+                    Page::Mixer => self.mixer(ui),
+                    Page::Export => self.export_panel(ui),
+                }
+            });
+    }
     pub(super) fn frame(&mut self, ctx: &Context) {
         // A confirmation or dismissal applies once per physical press.
         // A held Enter must not activate the page underneath a closed dialog.
@@ -740,10 +802,15 @@ impl Studio {
             })
         });
         self.hits.clear();
+        self.route_page(ctx);
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.session.begin_gesture()
         }
-        if self.timing.open && !self.timing_screen() && !self.recording() {
+        if self.timing.open
+            && !self.timing_screen()
+            && !self.workspace.out(Page::Create)
+            && !self.recording()
+        {
             self.leave_timing();
         }
         self.poll_audio();
@@ -790,12 +857,7 @@ impl Studio {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.last_title = title;
         }
-        let enabled = !self.busy()
-            && self.intent.is_none()
-            && self.finder.is_none()
-            && self.guide.is_none()
-            && self.drafts.is_none()
-            && self.equipment.is_none();
+        let enabled = self.workspace_enabled();
         if enabled && !self.recording() {
             let dropped = ctx.input(|i| {
                 i.raw
@@ -836,8 +898,12 @@ impl Studio {
                 if !enabled {
                     ui.disable()
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.top(ui));
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    self.top(ui);
+                    self.dock_hint(ui);
+                });
             });
+        self.route_page(ctx);
         egui::TopBottomPanel::top("transport")
             .exact_height(39.)
             .frame(strip(ROW))
@@ -899,41 +965,7 @@ impl Studio {
                     });
                 });
             });
-        if !self.recording()
-            && self.held_take.is_none()
-            && matches!(self.page, Page::Arrange | Page::Create)
-        {
-            egui::SidePanel::left("blocks")
-                .default_width(220.)
-                .width_range(190.0..=340.)
-                .frame(Frame::new().fill(PANEL).inner_margin(11))
-                .show(ctx, |ui| {
-                    if !enabled || self.recording() {
-                        ui.disable()
-                    }
-                    self.bin(ui)
-                });
-        }
-        egui::CentralPanel::default()
-            .frame(Frame::new().fill(BASE).inner_margin(12))
-            .show(ctx, |ui| {
-                if self.recording() {
-                    self.capture_panel(ui);
-                    return;
-                }
-                if self.held_take.is_some() {
-                    return;
-                }
-                if !enabled {
-                    ui.disable()
-                }
-                match self.page {
-                    Page::Arrange => self.arrange(ui),
-                    Page::Create => self.create(ui),
-                    Page::Mixer => self.mixer(ui),
-                    Page::Export => self.export_panel(ui),
-                }
-            });
+        self.draw_panel(ctx, enabled);
         if enabled {
             self.monitor_panel(ctx);
         }
@@ -945,10 +977,13 @@ impl Studio {
         let focus = ctx.memory(|m| m.focused());
         self.had_keyboard_focus = focus.is_some();
         self.had_edit_focus = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
-        if self.page != Page::Create || ctx.input(|i| !i.pointer.any_down()) {
+        self.route_page(ctx);
+        let child_down = self.float_windows(ctx);
+        let down = child_down || ctx.input(|i| i.pointer.any_down());
+        if !down || (self.page != Page::Create && !self.workspace.out(Page::Create)) {
             self.beat.cancel();
         }
-        if ctx.input(|i| !i.pointer.any_down()) {
+        if !down {
             self.session.end_gesture();
             self.cycle_drag = None;
             self.edge = None;

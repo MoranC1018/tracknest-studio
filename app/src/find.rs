@@ -59,6 +59,10 @@ enum Task {
     Effects,
     StripDetails,
     ToolPanel(Page),
+    FloatPanel,
+    SaveLayout,
+    OpenLayout,
+    ResetLayout,
     Guide(bool),
 }
 
@@ -143,6 +147,9 @@ impl Studio {
         let group = block.is_some_and(|b| matches!(b.kind, Kind::Group { .. }));
         let at_song = self.scope() == 0;
         match task {
+            FloatPanel if !self.workspace.can_float() => {
+                Some("Keep one tab in the main window. Dock another panel first.")
+            }
             RestoreMedia if p.offline_count() == 0 => Some("All source audio is available."),
             SelectAll
                 if self.page != Page::Arrange
@@ -359,6 +366,10 @@ impl Studio {
                 }
             }
             ToolPanel(page) => self.select_panel(page),
+            FloatPanel => self.detach(ctx, self.page, None),
+            OpenLayout => self.open_layout(ctx),
+            SaveLayout => self.save_layout(),
+            ResetLayout => self.reset_workspace(ctx),
             Guide(keys) => self.open_guide(ctx, keys),
             Vocal => self.prepare_vocal(),
             Pattern => self.new_pattern(),

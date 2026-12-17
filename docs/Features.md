@@ -121,6 +121,13 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Export panel](Guide.md#use-the-menu-bar-and-panels) | — | Return to the current delivery settings. |
 | [Open as Panel](Guide.md#use-the-menu-bar-and-panels) | — | Choose this in the relevant tool menu to open its panel in the workspace. |
 
+| [Float active panel](Guide.md#use-the-menu-bar-and-panels) | — | Move the current panel into its own Windows window. |
+| [Save layout…](Guide.md#use-the-menu-bar-and-panels) | — | Save your panel positions as a .tnlayout file, independently of the song. |
+| [Open layout…](Guide.md#use-the-menu-bar-and-panels) | — | Restore the mixer and editor. A panel with no matching display returns to the tabs. |
+| [Reset layout](Guide.md#use-the-menu-bar-and-panels) | — | Bring all tools back to the main window and show Arrange. |
+| [Dock panel](Guide.md#use-the-menu-bar-and-panels) | — | Drag the header back to the tabs or choose Dock panel. |
+| [Move to display](Guide.md#use-the-menu-bar-and-panels) | — | Right-click a tab and choose a display from left to right. |
+
 ## Help
 
 | Control | Shortcut | Try this |

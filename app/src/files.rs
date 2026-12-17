@@ -9,7 +9,7 @@ fn stem(path: &Path) -> String {
         .collect()
 }
 #[cfg(windows)]
-fn pick_open(kind: &str, ext: &[&str]) -> Option<PathBuf> {
+pub(super) fn pick_open(kind: &str, ext: &[&str]) -> Option<PathBuf> {
     rfd::FileDialog::new().add_filter(kind, ext).pick_file()
 }
 #[cfg(any(windows, test))]
@@ -73,7 +73,7 @@ fn chosen_path(choice: Option<PathBuf>, ext: &str) -> Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 #[cfg(windows)]
-fn pick_save(name: &str, ext: &str) -> Result<Option<PathBuf>> {
+pub(super) fn pick_save(name: &str, ext: &str) -> Result<Option<PathBuf>> {
     let path = rfd::FileDialog::new()
         .add_filter(ext, &[ext])
         .set_file_name(suggested_name(name, ext))
@@ -81,11 +81,11 @@ fn pick_save(name: &str, ext: &str) -> Result<Option<PathBuf>> {
     chosen_path(path, ext)
 }
 #[cfg(not(windows))]
-fn pick_open(_kind: &str, _ext: &[&str]) -> Option<PathBuf> {
+pub(super) fn pick_open(_kind: &str, _ext: &[&str]) -> Option<PathBuf> {
     None
 }
 #[cfg(not(windows))]
-fn pick_save(_name: &str, _ext: &str) -> Result<Option<PathBuf>> {
+pub(super) fn pick_save(_name: &str, _ext: &str) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 impl Studio {
@@ -418,7 +418,10 @@ impl Studio {
         // Listening belongs to this window. A song must never unmute it.
         let silent = self.silent;
         let listen = std::mem::take(&mut self.listen);
+        let workspace = std::mem::take(&mut self.workspace);
         *self = Self {
+            page: workspace.layout.docked,
+            workspace,
             silent,
             listen,
             ..Self::new()

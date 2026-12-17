@@ -74,6 +74,11 @@ mod find;
 mod find_tests;
 #[path = "guide.rs"]
 mod guide;
+#[cfg(test)]
+#[path = "panel_tests.rs"]
+mod panel_tests;
+#[path = "panels.rs"]
+mod panels;
 #[path = "punch_ui.rs"]
 mod punch_ui;
 #[path = "range_panel.rs"]
@@ -95,8 +100,10 @@ mod wave;
 #[cfg(test)]
 #[path = "timing_controls.rs"]
 mod wired_controls;
+#[path = "workspace.rs"]
+mod workspace;
 pub use ui::theme;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Page {
     Arrange,
     Create,
@@ -348,6 +355,7 @@ mod monitor_ui;
 use monitor_ui::Listening;
 
 pub struct Studio {
+    workspace: panels::Workspace,
     listen: Listening,
     equipment: Option<equipment_ui::Picker>,
     finder: Option<find::Finder>,
@@ -466,6 +474,7 @@ impl Studio {
             autosave_at: Instant::now(),
             auto_revision: None,
             device: None,
+            workspace: panels::Workspace::default(),
             listen: Listening::default(),
             equipment: None,
             held_take: None,

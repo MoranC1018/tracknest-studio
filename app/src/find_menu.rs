@@ -23,13 +23,13 @@ impl Task {
             Equipment | Wave(_) | Monitor => "Audio",
             Route | AddBus | Faders | Effects | StripDetails => "Mixer",
             Export | Deliver(_) => "Export",
-            ToolPanel(_) => "Window",
+            ToolPanel(_) | FloatPanel | SaveLayout | OpenLayout | ResetLayout => "Window",
             Guide(_) => "Help",
         }
     }
     fn checked(self, s: &Studio) -> bool {
         match self {
-            ToolPanel(p) => s.page == p,
+            ToolPanel(p) => s.page == p || s.workspace.out(p),
             Repeat => s.view.cycle.repeat,
             TogglePlay => s.active(),
             Effects => s.page == Page::Mixer && s.effects_open && !s.routing.open,
@@ -178,6 +178,7 @@ impl Studio {
                     | Volume
                     | LoadInstrument
                     | Effects
+                    | FloatPanel
                     | TogglePlay
             ) {
                 ui.separator();
