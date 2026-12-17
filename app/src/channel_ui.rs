@@ -8,6 +8,8 @@ use super::*;
 use crate::channels::{Action, Layout, Route, Span, DIRECT};
 use egui::{pos2, vec2, DragValue, RichText, Sense, Stroke, Ui};
 
+#[path = "click_ui.rs"]
+mod clicks;
 #[path = "curve_ui.rs"]
 mod curve;
 #[path = "time_ui.rs"]
@@ -36,6 +38,7 @@ pub(super) struct WaveView {
     join: Id,
     point: Option<(usize, u64)>,
     timing: timing::Draft,
+    search: Option<clicks::Search>,
     window: Window,
     pub(super) detail: wave::Detail,
     jump: Option<(usize, u64)>,
@@ -835,16 +838,7 @@ impl Studio {
                 choice=Some(Repair::ResetInput)
             }
         });
-        hint(
-            ui,
-            if z - a == 1 {
-                "One frame selected. Drag to select two or more for Reverse or Remove DC."
-            } else if view.selected.is_none() {
-                "Both channels share one gain change. DC offset is measured separately on each input."
-            } else {
-                "Repairs affect the highlighted input before fades, gain curves and mixing. Undo reverses one action."
-            },
-        );
+        self.click_controls(ui, b, info, view, side);
         if let Some(action) = choice {
             self.repair_input(b.id, view.selected, a..z, action)
         }
@@ -886,10 +880,11 @@ impl Studio {
             }
             if view.tool==Tool::Repair{
                 ui.spacing_mut().button_padding.x=6.;
-                let original=ui.button("Hear before");
+                let short=z-a<=crate::repair::click_limit(info.rate);
+                let original=ui.button(if short{"Hear original"}else{"Hear before"});
                 self.mark("repair-before",original.rect);
                 if original.on_hover_text("Play this range without source repairs. Keep the same gain, fades and routing.").clicked(){preview=Some(true)}
-                let current=ui.button("Hear after");
+                let current=ui.button(if short{"Hear current"}else{"Hear after"});
                 self.mark("repair-after",current.rect);
                 if current.on_hover_text("Play this range including the current repairs.").clicked(){preview=Some(false)}
             } else if ui.button("Hear range").on_hover_text("Play only the chosen input or both channels with the block routing.").clicked(){preview=Some(false);}
@@ -940,7 +935,17 @@ impl Studio {
         }
         if let Some(before) = preview {
             self.preview(
-                crate::repair::preview(b, info.count, view.selected, a..z, before),
+                crate::repair::preview(
+                    b,
+                    info.count,
+                    view.selected,
+                    if view.tool == Tool::Repair {
+                        clicks::context(a..z, info)
+                    } else {
+                        a..z
+                    },
+                    before,
+                ),
                 None,
             );
         }

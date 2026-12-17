@@ -216,6 +216,30 @@ impl Studio {
                         }
                     }
                 }
+                Ok(Outcome::Located(found)) => {
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Search cancelled. Selection and audio unchanged.")
+                    } else if let Some(candidate) = found {
+                        self.show_candidate(candidate)
+                    } else {
+                        self.tell("No isolated click found here. To repair by hand, select up to 3 ms of audio.")
+                    }
+                }
+                Ok(Outcome::ClickPreview(prepared, side, region)) => {
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Preview cancelled. Audio unchanged.")
+                    } else {
+                        match prepared.command(&self.session) {
+                            Ok(Command::Edit(b)) => {
+                                let count = self.session.p.media[b.source().unwrap()].channels;
+                                let cut = crate::repair::preview(&b, count, side, region, false);
+                                self.preview(cut, None);
+                            }
+                            Ok(_) => self.warn("Select a recording to preview a repair."),
+                            Err(e) => self.warn(e),
+                        }
+                    }
+                }
                 Ok(Outcome::Repaired(prepared)) => {
                     // Cancel can arrive between the final sample and delivery.
                     if job.abort.load(Ordering::Acquire) {
@@ -545,6 +569,47 @@ impl Studio {
             },
         )
     }
+    pub(super) fn find_click(
+        &mut self,
+        id: Id,
+        side: Option<usize>,
+        range: std::ops::Range<u64>,
+        skip_first_left: bool,
+    ) {
+        let Some(search) = self.checked(crate::repair::ClickSearch::new(
+            &self.session,
+            id,
+            side,
+            range,
+        )) else {
+            return;
+        };
+        self.launch("Looking for an isolated click", false, true, move |stop| {
+            search.resume(stop, skip_first_left).map(Outcome::Located)
+        })
+    }
+    pub(super) fn preview_click(
+        &mut self,
+        id: Id,
+        side: Option<usize>,
+        range: std::ops::Range<u64>,
+        context: std::ops::Range<u64>,
+    ) {
+        use crate::repair::{Action, Plan};
+        let Some(plan) = self.checked(Plan::new(&self.session, id, side, range, Action::HealClick))
+        else {
+            return;
+        };
+        self.launch(
+            "Preparing a click repair preview",
+            false,
+            true,
+            move |stop| {
+                plan.run(stop)
+                    .map(|x| Outcome::ClickPreview(x, side, context))
+            },
+        )
+    }
     pub(super) fn repair_input(
         &mut self,
         id: Id,
@@ -561,6 +626,7 @@ impl Studio {
             }
         };
         let title = match what {
+            Action::HealClick => "Repairing the selected click",
             Action::Reverse => "Reversing source range",
             Action::Normalize(_) => "Measuring sample peak",
             Action::RemoveDc => "Measuring DC offset",

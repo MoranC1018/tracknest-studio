@@ -17,6 +17,13 @@ use std::{
     },
 };
 
+#[path = "heal.rs"]
+mod heal;
+pub use heal::limit as click_limit;
+#[path = "click_search.rs"]
+mod click_search;
+pub use click_search::{Candidate, ClickSearch};
+
 const MAX_PARTS: usize = 16384;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -216,6 +223,9 @@ impl Map {
             }))
         }
         next.extend(self.pieces(range.end..total));
+        Self::compact(next)
+    }
+    fn compact(next: Vec<Part>) -> Result<Self> {
         let mut parts: Vec<Part> = vec![];
         for p in next {
             if p.is_original() {
@@ -280,6 +290,8 @@ pub enum Action {
     /// One common peak multiplier across the active inputs, in dBFS.
     Normalize(f32),
     RemoveDc,
+    /// Estimate at most three milliseconds from both neighboring regions.
+    HealClick,
     /// Undo every source repair on the chosen inputs. Keep range and gain edits.
     ResetInput,
 }
@@ -316,6 +328,19 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
 }
 impl Plan {
     pub fn new(
+        session: &Session,
+        id: Id,
+        side: Option<usize>,
+        range: Range<u64>,
+        action: Action,
+    ) -> Result<Self> {
+        let v = Self::selection(session, id, side, range, action)?;
+        if action == Action::HealClick {
+            heal::check(&v.asset, &v.range)?;
+        }
+        Ok(v)
+    }
+    fn selection(
         session: &Session,
         id: Id,
         side: Option<usize>,
@@ -401,6 +426,10 @@ impl Plan {
         let mut scale = 1.;
         let mut dc = [0f32; 2];
         let message = match self.action {
+            Action::HealClick => {
+                let unit = if n == 1 { "frame" } else { "frames" };
+                format!("Healed {n} {unit} on {label}. Undo to restore the previous sound.")
+            }
             Action::Reverse => {
                 format!("Reversed {n} frames on {label}. Fades and points stay in place.")
             }
@@ -437,15 +466,19 @@ impl Plan {
         };
         check_cancel(cancel)?;
         let route = edit.route_mut().ok_or("Choose an audio block")?;
-        for (i, input) in route.inputs.iter_mut().enumerate() {
-            if self.lanes[i] {
-                input.repairs = input.repairs.change(
-                    range.clone(),
-                    self.asset.frames,
-                    self.action,
-                    scale,
-                    dc[i],
-                )?;
+        if self.action == Action::HealClick {
+            heal::bridge(&self.asset, route, &range, self.lanes, cancel)?;
+        } else {
+            for (i, input) in route.inputs.iter_mut().enumerate() {
+                if self.lanes[i] {
+                    input.repairs = input.repairs.change(
+                        range.clone(),
+                        self.asset.frames,
+                        self.action,
+                        scale,
+                        dc[i],
+                    )?;
+                }
             }
         }
         if route == before.as_ref() {

@@ -13,6 +13,8 @@ use eframe::egui::{
     Rect,
 };
 use std::{fs, path::Path, sync::atomic::AtomicBool};
+#[path = "click_gate.rs"]
+mod click_gate;
 #[path = "comp_gate.rs"]
 mod comp_gate;
 #[cfg(test)]
@@ -367,6 +369,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let comp = comp_gate::verify(&dir.join("Comp"))?;
     let punch = punch_gate::verify(&dir.join("Punch"))?;
     let time_pitch = elastic_gate::verify(&dir.join("Time pitch"))?;
+    let click = click_gate::verify(&dir.join("Clicks"))?;
     let excerpts = excerpt_gate::verify(&dir.join("Excerpts"), &dir.join("Punch"))?;
     let project = fixture::ode()?;
     let pitch: Vec<u8> = project
@@ -493,7 +496,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,

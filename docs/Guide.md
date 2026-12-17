@@ -102,6 +102,16 @@ Open an audio block in **Create**. The upper waveform is the left input and the 
 
 Try **Examples/Restored phrase.nest**. The left input runs backwards from 1 to 3 seconds and has its offset removed. Both inputs share a peak adjustment between 0.5 and 3.5 seconds. The right rhythm should remain in time.
 
+### Take a click out of a recording
+
+1. Double-click a block, choose **Repair** and select the area to search. **Both** checks both inputs, **L** or **R** checks just that input. **Find click** highlights a possible short spike on one side. It makes no edit. An intentional attack, consonant or drum hit can also look like a click.
+2. To locate a pop yourself, choose **Frames**, zoom to **Samples**, and drag or type the smallest useful range. **From** is included and **To** is excluded. Keep the selection within 3 ms and leave at least 1 ms of source on each side. For example, a single sample at 48 kHz might run from 16384 to 16385.
+3. For a short range **Hear original** skips earlier source repairs, **Hear current** keeps them and **Hear repair** adds the proposed correction just for this comparison. The previews include up to a quarter second on either side. Input gain, routing, time and pitch still apply. Start with a low listening level.
+4. Choose **Heal right**, **Heal left**, **Heal mono** or **Heal stereo** to replace only the selected samples. Tracknest estimates them from both sides. Check the result with **Hear current**. **Undo** reverses one edit. The original recording stays embedded. Linked copies share the change. Choose **Deep Copy** first to work independently.
+5. **Next click** continues through the initial search range, including the other input at the same frame. Skip anything you want to keep. **Back to range** restores the original zoom and selection. It keeps the repairs you made.
+
+In **Examples/Quiet Interval.nest**, open **Original with clicks** from Blocks. Try the right spike at frame 16384, then the four left samples from 66041 to 66045. The original track starts muted. The two audible placements share the repaired block. A longer crackle, a clipped word or constant noise may need another take or a different treatment.
+
 ### Inspect a sample
 
 1. Click the peak reading on the left or right input. The highlighted cell is that input's loudest sample after repairs. The reading above both waveforms chooses the louder input. Tracknest opens **Edit range** with exactly one source frame selected.

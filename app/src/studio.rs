@@ -267,6 +267,8 @@ enum Outcome {
     Decoded(Project, u64, Id, usize),
     Pattern(Block),
     Repaired(crate::repair::Prepared),
+    Located(Option<crate::repair::Candidate>),
+    ClickPreview(crate::repair::Prepared, Option<usize>, std::ops::Range<u64>),
     Timed(crate::elastic::Prepared, bool),
     Finished(String),
     Rescued(PathBuf),
@@ -280,6 +282,8 @@ pub struct Studio {
     /// Geometry is collected only during a device-free interaction check.
     pub hits: BTreeMap<String, Rect>,
     silent: bool,
+    /// Keep the prepared score for device-free playback comparisons only.
+    pub(crate) silent_preview: Option<Box<Project>>,
     view: View,
     comp: Option<comp_ui::Draft>,
     parents: Vec<View>,
@@ -343,6 +347,7 @@ impl Studio {
             session: Session::new(),
             hits: BTreeMap::new(),
             silent: false,
+            silent_preview: None,
             view: View::default(),
             comp: None,
             parents: vec![],
@@ -491,6 +496,15 @@ impl Studio {
                 .is_none_or(|b| i >= b.notes_ref().len())
         }) {
             self.grid.selected = None
+        }
+    }
+    fn checked<T>(&mut self, result: Result<T>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(e) => {
+                self.warn(e);
+                None
+            }
         }
     }
     fn result(&mut self, r: Result<Id>) -> Option<Id> {
@@ -937,13 +951,13 @@ impl Studio {
         self.start_audio(res, Transport::Recording);
     }
     fn preview(&mut self, block: Block, harmony: Option<Block>) {
-        if self.silent || self.recording() {
+        if self.recording() {
             return;
         }
         self.stop(false);
-        let result = (|| {
+        let tick = self.view.at + self.view.cursor;
+        let result: Result<Project> = (|| {
             let mut p = self.session.p.clone();
-            let tick = self.view.at + self.view.cursor;
             let id = if block.id != 0 && p.blocks.contains_key(&block.id) {
                 let id = block.id;
                 p.blocks.insert(id, block);
@@ -963,9 +977,16 @@ impl Studio {
                 p.place(t, id, tick)?;
             }
             p.refresh_locks(&Project::new());
-            Device::play(&p, tick)
+            Ok(p)
         })();
-        self.start_audio(result, Transport::Preview)
+        if self.silent {
+            self.silent_preview = self.checked(result).map(Box::new);
+            return;
+        }
+        self.start_audio(
+            result.and_then(|p| Device::play(&p, tick)),
+            Transport::Preview,
+        )
     }
     fn stop(&mut self, keep_take: bool) {
         let Some(d) = self.device.take() else { return };
@@ -1503,3 +1524,7 @@ mod punch_controls;
 #[cfg(test)]
 #[path = "time_control_tests.rs"]
 mod timing_controls;
+
+#[cfg(test)]
+#[path = "click_control_tests.rs"]
+mod click_controls;

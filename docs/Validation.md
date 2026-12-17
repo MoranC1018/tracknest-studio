@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc16
+
+1. Start at a low listening level. Open **Quiet Interval.nest** and double-click **Original with clicks** in Blocks. In **Repair**, choose **Both → Find click**. Check that only the right sample at frame 16384 is highlighted and the project is still clean.
+2. Try each preview and listen to the surrounding phrase. Use Tab and Enter on **Heal right**, undo and redo. Choose **Next click** for the four left frames starting at 66041. Try **Back to range** and a manual selection. Leave a real drum hit alone.
+3. Reopen a new save in another folder. Check that the other two linked placements and original PCM stayed intact. Apply a pitch change and an input gain adjustment, then undo both. Try an edge with too little context, a long selection, cancellation and an intentionally noisy take.
+4. The automated version begins with an empty arrangement and generated stereo input. Compare the monitor, 24-bit WAV, FLAC, two direct stems, one shared return and three independent files. Exactly five samples should differ in the repaired block. Review the actual audio separately, especially the edges of a natural voice or pluck.
+
 ## Changes to check in 0.2.0-rc15
 
 1. Open **Answering Lines.nest**. Double-click the first **Held answer**. In **Time & pitch** confirm a two-second source, +3 semitones, 106.25% and 102,000 target frames. Confirm that two placements follow edits. Use the original and changed previews. Check Reset, Ctrl+Z and Ctrl+Y, then reopen. The shorter independent answer should still play at its original pitch.

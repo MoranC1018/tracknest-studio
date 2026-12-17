@@ -138,6 +138,22 @@ def verify_masters(proof, report):
     answer = decode(proof / "Time pitch/Delivery.wav")
     if len(answer) != 6*318000 or answer != decode(proof / "Time pitch/Delivery.flac"):
         raise ValueError("Changed pitch or duration in 24-bit WAV and FLAC")
+    clicks = decode(proof / "Clicks/Delivery.wav")
+    if len(clicks) != 6*216000 or clicks != decode(proof / "Clicks/Delivery.flac"):
+        raise ValueError("Repaired WAV and FLAC deliveries disagree")
+
+    def raw(path):
+        return subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+                                        "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"])
+
+    dirty = raw(proof / "Clicks/Air duet.wav")
+    prints = [raw(path) for path in (proof / "Clicks/Phrases").glob("*.wav")]
+    if len(prints) != 3 or prints.count(dirty) != 1 or len(set(prints)) != 2:
+        raise ValueError("Expected two repaired phrases and one independent original")
+    restored = next(x for x in prints if x != dirty)
+    changed = [i // 4 for i in range(0, len(dirty), 4) if dirty[i:i+4] != restored[i:i+4]]
+    if len(dirty) != 8*96000 or len(restored) != len(dirty) or changed != [32769, 132082, 132084, 132086, 132088]:
+        raise ValueError("The repair changed the wrong input or time range")
     recorded = decode(proof / "Recording/Delivery.wav")
     if len(recorded) != 6*336000 or recorded != decode(proof / "Recording/Delivery.flac"):
         raise ValueError("The corrected stereo take differs in 24-bit WAV and FLAC")
@@ -163,6 +179,8 @@ def verify_masters(proof, report):
             "recorded_pcm_s24le_sha256": hashlib.sha256(recorded).hexdigest(),
             "comp_pcm_s24le_sha256": hashlib.sha256(comp).hexdigest(),
             "time_pitch_pcm_s24le_sha256": hashlib.sha256(answer).hexdigest(),
+            "click_pcm_s24le_sha256": hashlib.sha256(clicks).hexdigest(),
+            "changed_interleaved_samples": changed,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -356,6 +374,17 @@ def main():
         raise ValueError("Pitch, block duration, copy identity or tempo changed")
     for view in ["Pitch and beats", "Exact duration", "Linked answer"]:
         shutil.copy2(proof / "Time pitch" / (view+".png"),proof / (view+".png"))
+    click = report["click_repair"]
+    if (click["version"] != 5 or click["source_rate"] != 48000 or click["source_frames"] != 96000
+            or click["right_frame"] != 16384 or click["left_range"] != [66041, 66045]
+            or click["blocks"] != 3 or click["linked"] != 2 or click["previews"] != 4
+            or click["changed_samples"] != 5 or not 0 <= click["repaired_error"] < 0.0001
+            or click["frames"] != 216000 or click["stems"] != 3 or click["monitor_matches"] is not True
+            or not 0 <= click["stem_error"] < 2e-6 or click["hardware"] is not False
+            or (proof / "Clicks/Quiet Interval.nest").read_bytes()[:8] != b"TRACKN05"):
+        raise ValueError("Click repair, audition or delivery changed")
+    for view in ["Located click", "Repaired input", "Second input"]:
+        shutil.copy2(proof / "Clicks" / (view+".png"), proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -366,9 +395,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Pitch and beats": "At 980 by 640, check the three semitones, four beats from the selected clip and preview controls.",
-            "Exact duration": "After reopening, compare the original two seconds with the applied 102,000 frames. Check linked use and Reset.",
-            "Linked answer": "Check two linked phrases, the independent shorter part underneath, and the tempo change.",
+            "Located click": "At 980 by 640, check the right input, a single selected frame and all three preview actions.",
+            "Repaired input": "Check the corrected sample, Repaired badge, two linked uses and undo.",
+            "Second input": "Check the left four-frame gap, the retained right repair and Back to range.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -381,7 +410,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -417,7 +446,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 14:
+    if len(installed_examples) != 15:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

@@ -1,5 +1,11 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc16 | Private Windows x64 candidate | 17 December 2026
+
+- Search a selection for one possible click at a time. Return to the previous zoom or continue on either input, including simultaneous faults.
+- Preview up to 3 ms of repaired audio in context. Compare the untouched source, current edits and proposed repair before applying one undoable change. Existing version 5 source maps store it.
+- Add **Quiet Interval**, a generated stereo example with two linked phrases and a muted independent original. Compare five corrected samples after reopening, monitor playback, aligned stems and block delivery.
+
 ## 0.2.0-rc15 | Private Windows x64 candidate | 17 December 2026
 
 - Adjust the pitch or duration of an audio block independently. Fit beats across tempo changes, type a target time or frame count and compare both versions before applying.
