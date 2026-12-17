@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc23 | Private Windows x64 candidate | 17 December 2026
+
+- Drag the ruler to repeat a section, resize either end or press Ctrl+L to repeat selected clips. Press L to toggle repeat. A nested group has its own temporary range.
+- Save a named passage in beats or exact time. Named ranges need project version 12. Opening a project keeps repeat off. Use Save As to keep an earlier copy.
+- Use the Arrange mark for a punch, master or aligned stems. Rehearse **Window Seat rehearsal** across two tempo changes. After recording passes the take controls are visible immediately.
+- Holding Shift alone no longer scrolls the timeline during precise edits.
+
 ## 0.2.0-rc22 | Private Windows x64 candidate | 17 December 2026
 
 - Trim a recording or pattern on the timeline. The far end stays in place. Hold Shift for free timing and Esc to cancel. Drag the gold triangles to fade clips or groups.

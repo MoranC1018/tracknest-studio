@@ -9,7 +9,7 @@ use egui::{
     pos2, vec2, Align2, Button, Color32, DragValue, FontId, Key, Modifiers, Sense, Stroke, Ui,
 };
 
-fn parse_position(text: &str) -> Option<f64> {
+pub(super) fn parse_position(text: &str) -> Option<f64> {
     let mut parts = text.trim().split('.');
     let bar = parts.next()?.parse::<u64>().ok()?.checked_sub(1)?;
     let beat = parts
@@ -247,6 +247,7 @@ impl Studio {
         }
         self.view.level = first;
         self.view.parameter = parameter;
+        self.view.cycle.open = false;
         self.view.volume = true;
         self.tell(if self.scope() != 0 {
             "Points follow group beats. All linked copies use this curve."

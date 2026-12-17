@@ -8,7 +8,7 @@ use egui::{
 const HEADER: f32 = 144.;
 const RULER: f32 = 45.;
 const HEIGHT: f32 = 77.;
-fn short(text: &str, n: usize) -> String {
+pub(super) fn short(text: &str, n: usize) -> String {
     if text.chars().count() <= n {
         text.to_string()
     } else {
@@ -536,7 +536,7 @@ impl Studio {
                         self.open_beat(scope);
                     }
                 }
-                if ui.available_width() > 300. {
+                if ui.available_width() > 420. {
                     hint(ui, usage_label(self.session.p.uses(scope)));
                 }
             }
@@ -565,6 +565,13 @@ impl Studio {
                         .clicked()
                     {
                         self.toggle_volume()
+                    }
+                }
+                if available || self.view.cycle.span.is_some() || (scope == 0 && !self.session.p.regions().is_empty()) {
+                    let b=pill(ui,"Ranges",self.view.cycle.open,LILAC);
+                    self.mark("cycle-panel",b.rect);
+                    if b.on_hover_text("Loop a passage or recall a saved range. Drag the ruler or use Ctrl+L on clips.").clicked(){
+                        if self.view.cycle.open { self.view.cycle.open=false; }else{self.open_ranges();}
                     }
                 }
                 if ui.available_width() > 256. {
@@ -852,7 +859,9 @@ impl Studio {
             .p
             .tracks_in(scope)
             .is_some_and(|tracks| tracks.iter().any(|t| !t.clips.is_empty()));
-        let reserved = if self.view.volume {
+        let reserved = if self.view.cycle.open {
+            (ui.available_height() * 0.40).clamp(155., 190.)
+        } else if self.view.volume {
             (ui.available_height() * 0.37).clamp(163., 231.)
         } else if populated {
             (ui.available_height() * 0.32).clamp(115., 164.)
@@ -1231,6 +1240,9 @@ impl Studio {
                 MUTED,
             );
         }
+        let ruler = Rect::from_min_size(rect.min, vec2(rect.width(), RULER));
+        self.mark("timeline-ruler", ruler);
+        self.cycle_layer(ui, &response, &painter, ruler, axis);
         let head = pixel(self.view.cursor);
         painter.vline(head, rect.y_range(), Line::new(1.5_f32, MINT));
         painter.add(egui::Shape::convex_polygon(
@@ -1402,13 +1414,15 @@ impl Studio {
         }
 
         let max_row = (count + 1).saturating_sub(rows);
-        if response.hovered() && self.edge.is_none() {
+        if response.hovered() && self.edge.is_none() && self.cycle_drag.is_none() {
             let (wheel, shift, ctrl) =
                 ui.input(|i| (i.raw_scroll_delta, i.modifiers.shift, i.modifiers.command));
             if ctrl && wheel.y != 0. {
                 self.zoom = (self.zoom * (1. + wheel.y.signum() * 0.12)).clamp(0.05, 240.)
-            } else if shift || wheel.x != 0. {
-                let d = (wheel.x + wheel.y).signum() as i64;
+            } else if wheel.x != 0. || (shift && wheel.y != 0.) {
+                // Positive zero has a positive sign. Shift alone must never
+                // pan a scrolled timeline during a fine trim or a range drag.
+                let d = if wheel.x != 0. { wheel.x } else { wheel.y }.signum() as i64;
                 self.view.first =
                     (self.view.first as i64 - d * PPQ as i64).clamp(0, END as i64) as u64;
             } else if wheel.y != 0. {
@@ -1443,7 +1457,16 @@ impl Studio {
             }
             hint(ui, format!("Bar {}", self.view.first / BAR + 1));
         });
-        if self.view.volume {
+        if self.view.cycle.open {
+            egui::ScrollArea::vertical()
+                .id_salt("range-controls")
+                .show(ui, |ui| {
+                    card().show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        self.cycle_panel(ui);
+                    });
+                });
+        } else if self.view.volume {
             self.volume_panel(ui, HEADER);
         } else if populated && !occupied {
             card().show(ui,|ui|{

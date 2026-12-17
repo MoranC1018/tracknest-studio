@@ -36,6 +36,11 @@ mod channel_ui;
 mod comp_ui;
 #[path = "console.rs"]
 mod console;
+#[cfg(test)]
+#[path = "cycle_controls.rs"]
+mod cycle_controls;
+#[path = "cycle_ui.rs"]
+mod cycle_ui;
 #[path = "delivery.rs"]
 mod delivery;
 #[cfg(test)]
@@ -57,6 +62,8 @@ mod find;
 mod find_tests;
 #[path = "punch_ui.rs"]
 mod punch_ui;
+#[path = "range_panel.rs"]
+mod range_panel;
 #[path = "recording.rs"]
 mod recording;
 #[path = "ruler.rs"]
@@ -77,6 +84,7 @@ pub enum Page {
 }
 #[derive(Default, Clone)]
 struct View {
+    cycle: cycle_ui::Cycle,
     scope: Id,
     trail: Vec<Id>,
     selected: Vec<Id>,
@@ -352,7 +360,8 @@ pub struct Studio {
     bars: u64,
     punch: Option<punch_ui::Setup>,
     started: Instant,
-    looping: bool,
+    cycle_drag: Option<cycle_ui::Draft>,
+    pub(crate) silent_span: Option<formats::Excerpt>,
     levels: Levels,
     clipping: BTreeSet<Id>,
     held: BTreeMap<Id, f32>,
@@ -420,7 +429,8 @@ impl Studio {
             bars: 4,
             punch: None,
             started: Instant::now(),
-            looping: false,
+            cycle_drag: None,
+            silent_span: None,
             levels: Levels::default(),
             clipping: BTreeSet::new(),
             held: BTreeMap::new(),
@@ -518,6 +528,7 @@ impl Studio {
         while self.session.p.tracks_in(self.scope()).is_none() {
             self.view = self.parents.pop().unwrap_or_default();
         }
+        self.sync_range();
         let p = &self.session.p;
         self.view
             .selected
@@ -602,6 +613,7 @@ impl Studio {
         self.stop(false);
         self.drag = None;
         self.edge = None;
+        self.cycle_drag = None;
         self.grid.gesture = None;
         self.beat.cancel();
         if redo {
@@ -635,6 +647,7 @@ impl Studio {
         }
     }
     fn select_clip(&mut self, id: Id, add: bool) {
+        self.view.cycle.open = false;
         if !add {
             self.view.selected.clear()
         }
@@ -937,28 +950,57 @@ impl Studio {
         self.stop(false);
         self.view.cursor = at.min(END);
         if resume && self.view.cursor < self.view.length(&self.session.p) {
+            let was_marked = self.view.cycle.span.is_some() && self.view.cycle.repeat;
+            if was_marked {
+                self.view.cycle.repeat = false;
+            }
             self.play();
+            if was_marked && self.active() {
+                self.tell(
+                    "Playing from the new position. Press L to repeat the marked range again.",
+                )
+            }
         }
     }
     fn play(&mut self) {
-        if self.silent || self.recording() {
+        if self.recording() {
             return;
         }
         if self.active() {
             self.stop(true);
             return;
         }
-        let at = self.view.at + self.view.cursor;
-        let result = self.monitor_score().and_then(|score| {
-            let mut from = score.frame(at);
-            if self.scope() != 0 && self.view.cursor == 0 {
+        let marked = self.view.cycle.span.filter(|_| self.view.cycle.repeat);
+        if self.silent && marked.is_none() {
+            return;
+        }
+        let score = match self.monitor_score() {
+            Ok(score) => score,
+            Err(e) => return self.warn(e),
+        };
+        let mut cursor = self.view.cursor;
+        let result = if let Some(span) = marked {
+            let window = match span.playable(&score) {
+                Ok(w) => w,
+                Err(e) => return self.warn(e),
+            };
+            cursor = score.tick(window.start).saturating_sub(self.view.at);
+            if self.silent {
+                self.silent_preview = Some(Box::new(score.into_owned()));
+                self.silent_span = Some(window);
+                return;
+            }
+            Device::play_marked(&score, window)
+        } else {
+            let mut from = score.frame(self.view.at + cursor);
+            if self.scope() != 0 && cursor == 0 {
                 if let Some(frame) = score.tracks[0].clips[0].locks.values().min() {
                     from = from.min(*frame);
                 }
             }
-            Device::play_from_frame(&score, from, self.looping)
-        });
-        self.reset_at = self.view.cursor;
+            Device::play_from_frame(&score, from, self.view.cycle.repeat)
+        };
+        self.reset_at = cursor;
         self.start_audio(result, Transport::Song);
     }
     fn start_audio(&mut self, result: Result<Device>, mode: Transport) {
@@ -1125,7 +1167,7 @@ impl Studio {
         let Some(d) = &self.device else { return };
         if self.transport != Transport::Preview {
             let cursor = self.session.p.tick(d.frame()).saturating_sub(self.view.at);
-            if self.looping && cursor < self.view.cursor && cursor < self.view.first {
+            if self.view.cycle.repeat && cursor < self.view.cursor && cursor < self.view.first {
                 self.view.first = cursor.saturating_sub(PPQ);
             }
             self.view.cursor = cursor;

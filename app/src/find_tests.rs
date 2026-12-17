@@ -392,6 +392,8 @@ fn searches_for_common_musical_jobs_give_the_expected_action_first() {
         ("deep copy", "deep"),
         ("open project", "open"),
         ("freeze", "bounce"),
+        ("loop range", "loop-range"),
+        ("loop selected clips", "loop-clips"),
     ] {
         find(&mut r, term);
         let available = r

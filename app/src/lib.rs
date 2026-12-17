@@ -18,6 +18,9 @@ pub mod midi;
 pub mod noise;
 pub mod project;
 pub mod punch;
+#[cfg(test)]
+mod region_tests;
+pub mod regions;
 pub mod render;
 pub mod repair;
 #[cfg(test)]

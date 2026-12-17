@@ -36,6 +36,20 @@ impl Setup {
             invalid_reset: false,
         })
     }
+    fn with_mark(self, app: &Studio, span: formats::Excerpt) -> Result<Self> {
+        let mut next = self;
+        next.range.from = span.start;
+        next.range.to = span.end;
+        next.drag = None;
+        next.invalid_reset = false;
+        // Validate the entire request first. A target take bounds a punch.
+        // A new take can instead extend beyond the original bar preset.
+        next.validate(app)?;
+        if next.range.main.is_none() {
+            next.bounds = (span.start, span.end);
+        }
+        Ok(next)
+    }
     pub(super) fn validate(&self, app: &Studio) -> Result<Prepared> {
         if self.invalid_reset {
             return Err(
@@ -214,10 +228,10 @@ impl Studio {
         }
         ui.add_enabled_ui(!self.active(),|ui|{
             ui.horizontal_wrapped(|ui|{
-                let label=if d.range.main.is_some(){"Reset to clip"}else{"From playhead"};
+                let label=if d.range.main.is_some(){"Reset to clip"}else{"Reset from playhead"};
                 let mut changed=false;
                 if d.range.main.is_none(){
-                    let field=editor::bars_field(ui,&mut self.bars);
+                    let field=editor::bars_field(ui,&mut self.bars).on_hover_text("Change the bar count to reset this range from the playhead.");
                     self.mark("punch-bars",field.rect);
                     changed=field.changed();
                 }
@@ -233,6 +247,15 @@ impl Studio {
                             d=next;
                         }
                         Err(e)=>{d.invalid_reset=true;self.warn(e)}
+                    }
+                }
+                if let Some(span)=self.use_arrange_range(ui,"punch-arrange"){
+                    match d.with_mark(self,span){
+                        Ok(next)=>{
+                            d=next;
+                            self.tell("Copied the Arrange range. Input stays off until Start recording.");
+                        }
+                        Err(e)=>self.warn(e),
                     }
                 }
                 let b=ui.checkbox(&mut d.snap,"Snap to beats");
@@ -303,6 +326,8 @@ impl Studio {
         self.punch = None;
         self.page = Page::Arrange;
         self.view.volume = false;
+        // The mark still controls playback. Reveal the take controls after recording.
+        self.view.cycle.open = false;
         self.view.cursor = self.session.p.tick(plan.range.from);
         self.view.first = self.view.cursor.saturating_sub(BAR);
         self.view.selected.clear();

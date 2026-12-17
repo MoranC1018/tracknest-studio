@@ -213,6 +213,10 @@ impl Studio {
                 })
                 .inner;
             self.mark("export-range", part.rect);
+            if let Some(mark) = self.use_arrange_range(ui, "range-arrange") {
+                range = Some(mark);
+                self.delivery.range_tail = false;
+            }
             if part.clicked() && range.is_none() {
                 range = Some(self.selected_range().unwrap_or(Excerpt {
                     start: 0,

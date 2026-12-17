@@ -413,16 +413,18 @@ impl Studio {
             self.view.cursor = 0;
             self.view.first = 0
         }
-        let cycle = pill(ui, "Loop", self.looping, BLUE);
+        let cycle = pill(ui, "Loop", self.view.cycle.repeat, BLUE);
         self.mark("loop", cycle.rect);
-        if self.looping {
+        if self.view.cycle.repeat {
             self.mark("loop-active", cycle.rect);
         }
-        if cycle.on_hover_text("Repeat the open song or group from the starting playhead. Delay carries across repeats.").clicked() {
-            self.looping = !self.looping;
-            if let Some(d)=self.device.as_ref().filter(|_|self.transport==Transport::Song){
-                d.set_looping(self.looping);
-            }
+        let help = if self.view.cycle.span.is_some() {
+            "L repeats the marked range. Turn it off during playback to continue into the rest of the song."
+        } else {
+            "L repeats from the starting playhead. Drag on the ruler to loop part of the song."
+        };
+        if cycle.on_hover_text(help).clicked() {
+            self.change_loop();
         }
         let b = ui.add(Button::new(RichText::new("Record").color(CORAL).strong()));
         self.mark("prepare", b.rect);
@@ -506,6 +508,11 @@ impl Studio {
     }
 
     fn keys(&mut self, ctx: &Context) {
+        if self.cycle_drag.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.cycle_drag = None;
+            self.tell("Cancelled the range edit.");
+            return;
+        }
         if self.edge.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.edge = None;
             self.tell("Cancelled the clip edit.");
@@ -557,6 +564,8 @@ impl Studio {
             self.drag = None;
             if self.active() {
                 self.stop(true)
+            } else if self.page == Page::Arrange && self.view.cycle.open {
+                self.view.cycle.open = false;
             } else if self.page == Page::Arrange && self.view.volume {
                 self.toggle_volume()
             } else {
@@ -600,6 +609,9 @@ impl Studio {
                 self.pick_audio()
             }
             if self.page == Page::Arrange {
+                if down(Key::L) && !mods.shift && !mods.alt {
+                    self.loop_selected();
+                }
                 if down(Key::D) {
                     self.copy_selected(mods.shift)
                 }
@@ -618,6 +630,10 @@ impl Studio {
                 }
             }
         } else if self.page == Page::Arrange {
+            if !mods.alt && !mods.shift && down(Key::L) {
+                self.change_loop();
+                return;
+            }
             if !mods.alt && !self.view.volume {
                 for (key, brace) in [
                     (Key::OpenBracket, Key::OpenCurlyBracket),
@@ -923,6 +939,7 @@ impl Studio {
         }
         if ctx.input(|i| !i.pointer.any_down()) {
             self.session.end_gesture();
+            self.cycle_drag = None;
             self.edge = None;
             self.drag = None;
             self.grid.gesture = None

@@ -18,6 +18,8 @@ enum Task {
     AddTrack,
     SongTempo,
     Timeline,
+    Ranges,
+    LoopSelection,
     Edit,
     Place,
     Linked,
@@ -138,7 +140,7 @@ impl Studio {
                 Some("Choose a block outside the open group.")
             }
             Linked | Deep | Split | Bounce if !placed => Some("Select one placement in Arrange."),
-            Group if self.page != Page::Arrange || self.selected().is_empty() => {
+            Group | LoopSelection if self.page != Page::Arrange || self.selected().is_empty() => {
                 Some("Select one or more placements in Arrange.")
             }
             Edge(part) => self.edge_at_playhead(part).err(),
@@ -300,6 +302,8 @@ impl Studio {
                 self.tell("Type the tempo here. Enter applies this point. Esc cancels.");
             }
             Timeline => self.page = Page::Arrange,
+            Ranges => self.open_ranges(),
+            LoopSelection => self.loop_selected(),
             Edit => self.edit(self.focus),
             Place => self.add_at_cursor(),
             Linked => self.copy_selected(false),
@@ -571,7 +575,7 @@ impl Studio {
                         .clip(self.selected()[0])
                         .is_some_and(|c| c.block == self.focus)
             }
-            Linked | Deep | Group | Volume | PanLane | DelayLane | Start => {
+            Linked | Deep | Group | LoopSelection | Volume | PanLane | DelayLane | Start => {
                 self.page == Page::Arrange
             }
             _ => true,

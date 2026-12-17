@@ -12,8 +12,8 @@ use crate::{
     storage::{self, staged},
 };
 pub use selection::selected_bounds;
+pub(crate) use selection::{bounds as clip_bounds, preview_item, selection_info, SelectionInfo};
 use selection::{items, Selection};
-pub(crate) use selection::{preview_item, selection_info, SelectionInfo};
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},

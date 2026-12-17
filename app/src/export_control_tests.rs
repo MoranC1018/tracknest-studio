@@ -215,3 +215,206 @@ fn nested_selection_follows_the_occurrence_and_rejects_unplaced_groups() {
     r.frame(vec![]);
     assert!(r.app.selection_paths().is_err() && r.hit("export-ready").is_err());
 }
+
+fn choose_mark(r: &mut Rig, start: u64, end: u64) {
+    r.app.set_cycle(Excerpt { start, end }.into()).unwrap();
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+}
+#[test]
+fn choosing_an_arrange_range_for_delivery_is_explicit_exact_and_one_way() {
+    let (mut r, _, _) = setup();
+    let span = Excerpt {
+        start: 44005,
+        end: 95110,
+    };
+    choose_mark(&mut r, span.start, span.end);
+    r.press("loop").unwrap();
+    r.press("page-Export").unwrap();
+    r.press("export-flac").unwrap();
+    assert_eq!(r.app.master_scope(), (None, 96000));
+    available(&r, "range-arrange");
+    r.press("range-arrange").unwrap();
+    assert_eq!(r.app.master_scope(), (Some(span), 0));
+    r.press("check-master").unwrap();
+    r.await_job().unwrap();
+    let m = r.app.current_check().unwrap();
+    assert_eq!(
+        (m.start_frame, m.frames, m.peak_frame),
+        (44005, 51105, Some(91001))
+    );
+    image(&mut r, "Deliver this loop");
+    r.press("export-stems").unwrap();
+    assert_eq!(r.app.master_scope(), (Some(span), 0));
+    r.press("export-song").unwrap();
+    assert_eq!(r.app.master_scope(), (None, 96000));
+    r.press("range-arrange").unwrap();
+    assert_eq!(r.app.master_scope(), (Some(span), 0));
+    choose_mark(&mut r, 55000, 80000);
+    r.press("page-Export").unwrap();
+    assert_eq!(
+        r.app.master_scope(),
+        (Some(span), 0),
+        "Moving a mark must not retarget a pending export."
+    );
+    r.press("range-arrange").unwrap();
+    assert_eq!(
+        r.app.master_scope(),
+        (
+            Some(Excerpt {
+                start: 55000,
+                end: 80000
+            }),
+            0
+        )
+    );
+    r.press("export-parts").unwrap();
+    assert!(r.hit("range-arrange").is_err());
+    r.press("export-midi").unwrap();
+    assert!(r.hit("range-arrange").is_err());
+    assert!(!r.app.session.dirty() && !r.app.active());
+}
+#[test]
+fn a_punch_uses_the_exact_mark_only_when_clicked_and_only_inside_the_take() {
+    let (mut r, first, _) = setup();
+    choose_mark(&mut r, 44005, 95110);
+    r.app.start_punch(Some(first));
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+    let prior = r.app.punch.unwrap().range;
+    assert_eq!((prior.from, prior.to), (30000, 97017));
+    available(&r, "punch-arrange");
+    r.press("punch-arrange").unwrap();
+    let passage = r.app.punch.unwrap().validate(&r.app).unwrap().request();
+    assert_eq!(
+        (passage.from, passage.to, passage.main),
+        (44005, 95110, Some(first))
+    );
+    assert_eq!((passage.lead, passage.passes), (prior.lead, prior.passes));
+    image(&mut r, "Prepare this loop");
+    assert!(!r.app.active() && r.app.silent_preview.is_none());
+    choose_mark(&mut r, 24005, 151611);
+    r.app.start_punch(Some(first));
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+    r.press("punch-arrange").unwrap();
+    let old = r.app.punch.unwrap().range;
+    assert_eq!((old.from, old.to), (30000, 97017));
+    assert!(
+        r.app.notice().contains("within the selected clip"),
+        "{}",
+        r.app.notice()
+    );
+    r.app.bars = 1;
+    r.app.start_punch(None);
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+    r.press("punch-arrange").unwrap();
+    let new = r.app.punch.unwrap().validate(&r.app).unwrap().request();
+    assert_eq!(
+        (new.from, new.to, new.main, new.passes),
+        (24005, 151611, None, 2)
+    );
+    assert!(!r.app.active() && !r.app.session.dirty() && r.app.silent_preview.is_none());
+    r.press("punch-reset").unwrap();
+    assert_ne!(r.app.punch.unwrap().range.to, 151611);
+}
+#[test]
+fn a_child_loop_never_retargets_a_song_and_invalid_marks_cannot_be_delivered() {
+    let (mut r, first, second) = setup();
+    choose_mark(&mut r, 44005, 95110);
+    let group = r
+        .app
+        .session
+        .apply(Command::Group {
+            clips: vec![first, second],
+            name: "Rehearsal".into(),
+        })
+        .unwrap();
+    let definition = r.app.session.p.clip(group).unwrap().block;
+    r.app.select_clip(group, false);
+    r.app.edit(definition);
+    r.app.select_clip(second, false);
+    r.frame(vec![]);
+    key(&mut r, Key::L, Modifiers::COMMAND);
+    r.frame(vec![]);
+    assert_eq!(
+        r.app.view.cycle.span,
+        Some(
+            Excerpt {
+                start: 120000,
+                end: 187017
+            }
+            .into()
+        )
+    );
+    assert!(r.hit("cycle-strip").is_ok() && r.hit("cycle-name").is_err());
+    r.press("page-Export").unwrap();
+    assert!(r.hit("range-arrange").is_err());
+    assert_eq!(r.app.master_scope(), (None, 96000));
+    r.app.back();
+    r.frame(vec![]);
+    assert_eq!(
+        r.app.view.cycle.span,
+        Some(
+            Excerpt {
+                start: 44005,
+                end: 95110
+            }
+            .into()
+        )
+    );
+    // The child ends at frame 187017. At 96 BPM tick 5985 rounds
+    // to 187031, the minimum end of its beat-locked parent.
+    assert_eq!(r.app.session.p.song_frames(), 187031);
+    r.app.view.cycle.span = Some(
+        Excerpt {
+            start: 1,
+            end: 187032,
+        }
+        .into(),
+    );
+    r.press("page-Export").unwrap();
+    r.press("range-arrange").unwrap();
+    assert_eq!(r.app.master_scope(), (None, 96000));
+    assert!(!r.app.active());
+}
+
+#[test]
+fn completing_a_rehearsed_pass_reveals_comp_without_forgetting_the_mark() {
+    let (mut r, _, _) = setup();
+    choose_mark(&mut r, 44005, 95110);
+    r.app.start_punch(None);
+    r.app.checked_ports(Endpoints {
+        input: "Synthetic".into(),
+        output: "Silent".into(),
+        input_rate: RATE,
+        input_channels: 1,
+        output_rate: RATE,
+        output_channels: 2,
+    });
+    r.frame(vec![]);
+    r.press("punch-arrange").unwrap();
+    r.app
+        .simulate_checked_take(&vec![0.125; 2 * 51105])
+        .unwrap();
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+    assert!(r.app.page == Page::Arrange && !r.app.active());
+    assert_eq!(r.app.selected().len(), 2);
+    r.hit("cycle-strip").unwrap();
+    r.press("comp-open").unwrap();
+    r.frame(vec![]);
+    let lane = r
+        .hit(&format!("take-lane-{}", r.app.selected()[1]))
+        .unwrap();
+    r.drag(lane.left_center() + egui::vec2(24., 0.), lane.center());
+    r.frame(vec![]);
+    r.hit("comp-from").unwrap();
+    r.hit("comp-to").unwrap();
+}

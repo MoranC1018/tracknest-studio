@@ -29,7 +29,7 @@ fn seek(r: &mut Rig, beat: f32) -> Result<()> {
         &format!("Could not set playhead to {beat}, got {}", r.app.cursor()),
     )
 }
-fn tempo(r: &mut Rig, beat: f32, bpm: &str) -> Result<()> {
+pub(super) fn tempo(r: &mut Rig, beat: f32, bpm: &str) -> Result<()> {
     seek(r, beat)?;
     find_gate::action(r, "tempo", "tempo")?;
     key(r, Key::A, Modifiers::COMMAND);
@@ -136,7 +136,7 @@ fn backing(r: &mut Rig, lead: Id) -> Result<[Id; 3]> {
     grip(r, first, "fade-in", 2., None)?;
     Ok([first, middle, last])
 }
-fn phrasing(r: &mut Rig, folder: &Path, a: Id, b: Id) -> Result<()> {
+fn phrasing(r: &mut Rig, folder: Option<&Path>, a: Id, b: Id) -> Result<()> {
     let source = r.app.session.p.clip(a).ok_or("Missing first line")?.block;
     let before = r.app.session.p.blocks[&source].clone();
     let other = r
@@ -149,7 +149,7 @@ fn phrasing(r: &mut Rig, folder: &Path, a: Id, b: Id) -> Result<()> {
     r.press(&format!("clip-{a}"))?;
     settle(r)?;
     grip(r, a, "trim-in", 1., None)?;
-    grip(r, a, "trim-out", -1., Some(folder))?;
+    grip(r, a, "trim-out", -1., folder)?;
     key(r, Key::Z, Modifiers::COMMAND);
     need(
         r.app
@@ -179,14 +179,14 @@ fn phrasing(r: &mut Rig, folder: &Path, a: Id, b: Id) -> Result<()> {
         "One of the edits changed the source",
     )
 }
-fn build(folder: &Path) -> Result<([Id; 5], String)> {
+pub(super) fn arrange(name: &str, folder: Option<&Path>) -> Result<(Rig, [Id; 5], String)> {
     let mut r = Rig::new(1320., 810.);
     settle(&mut r)?;
     need(
         r.app.session.p.blocks.is_empty() && r.app.session.p.tracks.is_empty(),
         "The session did not start empty",
     )?;
-    r.app.session.apply(Command::Name(NAME.into()))?;
+    r.app.session.apply(Command::Name(name.into()))?;
     let mut data = comp_gate::line(SOURCE_RATE, false);
     data.truncate(198450);
     let hash = Asset::mono(data.clone(), SOURCE_RATE)?.hash()?;
@@ -213,10 +213,9 @@ fn build(folder: &Path) -> Result<([Id; 5], String)> {
     let b = selected(&r)?;
     let [first, middle, last] = backing(&mut r, a)?;
     phrasing(&mut r, folder, a, b)?;
-    storage::save(&r.app.session.p, &folder.join(format!("{NAME}.nest")))?;
-    Ok(([a, b, first, middle, last], hash))
+    Ok((r, [a, b, first, middle, last], hash))
 }
-fn verify_song(p: &Project, ids: [Id; 5], hash: &str) -> Result<()> {
+pub(super) fn verify_song(p: &Project, ids: [Id; 5], hash: &str) -> Result<()> {
     let [a, b, k, m, n] = ids.map(|id| p.clip(id).ok_or("Lost a clip after reopen"));
     let (a, b, k, m, n) = (a?, b?, k?, m?, n?);
     need(
@@ -253,8 +252,10 @@ fn verify_song(p: &Project, ids: [Id; 5], hash: &str) -> Result<()> {
 }
 pub(super) fn verify(folder: &Path) -> Result<Value> {
     fs::create_dir(folder).map_err(err)?;
-    let (ids, hash) = build(folder)?;
+    let (built, ids, hash) = arrange(NAME, Some(folder))?;
     let file = folder.join(format!("{NAME}.nest"));
+    storage::save(&built.app.session.p, &file)?;
+    drop(built);
     let bytes = fs::read(&file).map_err(err)?;
     need(
         bytes.starts_with(b"TRACKN02"),

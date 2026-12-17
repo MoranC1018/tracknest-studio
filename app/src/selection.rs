@@ -161,7 +161,7 @@ pub(crate) fn preview_item(
     Ok((isolated_project(p, &c)?, bounds(p, &c)))
 }
 
-fn bounds(p: &Project, c: &Placement) -> Excerpt {
+pub(crate) fn bounds(p: &Project, c: &Placement) -> Excerpt {
     // A tempo change before a group can leave its dry voice earlier than
     // the musical start of the group. Match Renderer::isolated in this case.
     let start = c.locks.values().copied().fold(p.start(c), u64::min);

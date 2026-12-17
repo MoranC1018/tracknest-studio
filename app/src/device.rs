@@ -160,6 +160,8 @@ struct Adapter {
     n: u64,
     count: u64,
     read: u64,
+    /// Source frames from playback In to the next turn (or the end of an
+    /// ordinary finite window). This excludes the final release for loops.
     boundary: u64,
     a: Stereo,
     b: Stereo,
@@ -172,6 +174,7 @@ impl Adapter {
         }
         let mut adapter = Self::new(render, rate, 0, length)?;
         adapter.origin = Some(adapter.render.loop_origin());
+        adapter.boundary = length - PLAY_TAIL;
         Ok(adapter)
     }
     fn new(render: Renderer, rate: u32, lead: u64, length: u64) -> Result<Self> {
@@ -197,7 +200,7 @@ impl Adapter {
     fn source(&mut self, pipe: &Pipe) -> Result<Stereo> {
         let i = self.read;
         if let Some(origin) = &self.origin {
-            let end = self.render.end - PLAY_TAIL;
+            let end = origin.at + self.boundary;
             if self.render.cursor == end && pipe.repeat.load(Acquire) {
                 // One continuous phase accumulator. Rounding the device-frame
                 // length of every pass would drift when rates differ.
@@ -205,7 +208,11 @@ impl Adapter {
                 self.render.rewind(origin);
                 pipe.period.store(period, Release);
                 pipe.wrapped.store(i, Release);
-                self.count = ((i + period + PLAY_TAIL) * self.rate).div_ceil(u64::from(RATE));
+                // Keep the rest of the arrangement available. Switching Loop
+                // off lets this pass run past Out into the following section
+                // and render the final release once, even after many wraps.
+                let remaining = self.render.end - origin.at;
+                self.count = ((i + remaining) * self.rate).div_ceil(u64::from(RATE));
             }
         }
         self.read += 1;
@@ -336,6 +343,27 @@ pub fn rehearse_loop(
     drain(adapter, hz, buffer, frames, true)
 }
 
+/// Transfer a bounded number of marked passes through the production path
+/// without opening any input or output devices. The span is in song frames.
+pub fn rehearse_marked(
+    p: &Project,
+    span: Excerpt,
+    hz: u32,
+    buffer: usize,
+    passes: u64,
+) -> Result<Vec<Stereo>> {
+    let window = Window::cycle(p, span)?;
+    let total = (span.end - span.start)
+        .checked_mul(passes)
+        .ok_or("Rehearsal too long")?;
+    if total == 0 || span.start.saturating_add(total) > u64::from(RATE) * 180 {
+        return Err("Choose a nonempty rehearsal of at most three minutes".into());
+    }
+    let pipe = Pipe::new(RATE);
+    let adapter = window.adapter(p, hz, &pipe)?.ok_or("Rehearsal stopped")?;
+    let count = (total * u64::from(hz)).div_ceil(u64::from(RATE));
+    drain(adapter, hz, buffer, count, true)
+}
 fn drain(
     mut adapter: Adapter,
     hz: u32,
@@ -374,6 +402,7 @@ struct Window {
     duration: Option<u64>,
     passage: Option<Prepared>,
     excerpt: Option<(Excerpt, u64)>,
+    cycle_out: Option<u64>,
 }
 impl Window {
     fn new(start: u64, lead: u64, duration: Option<u64>) -> Self {
@@ -382,8 +411,16 @@ impl Window {
             lead,
             duration,
             excerpt: None,
+            cycle_out: None,
             passage: None,
         }
+    }
+    fn cycle(p: &Project, span: Excerpt) -> Result<Self> {
+        p.validate()?;
+        span.length(p.song_frames(), 0)?;
+        let mut w = Self::new(span.start, 0, None);
+        w.cycle_out = Some(span.end);
+        Ok(w)
     }
     fn punch(plan: Prepared) -> Self {
         Self {
@@ -392,6 +429,7 @@ impl Window {
             duration: Some(plan.duration()),
             passage: Some(plan),
             excerpt: None,
+            cycle_out: None,
         }
     }
     fn excerpt(p: &Project, span: Excerpt, tail: u64) -> Result<Self> {
@@ -436,6 +474,15 @@ impl Window {
             Some(length) => Adapter::new(r, hz, self.lead, length)?,
             None => Adapter::song(r, hz)?,
         };
+        if let Some(end) = self.cycle_out {
+            if source.origin.is_none()
+                || end <= self.start
+                || end > source.render.end.saturating_sub(PLAY_TAIL)
+            {
+                return Err("The loop must fit inside this arrangement.".into());
+            }
+            source.boundary = end - self.start;
+        }
         source.passage = self.passage;
         Ok(Some(source))
     }
@@ -611,6 +658,9 @@ impl Device {
         )
     }
 
+    pub fn play_marked(p: &Project, span: Excerpt) -> Result<Self> {
+        Self::start(p, Window::cycle(p, span)?, None, true)
+    }
     pub fn play_excerpt(p: &Project, span: Excerpt, tail: u64) -> Result<Self> {
         Self::start(p, Window::excerpt(p, span, tail)?, None, false)
     }
@@ -921,6 +971,9 @@ impl Device {
         Self::fixture_take(10, 48000, &[0.375f32; 4800]).unwrap()
     }
 }
+#[cfg(test)]
+#[path = "loop_tests.rs"]
+mod loop_tests;
 #[cfg(test)]
 mod playback_checks {
     use super::*;

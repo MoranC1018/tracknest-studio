@@ -269,6 +269,8 @@ pub(crate) struct TakeOrigin {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) regions: Vec<crate::regions::Region>,
     #[serde(default, skip_serializing_if = "crate::bus::Routing::empty")]
     pub(crate) routing: crate::bus::Routing,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -322,6 +324,7 @@ impl Project {
     pub fn new() -> Self {
         Self {
             id: new_project_id(),
+            regions: vec![],
             routing: Default::default(),
             next: 1,
             name: "Untitled".into(),
@@ -571,6 +574,13 @@ impl Project {
             || self.tracks.len() > 256
         {
             return Err("Invalid title, tempo, level or project size".into());
+        }
+        if self.regions.len() > crate::regions::MAX_REGIONS {
+            return Err("Too many named ranges.".into());
+        }
+        for region in &self.regions {
+            check(region.id)?;
+            region.check()?;
         }
         for (id, origin) in &self.pending_takes {
             if origin.frame > u64::from(RATE) * 86400 * 64

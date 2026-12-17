@@ -2,7 +2,7 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc22**
+**Windows x64 development source · 0.2.0-rc23**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
@@ -44,6 +44,8 @@ In **Examples/Side Street.nest**, select **Guide** and choose **Automation → P
 Choose **Draw a beat** to put kicks, snares and other drums on a sixteen-step grid. Drag the beat onto a track. For an example, open **Examples/Switchback.nest**, double-click either **Pocket** bar and choose **Beat grid**. Edit a kick. Both bars should change and **Fill** should stay independent.
 
 Try **Examples/Window Seat.nest**. The same recording plays twice. Select the first line. Drag its white ends to bring back a breath, or drag a gold triangle to fade it. The second line keeps its own timing. Press **Esc** during a drag to cancel or **Ctrl+Z** after release to undo.
+
+To repeat a transition, drag across the **Arrange** ruler. Press Space to play it. Choose **Ranges** to name the passage, follow tempo changes in beats or keep a vocal fixed in time. **Use Arrange range** copies those exact positions into a punch or an export. Try **Examples/Window Seat rehearsal.nest**, then choose **Ranges** and **Recall**.
 
 ## Audio and project formats
 

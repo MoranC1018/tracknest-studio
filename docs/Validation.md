@@ -2,6 +2,12 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc23
+
+1. Start blank. On a controlled listening path, mark part of a held note across a tempo change. Compare a ruler drag, a precise Shift drag and Ctrl+L on selected clips. Test both ends, then turn repeat off during a pass and listen through the ending. Repeat in a nested group. Back should restore the song mark. Try a short loop at several buffer sizes.
+2. Open **Examples/Window Seat rehearsal.nest**. Under **Ranges** recall **Verse into the beat**. Compare it with **Close on the line**. Change the second bar from 120 to 96 BPM and check which Out moves. Rename, save a second copy, remove, undo and reopen. With headphones and an informed participant, rehearse the same entry and record two passes. Verify timing against the guide. Print master and aligned stems separately. Confirm that drawing another range never redirects a pending export.
+3. **Verification/Ranges** starts empty and rebuilds the synthetic Window Seat arrangement. The silent test checks three repeats from frame 60,075 up to frame 267,884, two generated new takes and their undo. It checks the original clock at 48 kHz and interpolation at 44.1 and 96 kHz. The independent package check compares every float sample of the marked mix and four aligned files with the same section of a separate full performance. A one-frame shift of either the master or dry voice must fail. The 24-bit WAV and FLAC must decode identically. Physical listening, the native Windows chooser and interface timing require separate evidence.
+
 ## Changes to check in 0.2.0-rc22
 
 1. Start with a voice idea and make a Linked Copy. Drag a white edge on the first placement and fade its end. Compare the start and end of the second placement. Try a pattern, a group fade and an audio clip inside a repeated group. Use Undo and Redo, save, close and reopen. Keep a Deep Copy independent.

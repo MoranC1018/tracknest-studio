@@ -26,6 +26,7 @@ pub enum Command {
     Create(Block),
     Beat(crate::beats::Edit),
     ClipEdge(crate::edges::Edit),
+    Region(crate::regions::Edit),
     Comp(crate::comp::Comp),
     Edit(Block),
     Channels {
@@ -323,6 +324,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
         Create(b) => Ok(p.add(b)),
         Beat(edit) => edit.apply(p),
         ClipEdge(edit) => edit.apply(p),
+        Region(edit) => edit.apply(p),
         Comp(edit) => edit.apply(p),
         Channels { block, action } => crate::channels::derive(p, block, action),
         Edit(mut b) => {
@@ -506,10 +508,11 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                 && commands.iter().any(|command| {
                     matches!(
                         command,
-                        ClipEdge(crate::edges::Edit {
-                            change: crate::edges::Change::AudioIn(_),
-                            ..
-                        })
+                        Region(_)
+                            | ClipEdge(crate::edges::Edit {
+                                change: crate::edges::Change::AudioIn(_),
+                                ..
+                            })
                     )
                 });
             let mut id = 0;
