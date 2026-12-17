@@ -80,6 +80,8 @@ pub struct Track {
     pub id: Id,
     pub name: String,
     pub mix: Mix,
+    #[serde(default, skip_serializing_if = "crate::automation::Volume::empty")]
+    pub volume: crate::automation::Volume,
     pub clips: Vec<Placement>,
 }
 impl Track {
@@ -88,6 +90,7 @@ impl Track {
             id,
             name: name.into(),
             mix: Mix::default(),
+            volume: Default::default(),
             clips: vec![],
         }
     }
@@ -610,6 +613,9 @@ impl Project {
         }
         for t in self.all_tracks() {
             check(t.id)?;
+            if !t.volume.valid() {
+                return Err("Track volume needs up to 4096 ordered positions and levels between silence and 400%.".into());
+            }
             if !t.mix.valid() || t.name.len() > 512 || t.clips.len() > 100_000 {
                 return Err("Invalid track settings".into());
             }

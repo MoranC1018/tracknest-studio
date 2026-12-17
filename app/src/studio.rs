@@ -32,6 +32,8 @@ mod files;
 mod recording;
 #[path = "ui.rs"]
 mod ui;
+#[path = "volume_ui.rs"]
+mod volume_ui;
 #[path = "wave.rs"]
 mod wave;
 pub use ui::theme;
@@ -53,6 +55,8 @@ struct View {
     reveal: Option<Id>,
     at: u64,
     track: Id,
+    volume: bool,
+    level: Option<(Id, u64)>,
 }
 impl View {
     fn resolve(&self, p: &Project, c: &Placement) -> Placement {
@@ -457,7 +461,9 @@ impl Studio {
             self.focus = 0
         }
         if p.track(self.view.track).is_none() {
-            self.view.track = 0
+            self.view.track = 0;
+            self.view.volume = false;
+            self.view.level = None;
         }
         if self.grid.selected.is_some_and(|i| {
             p.blocks

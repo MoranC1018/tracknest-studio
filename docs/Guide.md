@@ -91,7 +91,7 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 
@@ -108,6 +108,17 @@ Change the BPM field to insert or update a tempo point. Use **Clear tempo** to r
 - **Bounce** creates a new stereo waveform block. The editable original remains. The release-tail setting in Export also governs the bounce.
 
 Ctrl-click or Shift-click clips across tracks, then use **Group**. Double-click the group to enter its nested timeline. Click **Back** or press Alt+Left to return to the previous selection. Click the parent name to move up one level, or **Song** to jump to the top. A group placed once can still contain linked parts. The ↔ symbol marks linked uses. The song tempo stays global. Group edits propagate to all uses of that definition. To change only one verse, Shift-click **Deep Copy** first. To replace a placement, select it, click a different source in Blocks, then choose **Replace with selected block**. Remove deletes the placement while preserving source blocks.
+
+## Make room for the lead
+
+1. Open **Examples/Tidal Lines.nest**. Select **Backing** and press **A** or choose **Volume lane**. In **Mixer**, the lit **Volume** button opens the same curve. The backing dips beneath the guide and rises as **Rhythm** enters at bar three.
+2. Click the graph to add a point. Drag it to change the beat and level. Hold Shift to ignore the grid. **+ Point** or Enter places a point on the existing curve at the playhead. **Prev** and **Next** find points even outside the view. Use **Fit** to include them all.
+3. Click the position or level to type. Enter `2.3.012` for bar two, beat three, tick twelve. Left and Right move a selected point by the grid. Up and Down change it by 1 dB. Hold Shift for a single tick or 0.1 dB. The bottom setting of −90 dB silences the track.
+4. **Bypass** preserves the curve while you compare. **Remove** or Delete removes only the selected point. **Clear** removes the whole curve on this track. Undo restores it. Choose **Done** or press **A** to return to the clip controls.
+
+The curve follows beats as the tempo changes. It starts at the fader level unless you set a point at the start. The level moves smoothly in linear amplitude between points and holds after the last point. A 0 dB point keeps the fader level. You can still adjust the fader during playback. Editing points stops playback. Fader moves do not record points.
+
+A lane belongs to a track. Moving a clip leaves the lane in place. To repeat a fade with a phrase, edit the lane inside a group. Linked uses share the shape. A Deep Copy lets you change one version. A lane on a parent track affects the combined sound and that track’s delay send. A send directly from a child has its own level. The master and stems include the automation. A reusable block or bounce skips the surrounding mixer and keeps the tracks inside the group.
 
 ## Mix and export
 
@@ -144,4 +155,4 @@ For optional Windows integration, keep the unzipped folder in a permanent locati
 
 ## Shortcuts
 
-Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.
+Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles the volume lane. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.

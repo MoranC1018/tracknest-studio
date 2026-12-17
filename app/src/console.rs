@@ -123,7 +123,22 @@ impl Studio {
             .map(|v| v.1)
             .unwrap_or_default();
         ui.set_width(138.);
-        ui.colored_label(col, format!("TRACK   {:02}", index + 1));
+        let written = !t.volume.empty();
+        let reading = t.volume.active();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.;
+            ui.spacing_mut().button_padding.x = 5.;
+            ui.colored_label(col, format!("TRACK {:02}", index + 1));
+            let b = pill(ui, "Volume", written, if reading { LILAC } else { GOLD });
+            self.mark(format!("mix-volume-{id}"), b.rect);
+            if b.on_hover_text(
+                "Open track volume automation in Arrange. This fader stays independent.",
+            )
+            .clicked()
+            {
+                self.open_volume(id)
+            }
+        });
         if ui
             .add(egui::TextEdit::singleline(&mut name).desired_width(132.))
             .changed()
@@ -258,7 +273,7 @@ impl Studio {
             if pill(ui, "Details", self.advanced, MINT).clicked() {
                 self.advanced = !self.advanced
             }
-            hint(ui, "Fader, pan, mute and solo update during playback.");
+            hint(ui, "Fader, pan, mute and solo update during playback. Volume opens the automation lane.");
         });
         ui.add_space(5.);
         let height = (ui.available_height() - 301.).clamp(124., 315.);

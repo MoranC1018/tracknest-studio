@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc10 | Private Windows x64 candidate | 17 December 2026
+
+- Choose **Volume lane** in Arrange or **Volume** on a mixer strip. Draw a fade, shape the backing between vocal lines or edit a precise level by beat. Bypass, clear and undo are available per track. Playback reads the curve. Fader moves remain manual.
+- Keep repeats together with group-local automation. Deep Copy gives an independent curve. The fader, meters, direct stems and post-fader sends use the same level changes. Reusable blocks retain their internal mix.
+- Use the version 6 project header for volume lanes including bypassed curves. Keep the older compatible format for projects without lanes.
+- Preserve signed silence when capturing a mono take. **Tidal Lines.nest** checks the dry recording, note extraction, volume points across tempo changes, a separate wet return, reusable files and matching WAV and FLAC delivery.
+
 ## 0.2.0-rc9 | Private Windows x64 candidate | 17 December 2026
 
 - In **Create → Repair**, reverse an interval, remove a constant offset or set a sample peak. Work on one input or both. Compare the range before and after the repairs. Each operation is reversible. Linked placements follow the edit.

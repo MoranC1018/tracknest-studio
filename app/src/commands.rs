@@ -54,6 +54,10 @@ pub enum Command {
         clips: Vec<Id>,
         name: String,
     },
+    Volume {
+        track: Id,
+        value: crate::automation::Volume,
+    },
     Mix {
         track: Id,
         value: Mix,
@@ -334,13 +338,17 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             let mut ids = BTreeMap::new();
             let dest = if deep {
                 let scope = p.scope_of(original).ok_or("Unknown track")?;
-                let mix = p.track(original).ok_or("Missing track")?.mix;
+                let old_track = p.track(original).ok_or("Missing track")?;
+                let mix = old_track.mix;
+                let volume = old_track.volume.clone();
                 c.block = p.fork(c.block, &mut ids)?;
                 let b = p.blocks.get_mut(&c.block).ok_or("Missing copy")?;
                 b.name.push_str(" copy");
                 let name = b.name.clone();
                 let dst = p.add_track(scope, name)?;
-                p.track_mut(dst)?.mix = mix;
+                let target = p.track_mut(dst)?;
+                target.mix = mix;
+                target.volume = volume;
                 dst
             } else {
                 original
@@ -356,6 +364,10 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             let id = c.id;
             p.track_mut(dest)?.clips.push(c);
             Ok(id)
+        }
+        Volume { track, value } => {
+            p.track_mut(track)?.volume = value;
+            Ok(track)
         }
         Mix { track, value } => {
             p.track_mut(track)?.mix = value;
@@ -429,6 +441,7 @@ fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
     for t in p.tracks_in(scope).ok_or("Unknown group")? {
         let mut row = Track::new(0, t.name.clone());
         row.mix = t.mix;
+        row.volume = t.volume.clone();
         for c in t.clips.iter().filter(|c| ids.contains(&c.id)) {
             chosen += 1;
             let (a, b) = p.visible_ticks(c);
@@ -451,6 +464,7 @@ fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
     }
     for row in &mut rows {
         row.id = p.alloc();
+        row.volume = row.volume.region(start, end);
         for c in &mut row.clips {
             c.at -= start;
         }

@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03, TRACKN04 and TRACKN05 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03, TRACKN04, TRACKN05 and TRACKN06 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,11 @@ const MAGIC: &[u8; 8] = b"TRACKN02";
 const CHANNELS: &[u8; 8] = b"TRACKN03";
 const CURVES: &[u8; 8] = b"TRACKN04";
 const REPAIRS: &[u8; 8] = b"TRACKN05";
+const LEVELS: &[u8; 8] = b"TRACKN06";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.all_tracks().any(|t| !t.volume.empty()) {
+        return LEVELS;
+    }
     let mut version = MAGIC;
     for route in p.blocks.values().filter_map(Block::route) {
         if route.repaired() {
@@ -32,7 +36,7 @@ fn format_for(p: &Project) -> &'static [u8; 8] {
     version
 }
 fn recognized(magic: &[u8]) -> bool {
-    magic == MAGIC || magic == CHANNELS || magic == CURVES || magic == REPAIRS
+    magic == MAGIC || magic == CHANNELS || magic == CURVES || magic == REPAIRS || magic == LEVELS
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
@@ -368,7 +372,8 @@ pub fn open(path: &Path) -> Result<Project> {
     let supported = if &magic == b"LOOPRM02" { MAGIC } else { &magic };
     if supported < needed {
         return Err(
-            "The project header does not match its channel edits. Open an intact backup.".into(),
+            "The project header does not match the edits in this project. Open an intact backup."
+                .into(),
         );
     }
     let file = Arc::new(f);

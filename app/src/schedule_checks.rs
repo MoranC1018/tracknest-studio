@@ -333,3 +333,57 @@ fn original_drum(out: &mut [f32], hz: u32, kind: u8, gain: f32) {
         prev = noise;
     }
 }
+
+#[test]
+fn automation_recovers_its_musical_position_on_loop_and_live_fader_moves_remain_relative() {
+    use crate::automation::{Point, Volume};
+    let mut p = Project::new();
+    p.master_db = 0.;
+    let id = p.add_track(0, "Loop").unwrap();
+    let b = p
+        .add_audio(
+            "Sustain",
+            Asset::pcm(vec![[0.5, 0.125]; 120000], RATE, 2).unwrap(),
+        )
+        .unwrap();
+    p.place(id, b, 0).unwrap();
+    p.track_mut(id).unwrap().volume = Volume {
+        bypass: false,
+        points: vec![
+            Point {
+                at: PPQ,
+                gain: 0.25,
+            },
+            Point {
+                at: 2 * PPQ,
+                gain: 0.5,
+            },
+            Point {
+                at: 3 * PPQ,
+                gain: 1.,
+            },
+        ]
+        .into(),
+    };
+    let mut r = Renderer::new(&p, 0).unwrap();
+    r.seek_forward(12345).unwrap();
+    let start = r.loop_origin();
+    let mut before = vec![[0.; 2]; 80000];
+    let mut after = before.clone();
+    r.fill(&mut before).unwrap();
+    r.rewind(&start);
+    r.fill(&mut after).unwrap();
+    assert_eq!(before, after);
+    r.rewind(&start);
+    r.set_mix(
+        id,
+        Mix {
+            db: -6.,
+            ..Mix::default()
+        },
+    );
+    r.fill(&mut after).unwrap();
+    for (x, y) in before[240..].iter().zip(&after[240..]) {
+        assert!((x[0] * 10_f32.powf(-0.3) - y[0]).abs() < 1e-7)
+    }
+}

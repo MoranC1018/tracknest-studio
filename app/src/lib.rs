@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod automation;
 pub mod brand;
 pub mod capture;
 pub mod channels;

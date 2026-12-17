@@ -356,6 +356,17 @@ impl Studio {
             },
         );
     }
+    fn visible_extent(&self) -> u64 {
+        let duration = self.view.length(&self.session.p);
+        if !self.view.volume {
+            return duration;
+        }
+        self.session
+            .p
+            .track(self.view.track)
+            .and_then(|row| row.volume.points.last())
+            .map_or(duration, |pt| duration.max(pt.at))
+    }
     fn breadcrumb(&mut self, ui: &mut Ui) {
         let scope = self.scope();
         // Use the lane below the toolbar, independent of breadcrumb width.
@@ -425,13 +436,33 @@ impl Studio {
                 let fit = ui.button("Fit");
                 self.mark("fit", fit.rect);
                 if fit.on_hover_text("Show the whole arrangement").clicked() {
-                    self.zoom = (lane_width * PPQ as f32
-                        / self.view.length(&self.session.p).max(BAR) as f32)
+                    self.zoom = (lane_width * PPQ as f32 / self.visible_extent().max(BAR) as f32)
                         .clamp(0.05, 220.);
                     self.view.first = 0;
                 }
+                let available = self
+                    .session
+                    .p
+                    .tracks_in(self.scope())
+                    .is_some_and(|rows| !rows.is_empty());
+                if available {
+                    let b = pill(ui, "Volume lane", self.view.volume, LILAC);
+                    self.mark("track-volume", b.rect);
+                    if b.on_hover_text("Draw volume automation on the selected track (A)")
+                        .clicked()
+                    {
+                        self.toggle_volume()
+                    }
+                }
                 if ui.available_width() > 256. {
-                    hint(ui, "Drag to place  ·  Double-click to edit")
+                    hint(
+                        ui,
+                        if self.view.volume {
+                            "Select a different track to switch lanes"
+                        } else {
+                            "Drag to place  ·  Double-click to edit"
+                        },
+                    )
                 }
             });
         });
@@ -624,7 +655,9 @@ impl Studio {
             .p
             .tracks_in(scope)
             .is_some_and(|tracks| tracks.iter().any(|t| !t.clips.is_empty()));
-        let reserved = if populated {
+        let reserved = if self.view.volume {
+            (ui.available_height() * 0.37).clamp(163., 231.)
+        } else if populated {
             (ui.available_height() * 0.32).clamp(115., 164.)
         } else {
             0.
@@ -716,6 +749,14 @@ impl Studio {
             canvas.hline(all.x_range(), y, Line::new(1.0_f32, EDGE));
             if let Some(t) = track {
                 let mix = t.mix;
+                if !t.volume.empty() {
+                    let ready = t.volume.active();
+                    canvas.circle_filled(
+                        header.min + vec2(134., 51.),
+                        3.,
+                        if ready { LILAC } else { MUTED },
+                    );
+                }
                 let accent = t
                     .clips
                     .first()
@@ -1120,8 +1161,7 @@ impl Studio {
                 self.view.first = (left + BAR).min(END)
             }
             let max = self
-                .view
-                .length(&self.session.p)
+                .visible_extent()
                 .max(32 * BAR)
                 .max(left)
                 .max(self.view.cursor);
@@ -1136,7 +1176,9 @@ impl Studio {
             }
             hint(ui, format!("Bar {}", self.view.first / BAR + 1));
         });
-        if populated && !occupied {
+        if self.view.volume {
+            self.volume_panel(ui, HEADER);
+        } else if populated && !occupied {
             card().show(ui,|ui|{
                 ui.set_min_width(ui.available_width());
                 ui.label(RichText::new("Clip controls").strong());

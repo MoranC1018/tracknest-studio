@@ -484,6 +484,8 @@ impl Studio {
             self.drag = None;
             if self.active() {
                 self.stop(true)
+            } else if self.page == Page::Arrange && self.view.volume {
+                self.toggle_volume()
             } else {
                 self.view.selected.clear()
             }
@@ -543,6 +545,22 @@ impl Studio {
                 }
             }
         } else if self.page == Page::Arrange {
+            if !mods.alt {
+                for key in [
+                    Key::A,
+                    Key::Delete,
+                    Key::Enter,
+                    Key::Insert,
+                    Key::ArrowLeft,
+                    Key::ArrowRight,
+                    Key::ArrowUp,
+                    Key::ArrowDown,
+                ] {
+                    if down(key) && self.level_key(key, mods) {
+                        return;
+                    }
+                }
+            }
             if down(Key::Delete) {
                 self.remove_selected()
             }

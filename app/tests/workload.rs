@@ -3,6 +3,7 @@
 use serde_json::{json, Value};
 use std::{fs, time::Instant};
 use tracknest::{
+    automation::{Point, Volume, LIMIT},
     check::Rig,
     commands::{Command, Session},
     project::*,
@@ -60,6 +61,33 @@ fn dense(bars: u64) -> Project {
     p.validate().unwrap();
     p
 }
+// Same initial sound in a single phrase or in a long song. Each occurrence
+// reads shared immutable points on its own clock. Stress an update every tick.
+fn with_lanes(mut p: Project) -> Project {
+    let draw = |t: &mut Track, length: u64| {
+        let mut v = Volume::default();
+        let points = std::sync::Arc::make_mut(&mut v.points);
+        for i in 0..=(LIMIT as u64 - 1).min(length) {
+            points.push(Point {
+                at: i,
+                gain: 0.75 + (i % 480) as f32 / 1920.,
+            });
+        }
+        t.volume = v;
+    };
+    for t in &mut p.tracks {
+        draw(t, 64 * BAR);
+    }
+    for block in p.blocks.values_mut() {
+        if let Kind::Group { tracks } = &mut block.kind {
+            for t in tracks {
+                draw(t, block.length);
+            }
+        }
+    }
+    p.validate().unwrap();
+    p
+}
 fn render(p: &Project) -> (Value, Vec<[f32; 2]>) {
     let start = Instant::now();
     let mut renderer = Renderer::new(p, 0).unwrap();
@@ -91,6 +119,30 @@ fn song_workload() {
     assert!(
         actual == expected,
         "Future group copies changed the first two seconds"
+    );
+    let (short_levels, opening) = render(&with_lanes(dense(1)));
+    let automating = with_lanes(full.clone());
+    let (long_levels, automated) = render(&automating);
+    assert_eq!(automated.len(), actual.len());
+    assert!(
+        opening == automated,
+        "Silent future automation changed active groups"
+    );
+    assert!(actual != automated, "The measured lanes were inaudible");
+    let mut lane = Rig::new(1240., 776.);
+    lane.app.session = Session::from_project(automating);
+    lane.frame(vec![]);
+    lane.press("track-volume").unwrap();
+    lane.press("fit").unwrap();
+    lane.hit("volume-plot").unwrap();
+    let lane_layout = stats(
+        (0..50)
+            .map(|_| {
+                let t = Instant::now();
+                lane.frame(vec![]);
+                ms(t)
+            })
+            .collect(),
     );
     let mut r = Rig::new(1240., 776.);
     r.app.session = Session::from_project(full);
@@ -171,6 +223,8 @@ fn song_workload() {
     stream.seek_forward(10 * RATE as u64).unwrap();
     let seek = ms(start);
     let report = json!({"version":env!("CARGO_PKG_VERSION"),"device":false,"rate":RATE,"wall_times":true,
+        "lane_one_bar":short_levels,"lane_sixty_four_bars":long_levels,"lane_egui_frame":lane_layout,
+        "points_per_root":LIMIT,"points_per_nested_track":BAR+1,
         "one_bar":short,"sixty_four_bars":nested,"eight_tracks_nested_depth":2,"root_clips":512,"egui_frame":layout,
         "project_edit_and_frame":edits,"long_stereo_frames":frames,"long_read_and_overview_ms":load,"peak_zoom":zoom,
         "portable_save_ms":save,"open_validate_ms":open,"seek_forward_10s_ms":seek});

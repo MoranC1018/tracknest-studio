@@ -2,7 +2,7 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc9**
+**Windows x64 development source · 0.2.0-rc10**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
@@ -18,6 +18,8 @@ When you build a Windows package locally, it includes **Guide.md**, **Validation
 To repair a stereo loop, open **Examples/Channel repair.nest** or drop a stereo WAV in **Create**. Use **Edit range** to affect one input or both, then **Channel mix** for the two output rows. **Split L/R**, **Extract L**, **Extract R** and **Make mono** each keep the original. Try **Examples/Phrase balance.nest** for sample inspection and independent left and right gain curves. Click a peak in **Create** to zoom to a single source sample. Use **Gain curve** to shape the phrase. Projects with gain points require a version 4 reader or newer.
 
 Open **Examples/Restored phrase.nest** for a stereo take with a reversed left passage, a DC correction and shared peak normalization. In **Create → Repair**, compare **Hear before** and **Hear after**. These repairs require version 5, first supported in RC9. Run this executable directly if an earlier installation owns the .nest extension.
+
+To lower a backing part between vocal lines, select a track in **Arrange** and press **A**. Try **Examples/Tidal Lines.nest**. Use **Bypass** to compare the level change as the rhythm enters. Track volume lanes require version 6, first supported in RC10.
 
 ## Audio and project formats
 

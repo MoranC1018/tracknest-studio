@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc10
+
+1. Open **Tidal Lines.nest** with the new executable. From **Mixer**, choose **Volume** on **Backing**. Check the selected track, join at bar three and fade to silence. Find the same lane in Arrange with A. Try a smaller window, a long name and the keyboard. Compare playback with and without **Bypass**. Move the fader while playing. Point edits stop playback.
+2. Add a point, drag across a beat, undo once, redo and type a precise position. Delete a point with a clip selected. The clip must remain. Compare a linked group, its independent copy and an isolated bounce after reopening. Keep the earlier file when testing an older reader. Version 6 must be rejected intact.
+3. In **Verification/Automation**, the blank-session rehearsal retains 430,800 dry mono samples, extracts 16 notes and adds two editable groups. Eight points shape the backing through a 96 to 120 BPM step at frame 240,000. Check all 528,000 frames including two seconds of release. The three direct stems and one shared return reconstruct the master. The portable backing omits the outer −3 dB fader, volume lane and send. WAV and FLAC should decode to identical 24-bit samples.
+4. **Verification/report.json** records the independent level and delayed-signal comparison under `automation`. **Master.json** records the decoded PCM hash when packaged with full test evidence. The guide uses generated samples injected into the capture path. The rehearsal uses actual editor input events and direct edit commands. Use a real singer and the device checks below to judge timing and the musical result.
+
 ## Changes to check in 0.2.0-rc9
 
 1. In **Create → Repair**, highlight one input on a stereo file. Reverse a region, remove DC offset, compare before and after and follow the indicated peak. Check one linked occurrence and an independent copy. Undo and redo each step. Test reset across several disjoint ranges. Verify fades and gain points remain in time.

@@ -72,6 +72,7 @@ struct Channel {
     id: Id,
     parent: Option<usize>,
     value: Mix,
+    automation: Option<Box<crate::automation::Reader>>,
     pan: Pan,
     eq: Eq,
     comp: Compressor,
@@ -84,12 +85,13 @@ struct Channel {
     ticks: u64,
 }
 impl Channel {
-    fn new(t: &Track, parent: Option<usize>) -> Self {
+    fn new(t: &Track, parent: Option<usize>, origin: u64) -> Self {
         let mut ch = Self {
             through: 0,
             id: t.id,
             parent,
             value: t.mix,
+            automation: crate::automation::Reader::new(&t.volume, origin),
             pan: Pan::new(0.),
             eq: Eq::new(RATE),
             comp: Compressor::new(RATE),
@@ -233,6 +235,7 @@ pub struct Renderer {
     // This counter advances while looping. A playhead rewind must not
     // reverse gain smoothing or clear the shared delay.
     clock: u64,
+    musical_time: crate::automation::Clock,
     ready: Ready,
     tailing: Vec<usize>,
     pub end: u64,
@@ -271,7 +274,7 @@ impl Renderer {
             end: 0,
         };
         for t in &p.tracks {
-            plan.channels.push(Channel::new(t, None));
+            plan.channels.push(Channel::new(t, None, 0));
         }
         for (index, t) in p.tracks.iter().enumerate() {
             for c in &t.clips {
@@ -290,6 +293,7 @@ impl Renderer {
         }
         let mut r = Self {
             clock: 0,
+            musical_time: crate::automation::Clock::new(p),
             ready: Ready::for_count(plan.channels.len()),
             tailing: Vec::with_capacity(plan.channels.len() - count),
             end: plan.end.saturating_add(tail),
@@ -399,7 +403,11 @@ impl Renderer {
                 ch.sync_fade(self.clock);
             }
             ch.through = self.clock + 1;
-            let signal = ch.process();
+            let mut signal = ch.process();
+            if let Some(reader) = &mut ch.automation {
+                let gain = reader.gain(frame, &self.musical_time);
+                signal = signal.map(|x| x * gain);
+            }
             if ch.parent.is_some() && ch.ringing() {
                 self.tailing.push(i)
             }
@@ -520,7 +528,7 @@ impl Plan<'_> {
                         return Err("Too many routing strips in the expanded arrangement".into());
                     }
                     let child_id = self.channels.len();
-                    self.channels.push(Channel::new(track, Some(channel)));
+                    self.channels.push(Channel::new(track, Some(channel), at));
                     for child in &track.clips {
                         self.clip(
                             child_id,

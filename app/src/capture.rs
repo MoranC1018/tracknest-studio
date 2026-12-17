@@ -67,7 +67,9 @@ impl Capture {
             if at == self.data.len() {
                 break;
             }
-            let mut sum = 0.0;
+            // IEEE addition preserves both signs of a mono zero when the
+            // accumulator starts at negative zero. The take hash covers bits.
+            let mut sum = -0.0_f32;
             for &v in f {
                 let sample = f32::from_sample(v);
                 if at >= self.lead {
@@ -360,5 +362,24 @@ mod input_meter_tests {
         assert_eq!(c.envelope(1), vec![0.9]);
         assert_eq!(c.level().peak, 0.9);
         assert!(c.done());
+    }
+}
+
+#[cfg(test)]
+mod input_bits {
+    use super::*;
+    #[test]
+    fn a_finite_mono_input_keeps_its_dry_bits_including_signed_silence() {
+        let source = [-0.0f32, 0.0, 0.02, -0.04, -0.0];
+        let input = Capture::new(48000, 3, source.len()).unwrap();
+        input.arm();
+        input.push(&[0.91f32, 0.9, 0.8], 1);
+        input.push(&source, 1);
+        let captured = input.finish().unwrap();
+        let mut reader = captured.reader().unwrap();
+        for (i, v) in source.iter().enumerate() {
+            let y = reader.get(i as u64).unwrap()[0];
+            assert_eq!(y.to_bits(), v.to_bits(), "Input frame {i}");
+        }
     }
 }

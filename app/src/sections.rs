@@ -37,7 +37,7 @@ fn guide(path: &Path) -> Result<()> {
     w.finalize().map_err(err)
 }
 
-fn layer(
+pub(super) fn layer(
     s: &mut Session,
     name: &str,
     block: Id,
@@ -66,7 +66,7 @@ fn pattern(s: &mut Session, name: &str, sound: &str, notes: Vec<Note>) -> Result
     s.apply(Command::Create(Block::notes(name, sound, TWO, notes)))
 }
 
-fn group(s: &mut Session, name: &str, clips: Vec<Id>) -> Result<Id> {
+pub(super) fn group(s: &mut Session, name: &str, clips: Vec<Id>) -> Result<Id> {
     let id = s.apply(Command::Group {
         clips,
         name: name.into(),
