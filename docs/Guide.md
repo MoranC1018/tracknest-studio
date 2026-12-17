@@ -4,6 +4,12 @@
 
 Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern**, **Draw a beat** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
 
+### Shape an instrumental part
+
+Choose **Hammer Piano**, **Finger Bass**, **Steel Strings**, **Palm Mute** or **Drift Ensemble** in the Create instrument list. Use the demo button, then try your own melody before applying it. Try the same chord at two different velocities. Stronger notes excite brighter resonances. Use **Palm Mute** for short damped strokes and **Steel Strings** for longer ringing chords. These sounds are synthesized. For a specific acoustic instrument use recordings of its individual notes.
+
+In **Draw a beat**, put **Frame Drum** on the downbeat and **Brush Snare** on the backbeat. Adjust the hit velocity, timing or swing. Both sounds have their own editable row. The seven new sounds require project format 14.
+
 ### Play single-note recordings as an instrument
 
 In **Create**, choose **Load instrument** beside the instrument picker. Select one or more WAV files together. Use the same instrument name followed by a space and the MIDI key in each filename, for example `Strings 48.wav`, `Strings 60.wav` and `Strings 64.wav`. Middle C is 60. Use unique keys from 0 to 127 and either all mono or all stereo. Each note can be up to 30 seconds, with up to 128 MiB of decoded audio for the set.
@@ -319,7 +325,7 @@ Try **Examples/Ribbon Choir.nest**. **Lead** and **Harmony** share a compressor 
 | Constituent blocks | One file per group child placement, excluding parent processing |
 | MIDI | Instrument note starts, ends, velocities and the tempo map. Audio, effects and sound design stay in the project |
 
-**Drum sounds on MIDI channel 10** maps the seven drum presets to standard kit keys. Turn it off for the pitches you wrote on normal instrument channels. When you open or import MIDI, supported channel 10 keys become tracks in a drum group. Other pitches on that channel appear in **Other keys**. MIDI preserves notes and tempo. Use a .nest project to retain group links, exact sounds, audio and mixing.
+**Drum sounds on MIDI channel 10** maps the nine drum presets to standard kit keys. Turn it off for the pitches you wrote on normal instrument channels. When you open or import MIDI, supported channel 10 keys become tracks in a drum group. Other pitches on that channel appear in **Other keys**. MIDI preserves notes and tempo. Use a .nest project to retain group links, exact sounds, audio and mixing.
 
 ### Send one take or a group
 

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const STEP: u64 = PPQ / 4;
 pub const STEPS: u16 = 16;
 pub const MAX_BARS: u8 = 8;
-pub const SOUNDS: [Sound; 7] = [
+pub const SOUNDS: [Sound; 9] = [
     Sound("tight-kick", 36),
     Sound("deep-kick", 35),
     Sound("room-snare", 38),
@@ -15,6 +15,8 @@ pub const SOUNDS: [Sound; 7] = [
     Sound("metal-hat", 42),
     Sound("dry-shaker", 82),
     Sound("low-tom", 45),
+    Sound("brush-snare", 40),
+    Sound("frame-drum", 64),
 ];
 #[derive(Clone, Copy, Debug)]
 pub struct Sound(pub &'static str, pub u8);

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::TAU;
+mod body;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -35,6 +36,13 @@ enum Mode {
     Tom,
     Clap,
     Shaker,
+    Hammer,
+    Finger,
+    Muted,
+    Steel,
+    Ensemble,
+    Brush,
+    Frame,
 }
 
 macro_rules! p {
@@ -42,7 +50,7 @@ macro_rules! p {
         Preset{id:$id,name:$name,family:Family::$f,partials:[$($h),+],attack:$a,decay:$d,sustain:$s,release:$r,mode:Mode::$mode}
     };
 }
-pub static PRESETS: [Preset; 28] = [
+pub static PRESETS: [Preset; 35] = [
     p!(
         "soft-keys",
         "Felt Keys",
@@ -99,6 +107,17 @@ pub static PRESETS: [Preset; 28] = [
         0.08
     ),
     p!(
+        "hammer-piano",
+        "Hammer Piano",
+        Keys,
+        Hammer,
+        [1., 0., 0., 0., 0.],
+        0.0018,
+        4.8,
+        0.,
+        0.35
+    ),
+    p!(
         "pure-sub",
         "Pure Sub",
         Bass,
@@ -141,6 +160,39 @@ pub static PRESETS: [Preset; 28] = [
         0.15,
         0.65,
         0.085
+    ),
+    p!(
+        "finger-bass",
+        "Finger Bass",
+        Bass,
+        Finger,
+        [1., 0., 0., 0., 0.],
+        0.0028,
+        3.5,
+        0.,
+        0.18
+    ),
+    p!(
+        "steel-strings",
+        "Steel Strings",
+        Pluck,
+        Steel,
+        [1., 0., 0., 0., 0.],
+        0.0008,
+        3.1,
+        0.,
+        0.24
+    ),
+    p!(
+        "palm-mute",
+        "Palm Mute",
+        Pluck,
+        Muted,
+        [1., 0., 0., 0., 0.],
+        0.0007,
+        0.4,
+        0.,
+        0.075
     ),
     p!(
         "nylon-pluck",
@@ -229,6 +281,17 @@ pub static PRESETS: [Preset; 28] = [
         0.5,
         0.86,
         0.72
+    ),
+    p!(
+        "drift-ensemble",
+        "Drift Ensemble",
+        Pad,
+        Ensemble,
+        [1., 0., 0., 0., 0.],
+        0.18,
+        0.86,
+        0.77,
+        0.74
     ),
     p!(
         "silk-lead",
@@ -341,6 +404,28 @@ pub static PRESETS: [Preset; 28] = [
         0.06
     ),
     p!(
+        "brush-snare",
+        "Brush Snare",
+        Drums,
+        Brush,
+        [1., 0., 0., 0., 0.],
+        0.009,
+        0.67,
+        0.,
+        0.13
+    ),
+    p!(
+        "frame-drum",
+        "Frame Drum",
+        Drums,
+        Frame,
+        [1., 0., 0., 0., 0.],
+        0.001,
+        0.74,
+        0.,
+        0.16
+    ),
+    p!(
         "dry-shaker",
         "Dry Shaker",
         Drums,
@@ -354,6 +439,22 @@ pub static PRESETS: [Preset; 28] = [
 ];
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
+}
+
+impl Preset {
+    /// The additional resonant models require a new instrument bank.
+    pub fn uses_resonators(&self) -> bool {
+        matches!(
+            self.mode,
+            Mode::Hammer
+                | Mode::Finger
+                | Mode::Steel
+                | Mode::Muted
+                | Mode::Ensemble
+                | Mode::Brush
+                | Mode::Frame
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -372,6 +473,7 @@ pub struct Voice {
     rng: u32,
     last_noise: f32,
     noise_band: f32,
+    body: Option<Box<body::Body>>,
 }
 impl Voice {
     pub fn new(
@@ -405,6 +507,11 @@ impl Voice {
                 *a /= peak;
             }
         }
+        let velocity = if velocity.is_finite() {
+            velocity.clamp(0., 1.)
+        } else {
+            0.
+        };
         Some(Self {
             p,
             step,
@@ -414,11 +521,8 @@ impl Voice {
             detune_step: if step[0] < 0.45 { step[0] * 1.006 } else { 0. },
             t: 0.,
             dt,
-            velocity: if velocity.is_finite() {
-                velocity.clamp(0., 1.)
-            } else {
-                0.
-            },
+            velocity,
+            body: body::Body::new(p.mode, hz, dt, velocity, seed),
             release_age: -1.,
             release_env: 0.,
             rng: seed | 1,
@@ -454,7 +558,9 @@ impl Voice {
         } else {
             self.envelope()
         };
-        let raw = if self.p.family == Family::Drums {
+        let raw = if let Some(body) = &mut self.body {
+            body.next()
+        } else if self.p.family == Family::Drums {
             self.drum_sample()
         } else {
             let mut s = 0.;

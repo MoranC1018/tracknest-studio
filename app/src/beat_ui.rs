@@ -7,7 +7,7 @@ use egui::{
     Stroke, StrokeKind, Ui,
 };
 type Pad = (usize, u16);
-const COLORS: [Color32; 7] = [CORAL, CORAL, LILAC, LILAC, MINT, GOLD, BLUE];
+const COLORS: [Color32; SOUNDS.len()] = [CORAL, CORAL, LILAC, LILAC, MINT, GOLD, BLUE, LILAC, GOLD];
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -104,7 +104,8 @@ impl Layout {
         if !r.contains(pos) {
             return None;
         }
-        let row = (((pos.y - r.top()) / r.height() * 7.) as usize).min(6);
+        let row =
+            (((pos.y - r.top()) / r.height() * SOUNDS.len() as f32) as usize).min(SOUNDS.len() - 1);
         let step = (((pos.x - r.left()) / r.width() * 16.) as u16).min(15);
         Some((row, u16::from(self.bar) * STEPS + step))
     }

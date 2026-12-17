@@ -125,7 +125,8 @@ fn format_for(p: &Project) -> &'static [u8; 8] {
     if !p.sampled.is_empty()
         || p.blocks
             .values()
-            .any(|b| matches!(&b.kind,Kind::Notes{strum_ms,..} if *strum_ms!=0))
+            .any(|b| matches!(&b.kind, Kind::Notes { strum_ms, preset, .. }
+                if *strum_ms != 0 || looproom_instruments::preset(preset).is_some_and(|s| s.uses_resonators())))
     {
         return PLAYED;
     }

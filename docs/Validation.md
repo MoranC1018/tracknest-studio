@@ -207,7 +207,7 @@ For a sustained software check, run `Tracknest.exe --verify-playback "source.wav
 
 ## Automated checks
 
-The Windows test suites cover the transcription core, 28-preset bank, mixer, graph, storage, time anchors, command grants, native interaction tree, recording state and exports. Clippy treats warnings as errors. Test media is synthesized locally.
+The Windows test suites cover the transcription core, 35-preset bank, mixer, graph, storage, time anchors, command grants, native interaction tree, recording state and exports. Clippy treats warnings as errors. Test media is synthesized locally.
 
 For a device-free repetition, use a fresh destination beside a known copy of the executable.
 

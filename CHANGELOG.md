@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play seven more synthesized sounds with velocity-sensitive resonances. Brush Snare and Frame Drum also work in the drum grid. Earlier instruments keep their original IDs and sound.
+
 - Load key-mapped WAV recordings as playable instruments in Create. Apply them to editable melodies, set strum time and direction, then save the samples with the song. These features require project format 14.
 
 - Dragging a note straight up or down now keeps its exact start time, including the small timing differences in a sung phrase. Moving it sideways still snaps it to the grid.

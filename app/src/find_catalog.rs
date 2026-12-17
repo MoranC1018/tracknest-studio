@@ -46,7 +46,7 @@ pub(super) static ITEMS: &[Entry] = &[
         "beat",
         "Create",
         "Draw a beat",
-        "Open a blank drum grid with seven sounds.",
+        "Open a blank drum grid with nine sounds.",
         "new drum grid drums percussion rhythm groove swing step sequencer kit kick snare hi hat beats",
         "",
     ),

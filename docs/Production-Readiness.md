@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Blank song, takes, patterns, groups and timing | Present | [Arrangement](../app/tests/arrange.rs), [group identity and recovery](../app/tests/storage.rs), [musical edits](../app/src/edge_gate.rs). Repeat a verse, deep-copy a fill, change the tempo and reopen. Check the dry voice stays on the same sample. |
 | Recording, extraction and performance | Incomplete | [Take timing](../app/tests/take_timing.rs), [punch and loop recording](../app/src/punch_gate.rs) and [comping](../app/src/comp_gate.rs) use test inputs. Check a real input, consent, latency and monitoring with a performer. |
-| Natural keys, plucked or strummed strings, bass, percussion and pads | Incomplete | [Preset tests](../bank/tests/bank.rs) check basic synthesis. Compare dynamics, attack, decay, repeated notes, chord movement and stereo depth by ear. Review licences before adding any recorded material. |
+| Natural keys, plucked or strummed strings, bass, percussion and pads | Incomplete | [Preset tests](../bank/tests/bank.rs), [dynamic response](../bank/tests/expression.rs) and [portable instruments](../app/src/instrument_tests.rs) cover synthetic inputs. Compare dynamics, attack, decay, repeated notes, chord movement and stereo depth by ear. Review licences before adding any recorded material. |
 | Expression and rhythm | Incomplete | [Beat grid](../app/src/beat_gate.rs) and [note timing](../app/src/edge_gate.rs). Check note length, velocity, groove and articulations in the editor and in the render. |
 | Non-destructive waveform work | Present | [Channel routing](../app/src/stereo_gate.rs), [repair](../app/src/repair_gate.rs), [clip fades and gain](../app/tests/edges.rs) and [time and pitch](../app/src/elastic_gate.rs). Compare saved output with the original PCM hash. |
 | Strips, buses and automation | Present | [Mixer](../mixer/src/lib.rs), [bus routing](../app/src/bus_gate.rs) and [mix automation](../app/src/motion_gate.rs). Verify faders, pan, mute, solo, EQ, compression, meters and output headroom. |
@@ -15,6 +15,8 @@
 | Dockable Windows workspaces | Missing | [Native entry point](../app/src/main.rs). Check independent Arrange, Create and Mixer windows, shared song and transport, focus, undo, closing, persistence and reset. Test monitor removal. Test three real displays separately. |
 | Version and recovery safety | Incomplete | [Storage tests](../app/tests/storage.rs). Open earlier files, save a copy, move it and compare reopened media, edits and renders. Verify the original hashes. Show both versions and refuse unsafe future formats. |
 | Delivery | Present | [Masters, stems and separate blocks](../app/tests/production.rs), [time selections](../app/src/excerpt_gate.rs). Inspect WAV and FLAC samples, aligned stems, tails, cancellation and clipping. |
+| Feature wiki and help | Incomplete | [Guide](Guide.md) and [workflows](Workflows.md). Index each shipped UI label, verify links and examples, and reach the same information via Help. |
+| Development reviews | Incomplete | [Windows workflow](../.github/workflows/checkpoint.yml). Compare exact push and pull request revisions with the source gate and verify both Windows results. |
 | First-use and listening | Incomplete | Use [the hands-on procedure](Validation.md). Build an editable vocal-led arrangement and a contrasting beat-led song. Compare equal-loudness backing and full mix, document remaining audible differences and get listener review. Keep private music and results outside this repository. |
 
 ## Candidate record

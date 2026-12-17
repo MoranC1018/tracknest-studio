@@ -165,6 +165,22 @@ fn create_and_find_open_the_same_grid_and_arrows_enter_delete_tab_have_local_sco
     }
 }
 #[test]
+fn brush_and_frame_are_reachable_on_the_last_two_rows() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let mut r = begin(w, h);
+        for (i, name) in ["brush-snare", "frame-drum"].iter().enumerate() {
+            let row = crate::beats::Sound::index(name).unwrap();
+            let step = i as u16 + 5;
+            hit(&mut r, row, step);
+            let grid = kit(&r);
+            assert_eq!(grid.note(row, step).unwrap().key, SOUNDS[row].1);
+        }
+        assert_eq!(kit(&r).hits(), 2);
+        r.app.history(false);
+        assert_eq!(kit(&r).hits(), 1);
+    }
+}
+#[test]
 fn bars_stay_editable_when_returning_through_tracks_nested_grid_and_breadcrumb() {
     let mut r = begin(980., 640.);
     for row in 0..7 {

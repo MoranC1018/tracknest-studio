@@ -171,7 +171,7 @@ fn pitched_tracks_skip_reserved_percussion_channel_even_after_wrapping() {
     s.p.blocks.get_mut(&id).unwrap().notes_mut().unwrap()[0].key = 71;
     write_midi(&s.p, &path).unwrap();
     let events = inspect(&path);
-    assert_eq!(events.len(), 25);
+    assert_eq!(events.len(), 18 + SOUNDS.len());
     assert!(events.iter().all(|e| e.0 != 9));
     assert!(events.iter().any(|e| e.1 == 71));
 }
@@ -199,10 +199,11 @@ fn percussion_export_handles_a_mixed_track_tempo_and_a_trailing_blank_bar() {
         .map(|(i, v)| (9, v.1, 60 + i as u8, i as u64 * 240 + (i % 2) as u64 * 48))
         .collect::<Vec<_>>();
     assert_eq!(drums, expected);
-    assert_eq!(events.len(), 25);
+    assert_eq!(events.len(), 18 + SOUNDS.len());
     let q = read_midi(&path).unwrap();
     assert_eq!(s.p.tempos, q.tempos);
     let g = Grid::read(&q, lights(&q)).unwrap();
-    assert_eq!((g.bars, g.hits(), g.swing()), (2, 7, Some(60)));
+    assert_eq!((g.bars, g.hits(), g.swing()), (2, 9, Some(60)));
+    assert_eq!(SOUNDS.map(|s| s.1), [36, 35, 38, 39, 42, 82, 45, 40, 64]);
     assert_eq!(s.p.blocks[&id].notes_ref()[0].key, 71);
 }
