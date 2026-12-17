@@ -1,0 +1,185 @@
+//! Opt-in measurements. No microphone, speakers, network or external recordings.
+//! Run just this test with --release -- --ignored --nocapture.
+use serde_json::{json, Value};
+use std::{fs, time::Instant};
+use tracknest::{
+    check::Rig,
+    commands::{Command, Session},
+    project::*,
+    render::Renderer,
+    storage,
+};
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1000.
+}
+fn stats(mut v: Vec<f64>) -> Value {
+    v.sort_by(f64::total_cmp);
+    json!({"n":v.len(),"median_ms":v[v.len()/2],"p95_ms":v[(v.len()*95).div_ceil(100)-1],"max_ms":v.last().unwrap()})
+}
+fn dense(bars: u64) -> Project {
+    let mut p = Project::new();
+    p.master_db = -18.;
+    let mut rows = Vec::new();
+    for line in 0..4 {
+        let pattern = p.add(Block::notes(
+            format!("Line {line}"),
+            "classic-keys",
+            BAR,
+            (0..8)
+                .map(|j| Note::new(48 + line * 4 + (j % 3) as u8, j * PPQ / 2, PPQ / 3))
+                .collect(),
+        ));
+        let mut t = Track::new(p.alloc(), format!("Layer {line}"));
+        t.mix.db = -18.;
+        t.clips.push(Placement::new(p.alloc(), pattern, 0));
+        rows.push(t);
+    }
+    let layer = p.add(Block {
+        id: 0,
+        name: "Four parts".into(),
+        length: BAR,
+        kind: Kind::Group { tracks: rows },
+    });
+    let mut inner = Track::new(p.alloc(), "Inside");
+    inner.clips.push(Placement::new(p.alloc(), layer, 0));
+    let outer = p.add(Block {
+        id: 0,
+        name: "Phrase".into(),
+        length: BAR,
+        kind: Kind::Group {
+            tracks: vec![inner],
+        },
+    });
+    for line in 0..8 {
+        let id = p.add_track(0, format!("Track {line}")).unwrap();
+        for i in 0..bars {
+            p.place(id, outer, i * BAR).unwrap();
+        }
+    }
+    p.refresh_locks(&Project::new());
+    p.validate().unwrap();
+    p
+}
+fn render(p: &Project) -> (Value, Vec<[f32; 2]>) {
+    let start = Instant::now();
+    let mut renderer = Renderer::new(p, 0).unwrap();
+    let setup = ms(start);
+    let mut output = vec![[0.; 2]; RATE as usize * 2];
+    let mut times = Vec::new();
+    let start = Instant::now();
+    for chunk in output.chunks_mut(256) {
+        let now = Instant::now();
+        renderer.fill(chunk).unwrap();
+        times.push(ms(now));
+    }
+    let elapsed = ms(start);
+    assert!(output.iter().flatten().any(|v| v.abs() > 0.005));
+    (
+        json!({"setup_ms":setup,"two_seconds_ms":elapsed,"render_256_frames":stats(times)}),
+        output,
+    )
+}
+
+#[test]
+#[ignore = "Generates ten minutes of stereo source and logs observations on a provisioned development machine"]
+fn song_workload() {
+    let root = std::env::temp_dir().join(format!("Tracknest-workload-{}", Project::new().id));
+    fs::create_dir(&root).unwrap();
+    let (short, expected) = render(&dense(1));
+    let full = dense(64);
+    let (nested, actual) = render(&full);
+    assert!(
+        actual == expected,
+        "Future group copies changed the first two seconds"
+    );
+    let mut r = Rig::new(1240., 776.);
+    r.app.session = Session::from_project(full);
+    r.frame(vec![]);
+    r.press("fit").unwrap();
+    let mut times = vec![];
+    for _ in 0..50 {
+        let t = Instant::now();
+        r.frame(vec![]);
+        times.push(ms(t));
+    }
+    let layout = stats(times);
+    let mut times = vec![];
+    for n in 0..24 {
+        let t = Instant::now();
+        r.app
+            .session
+            .apply(Command::Name(format!("Arrangement {n}")))
+            .unwrap();
+        r.frame(vec![]);
+        times.push(ms(t));
+    }
+    let edits = stats(times);
+    let input = root.join("Ten minutes.wav");
+    let mut writer = hound::WavWriter::create(
+        &input,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    let frames = RATE * 600;
+    for i in 0..frames {
+        let x = (i % 1024) as i16 - 512;
+        let l = if i == frames - 26248 { 28000 } else { x * 12 };
+        writer.write_sample(l).unwrap();
+        writer.write_sample(-x * 4).unwrap();
+    }
+    writer.finalize().unwrap();
+    let mut r = Rig::new(980., 640.);
+    r.frame(vec![]);
+    let start = Instant::now();
+    r.drop_files(vec![input.clone()]).unwrap();
+    let load = ms(start);
+    let id = r.app.focus();
+    let asset = &r.app.session.p.media[r.app.session.p.blocks[&id].source().unwrap()];
+    assert!(matches!(asset.data, Content::Indexed { .. }));
+    assert_eq!(asset.frames, frames as u64);
+    let mut times = vec![];
+    for _ in 0..8 {
+        let t = Instant::now();
+        r.press("channel-peak-0").unwrap();
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        times.push(ms(t));
+        r.press("wave-fit").unwrap();
+    }
+    let zoom = stats(times);
+    r.press("range-silence").unwrap();
+    let lane = &r.app.session.p.blocks[&id].route().unwrap().inputs[0];
+    assert_eq!(lane.envelope[0].from, (frames - 26248) as u64);
+    let t = r.app.session.p.add_track(0, "Long take").unwrap();
+    r.app.session.p.place(t, id, 0).unwrap();
+    r.app.session.p.refresh_locks(&Project::new());
+    let path = root.join("Long project.nest");
+    let start = Instant::now();
+    storage::save(&r.app.session.p, &path).unwrap();
+    let save = ms(start);
+    let start = Instant::now();
+    let p = storage::open(&path).unwrap();
+    let open = ms(start);
+    assert_eq!(p.blocks, r.app.session.p.blocks);
+    let mut stream = Renderer::new(&p, 0).unwrap();
+    let start = Instant::now();
+    stream.seek_forward(10 * RATE as u64).unwrap();
+    let seek = ms(start);
+    let report = json!({"version":env!("CARGO_PKG_VERSION"),"device":false,"rate":RATE,"wall_times":true,
+        "one_bar":short,"sixty_four_bars":nested,"eight_tracks_nested_depth":2,"root_clips":512,"egui_frame":layout,
+        "project_edit_and_frame":edits,"long_stereo_frames":frames,"long_read_and_overview_ms":load,"peak_zoom":zoom,
+        "portable_save_ms":save,"open_validate_ms":open,"seek_forward_10s_ms":seek});
+    println!("WORKLOAD {report}");
+    drop(stream);
+    drop(p);
+    drop(r);
+    for file in [path, input] {
+        fs::remove_file(file).unwrap()
+    }
+    fs::remove_dir(root).unwrap();
+}

@@ -86,6 +86,8 @@ pub struct Input {
     pub envelope: Vec<Span>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub curve: Vec<Point>,
+    #[serde(skip_serializing_if = "crate::repair::Map::empty")]
+    pub repairs: crate::repair::Map,
 }
 impl Input {
     /// Piecewise linear amplitude. The first and last source samples are
@@ -147,7 +149,8 @@ impl Input {
     }
     fn valid(&self, frames: u64) -> bool {
         let mut last = 0;
-        (-90.0..=24.).contains(&self.db)
+        self.repairs.valid(frames)
+            && (-90.0..=24.).contains(&self.db)
             && self.curve.len() <= 4096
             && self.curve.windows(2).all(|v| v[0].frame < v[1].frame)
             && self
@@ -273,6 +276,12 @@ pub struct Processor {
     frames: u64,
 }
 impl Processor {
+    /// Process one source frame with its repair coordinates.
+    pub fn native(&self, reader: &mut Reader, i: u64) -> Result<[f32; 2]> {
+        Ok(self.frame(self.route.repaired_sample(reader, i)?, i))
+    }
+    /// Values here have already passed source repair. Use native when
+    /// reading media at an absolute sample index.
     pub fn frame(&self, mut v: [f32; 2], i: u64) -> [f32; 2] {
         if self.neutral {
             return v;
@@ -293,13 +302,13 @@ impl Processor {
             return Ok([0.; 2]);
         }
         let a = pos as u64;
-        let x = self.frame(reader.get(a)?, a);
+        let x = self.native(reader, a)?;
         let t = pos.fract() as f32;
         if t == 0. {
             return Ok(x);
         }
         let b = (a + 1).min(until - 1);
-        let y = self.frame(reader.get(b)?, b);
+        let y = self.native(reader, b)?;
         Ok([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t])
     }
 }

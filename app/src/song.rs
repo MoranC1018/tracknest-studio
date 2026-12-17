@@ -399,36 +399,101 @@ impl Song {
         w.finalize().map_err(err)
     }
 }
+/// Original instrument sound, advanced a sample at a time on the render
+/// worker. Copying the fixed state also preserves percussion noise at a loop.
+#[derive(Clone, Copy)]
+pub(crate) struct ClassicVoice {
+    hz: u32,
+    gain: f32,
+    length: usize,
+    mode: ClassicMode,
+}
+#[derive(Clone, Copy)]
+enum ClassicMode {
+    Pitched { f: f32, sound: usize },
+    Drum { seed: u32, prev: f32, kind: u8 },
+}
+impl ClassicVoice {
+    pub(crate) fn pitched(hz: u32, midi: u8, sound: usize, gain: f32, length: usize) -> Self {
+        let f = 440. * 2f32.powf((midi as f32 - 69.) / 12.);
+        Self {
+            hz,
+            gain,
+            length,
+            mode: ClassicMode::Pitched { f, sound },
+        }
+    }
+    pub(crate) fn drum(hz: u32, kind: u8, gain: f32) -> Self {
+        Self {
+            hz,
+            gain,
+            length: hz as usize / 2,
+            mode: ClassicMode::Drum {
+                seed: 42,
+                prev: 0.,
+                kind,
+            },
+        }
+    }
+    pub(crate) fn sample(&mut self, i: usize) -> f32 {
+        if i >= self.length {
+            return 0.;
+        }
+        let (hz, gain, n) = (self.hz, self.gain, self.length);
+        match self.mode {
+            ClassicMode::Pitched { f, sound } => {
+                let t = i as f32 / hz as f32;
+                let p = t * TAU * f;
+                let env = (t * 140.).min(1.) * ((n - i - 1) as f32 / (hz as f32 * 0.025)).min(1.);
+                let v = match sound {
+                    0 => 0.56 * p.sin() + 0.36 * (p * 1.005).sin() + 0.08 * (2. * p).sin(),
+                    1 => (1.5 * p.sin() + 0.26 * (p * 2.).sin()).tanh() * (-1.5 * t).exp(),
+                    2 => {
+                        (p.sin() + 0.22 * (2. * p).sin() + 0.12 * (3.003 * p).sin())
+                            * (-2.6 * t).exp()
+                    }
+                    _ => (p.sin() + 0.35 * (p * 2.997).sin() * (-10. * t).exp()) * (-5.5 * t).exp(),
+                };
+                v * env * gain * 0.52
+            }
+            ClassicMode::Drum {
+                mut seed,
+                prev,
+                kind,
+            } => {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = (seed as f32 / u32::MAX as f32) * 2. - 1.;
+                let t = i as f32 / hz as f32;
+                let sample = gain
+                    * match kind {
+                        0 => {
+                            (TAU * (47. * t + 2.6 * (1. - (-64. * t).exp()))).sin()
+                                * (-11. * t).exp()
+                        }
+                        1 => (0.6 * noise + 0.38 * (TAU * t * 185.).sin()) * (-19. * t).exp(),
+                        _ => 0.26 * (noise - prev) * (-55. * t).exp(),
+                    };
+                self.mode = ClassicMode::Drum {
+                    seed,
+                    prev: noise,
+                    kind,
+                };
+                sample
+            }
+        }
+    }
+}
+
 pub fn tone(out: &mut [f32], hz: u32, midi: u8, sound: usize, gain: f32) {
-    let f = 440. * 2f32.powf((midi as f32 - 69.) / 12.);
-    let n = out.len();
+    let mut v = ClassicVoice::pitched(hz, midi, sound, gain, out.len());
     for (i, x) in out.iter_mut().enumerate() {
-        let t = i as f32 / hz as f32;
-        let p = t * TAU * f;
-        let env = (t * 140.).min(1.) * ((n - i - 1) as f32 / (hz as f32 * 0.025)).min(1.);
-        let v = match sound {
-            0 => 0.56 * p.sin() + 0.36 * (p * 1.005).sin() + 0.08 * (2. * p).sin(),
-            1 => (1.5 * p.sin() + 0.26 * (p * 2.).sin()).tanh() * (-1.5 * t).exp(),
-            2 => (p.sin() + 0.22 * (2. * p).sin() + 0.12 * (3.003 * p).sin()) * (-2.6 * t).exp(),
-            _ => (p.sin() + 0.35 * (p * 2.997).sin() * (-10. * t).exp()) * (-5.5 * t).exp(),
-        };
-        *x += v * env * gain * 0.52;
+        *x += v.sample(i)
     }
 }
 pub fn drum(out: &mut [f32], hz: u32, kind: u8, gain: f32) {
-    let mut seed = 42u32;
-    let mut prev = 0.;
-    for (i, x) in out.iter_mut().take(hz as usize / 2).enumerate() {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        let noise = (seed as f32 / u32::MAX as f32) * 2. - 1.;
-        let t = i as f32 / hz as f32;
-        *x += gain
-            * match kind {
-                0 => (TAU * (47. * t + 2.6 * (1. - (-64. * t).exp()))).sin() * (-11. * t).exp(),
-                1 => (0.6 * noise + 0.38 * (TAU * t * 185.).sin()) * (-19. * t).exp(),
-                _ => 0.26 * (noise - prev) * (-55. * t).exp(),
-            };
-        prev = noise;
+    let mut v = ClassicVoice::drum(hz, kind, gain);
+    for (i, x) in out.iter_mut().enumerate().take(v.length) {
+        *x += v.sample(i)
     }
 }
 #[cfg(test)]

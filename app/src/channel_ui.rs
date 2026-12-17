@@ -16,6 +16,7 @@ enum Tool {
     #[default]
     Trim,
     Range,
+    Repair,
     Curve,
     Mix,
 }
@@ -23,10 +24,12 @@ enum Tool {
 pub(super) struct WaveView {
     block: Id,
     source: String,
+    key: String,
     tool: Tool,
     ranges: [[u64; 2]; 2],
     selected: Option<usize>,
     db: f32,
+    target_db: f32,
     join: Id,
     point: Option<(usize, u64)>,
     window: Window,
@@ -72,7 +75,7 @@ impl Studio {
         trim: [u64; 2],
     ) {
         let total = info.total;
-        let range = view.tool == Tool::Range;
+        let range = matches!(view.tool, Tool::Range | Tool::Repair);
         let [from, to] = if range { view.bounds() } else { trim };
         let center = view
             .point
@@ -96,7 +99,7 @@ impl Studio {
                 "Zoom in around the middle of the view",
                 Window::at(total, anchor, w.width().div_ceil(2).max(8)),
             ),
-            ("Fit", "fit", "Show the entire original source", fit),
+            ("Fit", "fit", "Show the full input before trim", fit),
             (
                 if range { "To range" } else { "To trim" },
                 "range",
@@ -164,10 +167,11 @@ impl Studio {
             return false;
         };
         let a = &self.session.p.media[source];
+        let waveform_key = self.peaks.request(source, channels);
         let peaks = self
             .peaks
             .values
-            .get(source)
+            .get(&waveform_key)
             .filter(|v| !v.bins.is_empty())
             .map(|v| v.peaks);
         let info = SourceView {
@@ -188,8 +192,13 @@ impl Studio {
                 window: Window::all(info.total),
                 ranges: [[*from, *to]; 2],
                 selected: one,
+                target_db: -1.,
                 ..Default::default()
             };
+        }
+        if view.key != waveform_key {
+            view.key = waveform_key;
+            view.detail = Default::default();
         }
         if let Some(i) = one {
             view.selected = Some(i)
@@ -242,7 +251,16 @@ impl Studio {
                     || "…".to_owned(),
                     |(_, p)| super::recording::dbfs(p.magnitude),
                 );
-                format!("{}  {value}", if narrow { "Peak" } else { "Source peak" })
+                format!(
+                    "{}  {value}",
+                    if narrow {
+                        "Peak"
+                    } else if channels.repaired() {
+                        "Repaired peak"
+                    } else {
+                        "Source peak"
+                    }
+                )
             };
             let hue = if offline || peak.is_some_and(|(_, p)| p.magnitude >= 1.) {
                 CORAL
@@ -255,7 +273,7 @@ impl Studio {
                     egui::Button::new(RichText::new(label).size(12.5).color(hue)).frame(false),
                 )
                 .on_hover_text(
-                    "Go to the highest original sample before channel edits and mixing.",
+                    "Go to the highest input sample after repairs, before fades, gain and mixing.",
                 );
             self.mark("source-peak", level.rect);
             if level.clicked() {
@@ -268,12 +286,21 @@ impl Studio {
         let mut derive = None;
         ui.horizontal_wrapped(|ui|{
             if narrow{ui.spacing_mut().button_padding.x=6.;ui.spacing_mut().item_spacing.x=5.;}
-            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Edit range","channel-range",Tool::Range),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
+            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
                 if mode==Tool::Mix && one.is_some(){continue}
                 let b=pill(ui,name,view.tool==mode,MINT);self.mark(key,b.rect);
-                if b.clicked(){view.tool=mode}
+                if b.clicked() && view.tool!=mode{
+                    view.tool=mode;
+                    self.tell(match mode{
+                        Tool::Trim=>"Trim keeps the original recording. Drag either boundary to adjust the part.",
+                        Tool::Range=>"Select an input and range to set gain, fade or silence it.",
+                        Tool::Repair=>"Repairs change this block and its linked copies. Deep Copy first to change one occurrence.",
+                        Tool::Curve=>"Click to add a gain point. Drag to shape the phrase, or type the frame and level.",
+                        Tool::Mix=>"Each row controls one output. Each column is an input."
+                    });
+                }
             }
-            if matches!(view.tool, Tool::Range|Tool::Curve) && one.is_none(){
+            if matches!(view.tool,Tool::Range|Tool::Curve|Tool::Repair) && one.is_none(){
                 ui.separator();
                 for (label,side) in [("Both",None),("L",Some(0)),("R",Some(1))]{
                     let b=pill(ui,label,view.selected==side,BLUE);
@@ -297,11 +324,8 @@ impl Studio {
             }
         });
         let mut changed = false;
-        if !self.peaks.values.contains_key(source) {
-            self.peaks.pending.insert(source.clone());
-        }
         view.detail
-            .request(&self.session.p.media[source], view.window);
+            .request_input(&self.session.p.media[source], channels, view.window);
         let first = one.unwrap_or(0);
         let last = one.unwrap_or(1);
         for i in first..=last {
@@ -310,7 +334,7 @@ impl Studio {
         self.wave_navigator(ui, &mut view, &info);
         match view.tool {
             Tool::Trim => changed |= self.source_trim(ui, block, &info),
-            Tool::Range => changed |= self.range_tools(ui, block, &info, &mut view),
+            Tool::Range | Tool::Repair => changed |= self.range_tools(ui, block, &info, &mut view),
             Tool::Curve => changed |= self.curve_tools(ui, block, &info, &mut view),
             Tool::Mix => changed |= self.source_mix(ui, block),
         }
@@ -326,7 +350,7 @@ impl Studio {
             } else {
                 "Right"
             };
-            self.tell(format!("{which} source peak at frame {frame}. One sample selected. The recording is unchanged."));
+            self.tell(format!("{which} input peak at frame {frame}. One sample selected. The recording is unchanged."));
         }
         self.wave = view;
         if let Some(action) = derive {
@@ -464,9 +488,9 @@ impl Studio {
                             MINT
                         };
                         let label = RichText::new(text).size(11.5).monospace().color(color);
-                        let level = ui
-                            .add(egui::Button::new(label).frame(false))
-                            .on_hover_text("Go to this input’s highest original sample");
+                        let level = ui.add(egui::Button::new(label).frame(false)).on_hover_text(
+                            "Go to this input’s highest sample after source repairs",
+                        );
                         self.mark(format!("channel-peak-{i}"), level.rect);
                         if level.clicked() {
                             view.jump = Some((i, reading[i].frame));
@@ -524,7 +548,7 @@ impl Studio {
         let response = ui.interact(canvas, ui.id().with(("wave", i)), Sense::click_and_drag());
         self.mark(format!("channel-wave-{i}"), canvas);
         let painter = ui.painter_at(canvas);
-        let range = view.tool == Tool::Range;
+        let range = matches!(view.tool, Tool::Range | Tool::Repair);
         let bounds = if range { view.ranges[i] } else { [*from, *to] };
         let selected = !range || view.selected.is_none_or(|s| s == i);
         let window = view.window;
@@ -539,7 +563,7 @@ impl Studio {
         }
         let wave = canvas.shrink2(vec2(0., 4.));
         let (bins, loading) = if window == Window::all(info.total) {
-            let full = self.peaks.values.get(&view.source);
+            let full = self.peaks.values.get(&view.key);
             (
                 full.map(|data| &data.bins).filter(|data| !data.is_empty()),
                 if full.is_some() {
@@ -657,6 +681,17 @@ impl Studio {
             let response = response.on_hover_cursor(egui::CursorIcon::Crosshair);
             return self.curve_row(channels, view, i, info.total, response) || changed;
         }
+        if !channels.inputs[i].repairs.empty() {
+            let badge = Rect::from_min_size(canvas.right_top() + vec2(-65., 3.), vec2(61., 16.));
+            painter.rect_filled(badge, 3., PANEL);
+            painter.text(
+                badge.center(),
+                egui::Align2::CENTER_CENTER,
+                "Repaired",
+                egui::FontId::proportional(11.),
+                MINT,
+            );
+        }
         if !channels.inputs[i].curve.is_empty() {
             painter.text(
                 canvas.left_top() + vec2(5., 2.),
@@ -748,6 +783,62 @@ impl Studio {
         changed
     }
 
+    fn repair_controls(&mut self, ui: &mut Ui, b: &Block, info: &SourceView, view: &mut WaveView) {
+        use crate::repair::Action as Repair;
+        let [a, z] = view.bounds();
+        let side = match (info.count, view.selected) {
+            (1, _) => "mono",
+            (_, Some(0)) => "left",
+            (_, Some(_)) => "right",
+            _ => "stereo",
+        };
+        let any = b.route().is_some_and(|r| {
+            r.inputs
+                .iter()
+                .enumerate()
+                .any(|(i, v)| view.selected.is_none_or(|s| s == i) && !v.repairs.empty())
+        });
+        let mut choice = None;
+        ui.horizontal_wrapped(|ui|{
+            ui.spacing_mut().button_padding.x=7.;
+            ui.spacing_mut().item_spacing.x=6.;
+            for (text,key,op,help) in [
+                ("Reverse","reverse",Repair::Reverse,"Read these samples in reverse. Keep fades, silence and curve points at their current times."),
+                ("Remove DC offset","dc",Repair::RemoveDc,"Subtract the average of each selected input separately. This can raise the peak.")
+            ]{
+                let action=ui.add_enabled(z-a>1,egui::Button::new(text));
+                self.mark(format!("repair-{key}"),action.rect);
+                if action.on_hover_text(help).on_disabled_hover_text("Select two or more frames").clicked(){choice=Some(op)}
+            }
+            ui.separator();
+            let level=ui.add(DragValue::new(&mut view.target_db).range(-60.0..=0.).prefix("Peak ").suffix(" dBFS").fixed_decimals(1).speed(0.1));
+            self.mark("repair-peak",level.rect);
+            level.on_hover_text("Sample peak before range gain, curves and mixing. A value below 0 leaves room for later changes.");
+            let normalize=ui.button("Normalize");
+            self.mark("repair-normalize",normalize.rect);
+            if normalize.on_hover_text("Match the highest input sample to the target. Both channels share a multiplier to preserve stereo balance.").clicked(){choice=Some(Repair::Normalize(view.target_db))}
+            ui.separator();
+            let clear=ui.add_enabled(any,egui::Button::new(format!("Reset all {side} repairs")));
+            self.mark("repair-reset",clear.rect);
+            if clear.on_hover_text("Clear source repairs across the entire selected input, including outside this range. Keep trim, range gain and curves.").clicked(){
+                choice=Some(Repair::ResetInput)
+            }
+        });
+        hint(
+            ui,
+            if z - a == 1 {
+                "One frame selected. Drag to select two or more for Reverse or Remove DC."
+            } else if view.selected.is_none() {
+                "Both channels share one gain change. DC offset is measured separately on each input."
+            } else {
+                "Repairs affect the highlighted input before fades, gain curves and mixing. Undo reverses one action."
+            },
+        );
+        if let Some(action) = choice {
+            self.repair_input(b.id, view.selected, a..z, action)
+        }
+    }
+
     fn range_tools(
         &mut self,
         ui: &mut Ui,
@@ -759,8 +850,9 @@ impl Studio {
             return false;
         };
         let (mut a, mut z) = (view.bounds()[0], view.bounds()[1]);
-        let mut play = false;
+        let mut preview = None;
         ui.horizontal_wrapped(|ui| {
+            if info.compact{ui.spacing_mut().item_spacing.x=4.;ui.spacing_mut().button_padding.x=5.;}
             let start = trim_field(ui, &mut a, 0..=z - 1, "From ", info.rate, self.trim_frames);
             let end = trim_field(
                 ui,
@@ -781,12 +873,15 @@ impl Studio {
                 a = *from;
                 z = *to
             }
-            play = ui
-                .button("Hear range")
-                .on_hover_text(
-                    "Preview only the chosen input or both channels with the block routing.",
-                )
-                .clicked();
+            if view.tool==Tool::Repair{
+                ui.spacing_mut().button_padding.x=6.;
+                let original=ui.button("Hear before");
+                self.mark("repair-before",original.rect);
+                if original.on_hover_text("Play this range without source repairs. Keep the same gain, fades and routing.").clicked(){preview=Some(true)}
+                let current=ui.button("Hear after");
+                self.mark("repair-after",current.rect);
+                if current.on_hover_text("Play this range including the current repairs.").clicked(){preview=Some(false)}
+            } else if ui.button("Hear range").on_hover_text("Play only the chosen input or both channels with the block routing.").clicked(){preview=Some(false);}
             hint(
                 ui,
                 format!(
@@ -798,47 +893,45 @@ impl Studio {
         });
         view.set([a, z]);
         let mut operation = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.add(
-                DragValue::new(&mut view.db)
-                    .range(-90.0..=24.)
-                    .speed(0.1)
-                    .fixed_decimals(1)
-                    .suffix(" dB"),
+        if view.tool == Tool::Repair {
+            self.repair_controls(ui, b, info, view);
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    DragValue::new(&mut view.db)
+                        .range(-90.0..=24.)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" dB"),
+                );
+                for (label, key, gain) in [
+                    ("Set gain", "gain", [crate::render::amp(view.db); 2]),
+                    ("Silence", "silence", [0.; 2]),
+                    ("Fade in", "fade-in", [0., 1.]),
+                    ("Fade out", "fade-out", [1., 0.]),
+                    ("Clear gain", "clear", [1.; 2]),
+                ] {
+                    let button = ui.button(label);
+                    self.mark(format!("range-{key}"), button.rect);
+                    if button.clicked() {
+                        operation = Some(gain)
+                    }
+                }
+            });
+            hint(
+                ui,
+                if z - a == 1 {
+                    "One sample selected. Gain or silence affects just this frame. Drag to select a longer range."
+                } else {
+                    "Actions replace the range gain only. Clear gain keeps source repairs and the gain curve."
+                },
             );
-            for (label, key, gain) in [
-                ("Set gain", "gain", [crate::render::amp(view.db); 2]),
-                ("Silence", "silence", [0.; 2]),
-                ("Fade in", "fade-in", [0., 1.]),
-                ("Fade out", "fade-out", [1., 0.]),
-                ("Clear gain", "clear", [1.; 2]),
-            ] {
-                let button = ui.button(label);
-                self.mark(format!("range-{key}"), button.rect);
-                if button.clicked() {
-                    operation = Some(gain)
-                }
-            }
-        });
-        hint(ui,"Drag a range first. An action replaces the gain shape inside that range only. Clear gain restores its original level.");
-        if play {
-            let mut cut = b.clone();
-            if let Kind::Audio {
-                from, to, channels, ..
-            } = &mut cut.kind
-            {
-                *from = a;
-                *to = z;
-                if let Some(i) = view
-                    .selected
-                    .filter(|_| info.count == 2 && channels.layout.input().is_none())
-                {
-                    let v = Arc::make_mut(channels);
-                    v.inputs[1 - i].mute = true;
-                    v.inputs[1 - i].solo = false;
-                }
-            }
-            self.preview(cut, None);
+        }
+        if let Some(before) = preview {
+            self.preview(
+                crate::repair::preview(b, info.count, view.selected, a..z, before),
+                None,
+            );
         }
         if let Some(gain) = operation {
             let before = b.route().unwrap().clone();

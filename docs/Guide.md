@@ -45,11 +45,22 @@ Select a note to edit pitch, start, length or velocity. A quarter note has 960 t
 
 ## Repair an input or build a stereo pair
 
-Open an audio block in **Create**. The upper waveform is the left input and the lower waveform is the right input. Read their individual peaks before changing gain. The picture shows the original waveform with the selected trim, range and any gain edits overlaid. It does not include downstream track effects.
+Open an audio block in **Create**. The upper waveform is the left input and the lower waveform is the right input. Read their individual peaks before changing gain. The waveform includes source repairs. The trim, range and gain edits appear on top. The peak readings reflect the full source after repairs and before level changes. It does not include downstream track effects.
+
+### Fix one part of a recording
+
+1. Double-click the clip. To change one occurrence, use **Deep Copy** first. **Repair** changes every placement that shares the block. The original recording stays in the project.
+2. In **Repair**, choose **L**, **R** or **Both**. Mono recordings have one input. Drag a range on the waveform, type its **From** and **To** positions or use **Select trim**. With **Frames** on, the ending number is the first frame outside the range.
+3. Use **Remove DC offset** if a waveform sits above or below the centre line. It subtracts the average separately on each input. This can increase the peak. Use **Reverse** to play the region backwards. Both operations need two or more frames.
+4. To set a sample peak, enter a **Peak** from −60 to 0 dBFS and click **Normalize**. The default is −1 dBFS. **Both** applies a common gain so the left and right stay in balance. Silent ranges cannot be normalized. Fades, gain points and mix controls still apply afterwards. Check the master before delivery.
+5. **Hear before** bypasses all repairs for the range. **Hear after** includes them. Both use the same gain and routing. Listen across the boundaries too. A sharp change can click. Select a quieter boundary or add a short fade in **Edit range**.
+6. **Undo** removes one change. **Reset all left repairs** clears repairs on the entire left input, including outside the highlight. The equivalent buttons cover the right, stereo pair or mono source. Reset keeps the trim, silence, fades and gain points. You can undo a reset.
+
+Try **Examples/Restored phrase.nest**. The left input runs backwards from 1 to 3 seconds and has its offset removed. Both inputs share a peak adjustment between 0.5 and 3.5 seconds. The right rhythm should remain in time.
 
 ### Inspect a sample
 
-1. Click the peak reading on the left or right input. The highlighted cell is that input's loudest original sample. The reading above both waveforms chooses the louder input. Tracknest opens **Edit range** with exactly one source frame selected.
+1. Click the peak reading on the left or right input. The highlighted cell is that input's loudest sample after repairs. The reading above both waveforms chooses the louder input. Tracknest opens **Edit range** with exactly one source frame selected.
 2. Use **−** and **+** to zoom. **Fit** shows the full source. **To range** or **To trim** centres the selected region. **Samples** shows up to 64 frames around the selection or the chosen curve point. Use the arrows to pan by half a view or type **First frame** for a precise location.
 3. Hover over a sample at high zoom for the signed value and time. Frame numbers start at zero and use the source sample rate. Navigation leaves the session unchanged. Click a sample in **Edit range** to replace the selection before you apply a repair.
 
@@ -80,7 +91,7 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Gain points require version 4 of the .nest format and RC8 or newer. Other channel edits use version 3 and RC6 or newer. Sessions without either keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 

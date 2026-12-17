@@ -18,7 +18,57 @@ fn add(dest: &mut Stereo, s: Stereo) {
     dest[0] += s[0];
     dest[1] += s[1]
 }
+/// Bounded work list of nested strips. Parent indices always precede their
+/// children. Taking the highest set bit therefore preserves the original
+/// summation order, including when two children wake the same parent.
+// Bound preallocated work by the same order of magnitude as expanded
+// project validation. Empty track rows count toward this independent limit.
+const STRIP_LIMIT: usize = 100_000;
+struct Ready {
+    top: u64,
+    pages: Vec<u64>,
+    words: Vec<u64>,
+}
+impl Ready {
+    fn for_count(count: usize) -> Self {
+        let words = count.div_ceil(64);
+        Self {
+            top: 0,
+            pages: vec![0; words.div_ceil(64)],
+            words: vec![0; words],
+        }
+    }
+    #[inline]
+    fn add(&mut self, index: usize) {
+        let page = index / 64;
+        let block = page / 64;
+        self.top |= 1 << block;
+        self.pages[block] |= 1 << (page % 64);
+        self.words[page] |= 1 << (index % 64);
+    }
+    #[inline]
+    fn pop(&mut self) -> Option<usize> {
+        if self.top == 0 {
+            return None;
+        }
+        let block = 63 - self.top.leading_zeros() as usize;
+        let pages = &mut self.pages[block];
+        let high = 63 - pages.leading_zeros() as usize;
+        let page = block * 64 + high;
+        let word = &mut self.words[page];
+        let at = 63 - word.leading_zeros() as usize;
+        *word &= !(1 << at);
+        if *word == 0 {
+            *pages &= !(1 << high);
+            if *pages == 0 {
+                self.top &= !(1 << block)
+            }
+        }
+        Some(page * 64 + at)
+    }
+}
 struct Channel {
+    through: u64,
     id: Id,
     parent: Option<usize>,
     value: Mix,
@@ -30,10 +80,13 @@ struct Channel {
     gated: bool,
     muted_by_parent: bool,
     input: Stereo,
+    #[cfg(test)]
+    ticks: u64,
 }
 impl Channel {
     fn new(t: &Track, parent: Option<usize>) -> Self {
         let mut ch = Self {
+            through: 0,
             id: t.id,
             parent,
             value: t.mix,
@@ -45,6 +98,8 @@ impl Channel {
             gated: false,
             muted_by_parent: false,
             input: [0.; 2],
+            #[cfg(test)]
+            ticks: 0,
         };
         ch.configure(t.mix);
         ch
@@ -56,7 +111,19 @@ impl Channel {
         self.comp.set(m.threshold, 3., 10., 140.);
         self.comp.set_bypass(!m.compression);
     }
+    fn sync_fade(&mut self, clock: u64) {
+        self.fade.advance_silent(clock - self.through);
+        self.through = clock;
+    }
+    fn ringing(&self) -> bool {
+        (self.value.eq != [0.; 3] && self.eq.has_tail())
+            || (self.value.compression && self.comp.recovering())
+    }
     fn process(&mut self) -> Stereo {
+        #[cfg(test)]
+        {
+            self.ticks += 1;
+        }
         let old = std::mem::replace(&mut self.input, [0.; 2]);
         let mut x = polarity(old, self.value.polarity);
         if self.value.eq != [0.; 3] {
@@ -71,12 +138,7 @@ impl Channel {
 #[derive(Clone)]
 enum Sound {
     Synth(Voice),
-    Classic {
-        kind: usize,
-        key: u8,
-        level: f32,
-        pcm: Vec<f32>,
-    },
+    Classic(crate::song::ClassicVoice),
     Audio {
         reader: Reader,
         processor: crate::channels::Processor,
@@ -137,24 +199,7 @@ impl Event {
                 }
                 [x, x]
             }
-            Sound::Classic {
-                kind,
-                key,
-                level,
-                pcm,
-            } => {
-                if pcm.is_empty() {
-                    let len = (self.until - self.start).min(RATE as u64 * 8) as usize;
-                    pcm.resize(len, 0.);
-                    if *kind == 4 {
-                        crate::song::drum(pcm, RATE, *key, *level)
-                    } else {
-                        crate::song::tone(pcm, RATE, *key, *kind, *level)
-                    }
-                }
-                let x = pcm.get(age as usize).copied().unwrap_or(0.);
-                [x, x]
-            }
+            Sound::Classic(v) => [v.sample(age as usize); 2],
             Sound::Audio {
                 reader,
                 processor,
@@ -185,6 +230,11 @@ pub(crate) struct LoopOrigin {
     voices: Vec<Event>,
 }
 pub struct Renderer {
+    // This counter advances while looping. A playhead rewind must not
+    // reverse gain smoothing or clear the shared delay.
+    clock: u64,
+    ready: Ready,
+    tailing: Vec<usize>,
     pub end: u64,
     pub cursor: u64,
     pub direct: Vec<Stereo>,
@@ -239,6 +289,9 @@ impl Renderer {
             });
         }
         let mut r = Self {
+            clock: 0,
+            ready: Ready::for_count(plan.channels.len()),
+            tailing: Vec::with_capacity(plan.channels.len() - count),
             end: plan.end.saturating_add(tail),
             cursor: if isolated {
                 plan.first.min(plan.end)
@@ -276,6 +329,10 @@ impl Renderer {
                 .parent
                 .is_some_and(|x| self.channels[x].gated || self.channels[x].muted_by_parent);
             let c = &mut self.channels[i];
+            c.sync_fade(self.clock);
+            if c.parent.is_some() && c.ringing() {
+                self.ready.add(i);
+            }
             c.muted_by_parent = parent_muted;
             let gated = c.value.mute || (solo.contains(&c.parent) && !c.value.solo);
             c.gated = gated;
@@ -320,20 +377,40 @@ impl Renderer {
             self.next += 1;
         }
         self.active.retain(|e| e.until > frame);
+        for i in self.tailing.drain(..) {
+            self.ready.add(i);
+        }
+        let root_count = self.direct.len();
         for e in &mut self.active {
+            if e.channel >= root_count {
+                self.ready.add(e.channel)
+            }
             let v = e.frame(frame, &self.channels[e.channel])?;
             add(&mut self.channels[e.channel].input, v);
         }
         let mut sends = [0.; 2];
         let mut sum = [0.; 2];
-        for i in (0..self.channels.len()).rev() {
+        // Every root still produces a stem sample, including silent roots.
+        // The mixer and meter path is unchanged for each scheduled strip.
+        let mut roots = (0..root_count).rev();
+        while let Some(i) = self.ready.pop().or_else(|| roots.next()) {
             let ch = &mut self.channels[i];
+            if ch.through != self.clock {
+                ch.sync_fade(self.clock);
+            }
+            ch.through = self.clock + 1;
             let signal = ch.process();
+            if ch.parent.is_some() && ch.ringing() {
+                self.tailing.push(i)
+            }
             if ch.value.send > 0. && !ch.muted_by_parent {
                 add(&mut sends, signal.map(|x| x * ch.value.send));
             }
             add(&mut self.meter_frame[ch.meter], signal);
             if let Some(parent) = ch.parent {
+                if parent >= root_count {
+                    self.ready.add(parent)
+                }
                 let target = &mut self.channels[parent];
                 let balanced = target.pan.stereo(signal);
                 add(&mut target.input, balanced);
@@ -342,6 +419,7 @@ impl Renderer {
                 add(&mut sum, signal)
             }
         }
+        self.clock += 1;
         for (meter, signal) in self.meters.iter_mut().zip(&mut self.meter_frame) {
             meter.push(std::mem::take(signal));
         }
@@ -438,8 +516,8 @@ impl Plan<'_> {
                     return Err("Use the group editor to change its arrangement length".into());
                 }
                 for track in tracks {
-                    if self.channels.len() >= 4096 {
-                        return Err("Too many simultaneous routing strips".into());
+                    if self.channels.len() >= STRIP_LIMIT {
+                        return Err("Too many routing strips in the expanded arrangement".into());
                     }
                     let child_id = self.channels.len();
                     self.channels.push(Channel::new(track, Some(channel)));
@@ -521,12 +599,17 @@ impl Plan<'_> {
                             release
                         };
                         (
-                            Sound::Classic {
-                                kind,
-                                key: n.key,
-                                level: n.velocity,
-                                pcm: vec![],
-                            },
+                            Sound::Classic(if kind == 4 {
+                                crate::song::ClassicVoice::drum(RATE, n.key, n.velocity)
+                            } else {
+                                crate::song::ClassicVoice::pitched(
+                                    RATE,
+                                    n.key,
+                                    kind,
+                                    n.velocity,
+                                    (stop - pos).min(RATE as u64 * 8) as usize,
+                                )
+                            }),
                             stop,
                         )
                     };
@@ -548,3 +631,7 @@ impl Plan<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "schedule_checks.rs"]
+mod schedule_checks;

@@ -11,6 +11,7 @@ pub mod media;
 pub mod midi;
 pub mod project;
 pub mod render;
+pub mod repair;
 pub mod song;
 pub mod storage;
 

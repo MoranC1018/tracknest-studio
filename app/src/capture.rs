@@ -175,7 +175,7 @@ pub fn analyse_block(
         if frame.is_multiple_of(4096) && cancel.load(Acquire) {
             return Err("Analysis cancelled. Original audio kept.".into());
         }
-        let [l, r] = stage.frame(reader.get(frame)?, frame);
+        let [l, r] = stage.native(&mut reader, frame)?;
         data.push((l + r) * 0.5);
     }
     if cancel.load(Acquire) {

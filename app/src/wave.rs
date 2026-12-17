@@ -71,7 +71,16 @@ pub(super) struct Overview {
 
 // Equal temporal bins keep the partial final bin from stretching the plot.
 // For short views each four-value row holds one original L/R sample exactly.
-pub(super) fn analyse(a: &Asset, window: Window, cancel: &AtomicBool) -> Result<Overview> {
+#[cfg(test)]
+fn analyse(a: &Asset, window: Window, cancel: &AtomicBool) -> Result<Overview> {
+    analyse_input(a, &crate::channels::Route::default(), window, cancel)
+}
+pub(super) fn analyse_input(
+    a: &Asset,
+    route: &crate::channels::Route,
+    window: Window,
+    cancel: &AtomicBool,
+) -> Result<Overview> {
     if window.start >= window.end || window.end > a.frames {
         return Err("Invalid source window".into());
     }
@@ -84,7 +93,7 @@ pub(super) fn analyse(a: &Asset, window: Window, cancel: &AtomicBool) -> Result<
         magnitude: 0.,
     }; 2];
     let mut sample = |frame| -> Result<[f32; 2]> {
-        let value = reader.get(frame)?;
+        let value = route.repaired_sample(&mut reader, frame)?;
         for i in 0..2 {
             let magnitude = value[i].abs();
             if magnitude > peaks[i].magnitude {
@@ -155,7 +164,16 @@ impl Detail {
             .filter(|(w, _)| *w == window)
             .map(|(_, data)| data)
     }
-    pub fn request(&mut self, a: &Asset, window: Window) {
+    #[cfg(test)]
+    fn request(&mut self, a: &Asset, window: Window) {
+        self.request_input(a, &Arc::default(), window)
+    }
+    pub fn request_input(
+        &mut self,
+        a: &Asset,
+        route: &Arc<crate::channels::Route>,
+        window: Window,
+    ) {
         if window == Window::all(a.frames)
             || self.get(window).is_some()
             || matches!(a.data, Content::Offline)
@@ -170,11 +188,12 @@ impl Detail {
             return;
         }
         let asset = a.clone();
+        let route = route.clone();
         let abort = Arc::new(AtomicBool::new(false));
         let stop = abort.clone();
         match thread::Builder::new()
             .name("Tracknest waveform".into())
-            .spawn(move || analyse(&asset, window, &stop).map(|result| result.bins))
+            .spawn(move || analyse_input(&asset, &route, window, &stop).map(|result| result.bins))
         {
             Ok(task) => {
                 self.task = Some(Reading {

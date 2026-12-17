@@ -38,6 +38,22 @@ impl Default for Fader {
     }
 }
 impl Fader {
+    /// Skip silent samples without restarting a ramp. Use the same sequence
+    /// of f32 additions for an unfinished ramp as the per-sample path.
+    pub fn advance_silent(&mut self, frames: u64) {
+        if self.left == 0 {
+            return;
+        }
+        if frames >= self.left as u64 {
+            self.at = self.target;
+            self.left = 0;
+        } else {
+            for _ in 0..frames {
+                self.at += self.step;
+            }
+            self.left -= frames as u32;
+        }
+    }
     pub fn set_db(&mut self, db: f32, frames: u32) {
         self.target = if db == f32::NEG_INFINITY {
             0.
@@ -134,6 +150,14 @@ impl Eq {
             bypass: false,
         }
     }
+    /// Keep processing a silent input while the crossover can still ring.
+    /// Stop before drifting into subnormals, well below the audio floor.
+    pub fn has_tail(&self) -> bool {
+        self.low
+            .iter()
+            .chain(&self.high_lp)
+            .any(|v| v.abs() > 1e-28)
+    }
     pub fn set_db(&mut self, db: [f32; 3]) {
         self.gains = db.map(|x| gain(param(x, -18., 18., 0.)));
     }
@@ -189,6 +213,11 @@ impl Compressor {
     }
     pub fn set_bypass(&mut self, bypass: bool) {
         self.bypass = bypass;
+    }
+    /// The level detector must recover between sounds. Below this value it
+    /// cannot perturb the f32 threshold at the lowest supported setting.
+    pub fn recovering(&self) -> bool {
+        self.level > 1e-11
     }
     pub fn gain_reduction_db(&self) -> f32 {
         if self.bypass {
@@ -269,6 +298,35 @@ mod tests {
     use super::*;
     fn close(a: f32, b: f32) {
         assert!((a - b).abs() < 0.001, "{a} != {b}");
+    }
+    #[test]
+    fn silent_advance_preserves_every_pending_fader_step() {
+        for frames in [0, 1, 117, 239, 240, 241, 1024] {
+            let (mut old, mut next) = (Fader::default(), Fader::default());
+            for f in [&mut old, &mut next] {
+                f.set_db(-38., 240);
+            }
+            for _ in 0..frames {
+                old.apply([0.; 2]);
+            }
+            next.advance_silent(frames);
+            for _ in 0..244 {
+                assert_eq!(old.apply([1., -1.]), next.apply([1., -1.]));
+            }
+        }
+    }
+    #[test]
+    fn eq_and_compression_recover_when_the_input_stops() {
+        let mut eq = Eq::new(48000);
+        eq.set_db([6., -3., 2.]);
+        let mut c = Compressor::new(48000);
+        assert!(!eq.has_tail() && !c.recovering());
+        c.apply(eq.apply([0.9, 0.2]));
+        assert!(eq.has_tail() && c.recovering());
+        for _ in 0..250_000 {
+            c.apply(eq.apply([0.; 2]));
+        }
+        assert!(!eq.has_tail() && !c.recovering());
     }
     #[test]
     fn pan_energy_and_balance() {

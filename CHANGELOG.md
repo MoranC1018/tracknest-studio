@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc9 | Private Windows x64 candidate | 17 December 2026
+
+- In **Create → Repair**, reverse an interval, remove a constant offset or set a sample peak. Work on one input or both. Compare the range before and after the repairs. Each operation is reversible. Linked placements follow the edit.
+- Follow the repaired waveform through transcription, peak navigation, volume curves and exported files. Originals remain embedded once. Sessions with these repairs use the version 5 header. Earlier readers reject them safely.
+- Reduce processing between notes on long arrangements with nested groups. Keep fader ramps, EQ tails and return timing. Classic instruments now produce each note as it plays.
+- Add **Restored phrase.nest** with a test of the dry recording, the bounce, the master, a stem and a block. Exercise old versions and keep legacy project imports read-only.
+
 ## 0.2.0-rc8 | Private Windows x64 candidate | 17 December 2026
 
 - Zoom to the source, a selection or individual samples. Each input peak opens the actual highest sample in a 64-frame view. Pan or type a starting frame without editing the recording.

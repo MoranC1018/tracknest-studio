@@ -14,9 +14,33 @@ pub struct Reader {
     page: Vec<[f32; 2]>,
     buffer: Vec<u8>,
     start: u64,
+    alternate: Option<Box<Reader>>,
 }
 impl Reader {
     pub fn get(&mut self, frame: u64) -> Result<[f32; 2]> {
+        self.directional(frame, false)
+    }
+    /// Separate page cursors avoid repeatedly replacing one cache when only
+    /// one side of a long stereo recording has been reversed.
+    pub(crate) fn pair(&mut self, left: (u64, bool), right: (u64, bool)) -> Result<[f32; 2]> {
+        let data = self.directional(left.0, left.1)?;
+        if left.0 == right.0 || self.asset.channels == 1 {
+            return Ok(data);
+        }
+        let y = if matches!(self.asset.data, Content::Indexed { .. }) {
+            if self.alternate.is_none() {
+                self.alternate = Some(Box::new(self.asset.reader()?));
+            }
+            self.alternate
+                .as_deref_mut()
+                .unwrap()
+                .directional(right.0, right.1)?[1]
+        } else {
+            self.get(right.0)?[1]
+        };
+        Ok([data[0], y])
+    }
+    fn directional(&mut self, frame: u64, reverse: bool) -> Result<[f32; 2]> {
         if frame >= self.asset.frames {
             return Ok([0.; 2]);
         }
@@ -28,7 +52,7 @@ impl Reader {
             Content::Offline => Err("Source media is offline".into()),
             Content::Indexed { file, offset } => {
                 if frame < self.start || frame - self.start >= self.page.len() as u64 {
-                    let from = frame.saturating_sub(32);
+                    let from = frame.saturating_sub(if reverse { (PAGE - 32) as u64 } else { 32 });
                     let n = PAGE.min((self.asset.frames - from) as usize);
                     let width = self.asset.channels as usize * 4;
                     self.buffer.resize(n * width, 0);
@@ -194,6 +218,7 @@ impl Asset {
             page: vec![],
             buffer: vec![],
             start: u64::MAX,
+            alternate: None,
         })
     }
     pub fn mono_region(&self, a: u64, b: u64) -> Result<Vec<f32>> {

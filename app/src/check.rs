@@ -15,6 +15,8 @@ use eframe::egui::{
 use std::{fs, path::Path, sync::atomic::AtomicBool};
 #[path = "precision_gate.rs"]
 mod precision_gate;
+#[path = "repair_gate.rs"]
+mod repair_gate;
 #[path = "sections.rs"]
 mod sections;
 #[path = "stereo_gate.rs"]
@@ -345,6 +347,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let partial_take = voice_gate(dir)?;
     let channels = stereo_gate::verify(&dir.join("Stereo"))?;
     let precision = precision_gate::verify(&dir.join("Precision"))?;
+    let restored = repair_gate::verify(&dir.join("Repairs"))?;
     let project = fixture::ode()?;
     let pitch: Vec<u8> = project
         .blocks
@@ -470,7 +473,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,

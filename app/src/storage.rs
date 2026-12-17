@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03 and TRACKN04 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03, TRACKN04 and TRACKN05 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -16,20 +16,23 @@ const MAGIC: &[u8; 8] = b"TRACKN02";
 // unknown JSON fields. Untouched version 2 material retains its original format.
 const CHANNELS: &[u8; 8] = b"TRACKN03";
 const CURVES: &[u8; 8] = b"TRACKN04";
+const REPAIRS: &[u8; 8] = b"TRACKN05";
 fn format_for(p: &Project) -> &'static [u8; 8] {
     let mut version = MAGIC;
     for route in p.blocks.values().filter_map(Block::route) {
-        if route.inputs.iter().any(|input| !input.curve.is_empty()) {
-            return CURVES;
+        if route.repaired() {
+            return REPAIRS;
         }
-        if !route.neutral() {
-            version = CHANNELS
+        if route.inputs.iter().any(|input| !input.curve.is_empty()) {
+            version = CURVES;
+        } else if version == MAGIC && !route.neutral() {
+            version = CHANNELS;
         }
     }
     version
 }
 fn recognized(magic: &[u8]) -> bool {
-    magic == MAGIC || magic == CHANNELS || magic == CURVES
+    magic == MAGIC || magic == CHANNELS || magic == CURVES || magic == REPAIRS
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
@@ -360,9 +363,10 @@ pub fn open(path: &Path) -> Result<Project> {
     let mut p: Project = serde_json::from_slice(&body).map_err(err)?;
     p.validate()?;
     let needed = format_for(&p);
-    if (needed == CURVES && &magic != CURVES)
-        || (needed == CHANNELS && &magic != CHANNELS && &magic != CURVES)
-    {
+    // The legacy v2 prefix differs, but it has exactly the native v2
+    // feature set. Keep the original header for the read-only import path.
+    let supported = if &magic == b"LOOPRM02" { MAGIC } else { &magic };
+    if supported < needed {
         return Err(
             "The project header does not match its channel edits. Open an intact backup.".into(),
         );
@@ -562,6 +566,10 @@ mod safety {
         fs::write(&legacy, &old).unwrap();
         let imported = open(&legacy).unwrap();
         assert_eq!(imported.id, p.id);
+        let portable = dir.join("Imported.nest");
+        save(&imported, &portable).unwrap();
+        assert_eq!(open(&portable).unwrap().id, p.id);
+        assert_eq!(fs::read(&portable).unwrap(), bytes);
         assert!(save(&imported, &legacy).is_err());
         assert_eq!(fs::read(&legacy).unwrap(), old);
         assert!(save(&imported, &dir.join("Typo.looproom")).is_err());

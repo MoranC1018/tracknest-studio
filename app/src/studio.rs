@@ -125,11 +125,96 @@ impl Default for Grid {
     }
 }
 type PeakBins = Vec<[f32; 4]>;
+struct Scan {
+    key: String,
+    stop: Arc<AtomicBool>,
+    task: JoinHandle<wave::Overview>,
+}
 #[derive(Default)]
 struct Peaks {
     values: BTreeMap<String, wave::Overview>,
-    pending: BTreeSet<String>,
-    work: Option<JoinHandle<(String, wave::Overview)>>,
+    pending: BTreeMap<String, (String, Arc<crate::channels::Route>)>,
+    work: Option<Scan>,
+    rev: u64,
+}
+impl Drop for Peaks {
+    fn drop(&mut self) {
+        if let Some(scan) = &self.work {
+            scan.stop.store(true, Ordering::Release)
+        }
+    }
+}
+impl Peaks {
+    fn request(&mut self, hash: &str, route: &Arc<crate::channels::Route>) -> String {
+        let key = route.waveform_key(hash);
+        if !self.values.contains_key(&key) && self.work.as_ref().is_none_or(|job| job.key != key) {
+            self.pending
+                .entry(key.clone())
+                .or_insert_with(|| (hash.to_owned(), route.clone()));
+        }
+        key
+    }
+    fn poll(&mut self, session: &Session) {
+        // Discard obsolete edits while keeping a source shared by every
+        // block that still uses the same native repair map.
+        if self.rev != session.rev {
+            self.rev = session.rev;
+            if self.work.is_some()
+                || !self.pending.is_empty()
+                || self.values.len() > session.p.blocks.len() + 8
+            {
+                let used: BTreeSet<_> = session
+                    .p
+                    .blocks
+                    .values()
+                    .filter_map(|b| {
+                        let Kind::Audio {
+                            source, channels, ..
+                        } = &b.kind
+                        else {
+                            return None;
+                        };
+                        Some(channels.waveform_key(source))
+                    })
+                    .collect();
+                if let Some(scan) = &self.work {
+                    if !used.contains(&scan.key) {
+                        scan.stop.store(true, Ordering::Release);
+                    }
+                }
+                self.pending.retain(|key, _| used.contains(key));
+                self.values.retain(|key, _| used.contains(key));
+            }
+        }
+        if self.work.as_ref().is_some_and(|w| w.task.is_finished()) {
+            let scan = self.work.take().unwrap();
+            let data = scan.task.join().unwrap_or_default();
+            if !scan.stop.load(Ordering::Acquire) {
+                self.values.insert(scan.key, data);
+            }
+        }
+        if self.work.is_some() {
+            return;
+        }
+        if let Some((key, (hash, route))) = self.pending.pop_first() {
+            let Some(a) = session.p.media.get(&hash).cloned() else {
+                return;
+            };
+            let stop = Arc::new(AtomicBool::new(false));
+            let cancel = stop.clone();
+            match thread::Builder::new()
+                .name("Tracknest overview".into())
+                .spawn(move || {
+                    let all = wave::Window::all(a.frames);
+                    wave::analyse_input(&a, &route, all, &cancel).unwrap_or_default()
+                }) {
+                Ok(task) => self.work = Some(Scan { key, task, stop }),
+                Err(_) => {
+                    self.values.insert(key, Default::default());
+                }
+            }
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExportKind {
@@ -168,6 +253,7 @@ enum Outcome {
     Imported(Vec<(String, Asset)>),
     Decoded(Project, u64, Id, usize),
     Pattern(Block),
+    Repaired(crate::repair::Prepared),
     Finished(String),
     Rescued(PathBuf),
     Measured(u64, bool, formats::MasterCheck),
@@ -939,26 +1025,7 @@ impl Studio {
         }
     }
     fn poll_peaks(&mut self) {
-        if self.peaks.work.as_ref().is_some_and(|w| w.is_finished()) {
-            if let Ok((hash, v)) = self.peaks.work.take().unwrap().join() {
-                self.peaks.values.insert(hash, v);
-            }
-        }
-        if self.peaks.work.is_none() {
-            if let Some(hash) = self.peaks.pending.pop_first() {
-                if self.peaks.values.contains_key(&hash) {
-                    return;
-                }
-                let Some(a) = self.session.p.media.get(&hash).cloned() else {
-                    return;
-                };
-                self.peaks.work = Some(thread::spawn(move || {
-                    let all = wave::Window::all(a.frames);
-                    let bins = wave::analyse(&a, all, &AtomicBool::new(false)).unwrap_or_default();
-                    (hash, bins)
-                }))
-            }
-        }
+        self.peaks.poll(&self.session);
     }
 }
 impl eframe::App for Studio {

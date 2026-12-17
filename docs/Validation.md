@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc9
+
+1. In **Create → Repair**, highlight one input on a stereo file. Reverse a region, remove DC offset, compare before and after and follow the indicated peak. Check one linked occurrence and an independent copy. Undo and redo each step. Test reset across several disjoint ranges. Verify fades and gain points remain in time.
+2. Select **Both** and normalize. Check the stereo balance. Try silence, a single frame, mono and a cancelled long scan. Validate that an out-of-date result cannot attach to another project. Save, reopen, check backup and recovery. A session with source repairs uses `TRACKN05`. A reader through RC8 must reject it without changing it. A legacy v2 project must still open for import.
+3. **Restored phrase.nest** uses a synthetic 44.1 kHz source. The rehearsal reverses frames 44100 through 132299 on the left and removes that input's offset, then sets a shared −1 dBFS peak across frames 22050 through 154349. It changes the tempo from 96 to 120 BPM, reopens the project and compares all 192000 stereo frames at 48 kHz in the bounce, float mix, direct stem and reusable block with an independent array calculation. Check both 24-bit masters against one another.
+4. Compare the compact and wide repair views. Use the physical app to check keyboard focus, sound at edit edges, large-file progress and cancellation. For a separate timing run use `cargo test --release --manifest-path app/Cargo.toml --locked --offline --test workload -- --ignored --nocapture`. It generates a ten-minute source and nested groups. Report the hardware and workload alongside the times. Use a physical device to measure sustained playback and recording.
+
 ## Changes to check in 0.2.0-rc8
 
 1. Start blank and drop a stereo recording. Click each source peak and verify which input is selected. Pan, inspect a single sample and return to **Fit**. These actions must not mark a saved project as edited.

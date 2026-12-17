@@ -196,6 +196,23 @@ impl Studio {
                         }
                     }
                 }
+                Ok(Outcome::Repaired(prepared)) => {
+                    // Cancel can arrive between the final sample and delivery.
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Repair cancelled. Audio unchanged.");
+                    } else {
+                        let message = prepared.message.clone();
+                        match prepared.command(&self.session) {
+                            Ok(cmd) => {
+                                self.session.end_gesture();
+                                if self.apply(cmd).is_some() {
+                                    self.tell(message)
+                                }
+                            }
+                            Err(e) => self.warn(e),
+                        }
+                    }
+                }
                 Ok(Outcome::Pattern(block)) => {
                     let n = block.notes_ref().len();
                     if let Some(id) = self.apply(Command::Create(block)) {
@@ -230,7 +247,7 @@ impl Studio {
                         Ok(0)
                     });
                     if self.result(r).is_some() {
-                        self.peaks.values.remove(&hash);
+                        self.peaks = Peaks::default();
                         self.wave.detail = Default::default();
                         self.path = None;
                         self.tell(
@@ -477,6 +494,31 @@ impl Studio {
         })
     }
 
+    pub(super) fn repair_input(
+        &mut self,
+        id: Id,
+        side: Option<usize>,
+        selection: std::ops::Range<u64>,
+        what: crate::repair::Action,
+    ) {
+        use crate::repair::{Action, Plan};
+        let plan = match Plan::new(&self.session, id, side, selection, what) {
+            Ok(v) => v,
+            Err(e) => {
+                self.warn(e);
+                return;
+            }
+        };
+        let title = match what {
+            Action::Reverse => "Reversing source range",
+            Action::Normalize(_) => "Measuring sample peak",
+            Action::RemoveDc => "Measuring DC offset",
+            Action::ResetInput => "Restoring source samples",
+        };
+        self.launch(title, false, true, move |cancel| {
+            plan.run(cancel).map(Outcome::Repaired)
+        });
+    }
     pub(super) fn extract(&mut self) {
         let Some(block) = self.session.p.blocks.get(&self.focus) else {
             return;
@@ -1272,5 +1314,43 @@ mod leave_tests {
             "Keep this take"
         );
         assert!(!r.app.session.dirty() && !r.app.closing);
+    }
+}
+
+#[cfg(test)]
+mod late_repair {
+    use super::*;
+    use crate::repair::Action;
+    #[test]
+    fn a_late_cancel_or_an_intervening_change_discards_a_prepared_repair() {
+        for cancel in [false, true] {
+            let mut s = Studio::silent();
+            let id = s
+                .session
+                .p
+                .add_audio("Take", Asset::mono(vec![0.1; 2400], RATE).unwrap())
+                .unwrap();
+            let before = s.session.p.blocks[&id].clone();
+            s.repair_input(id, Some(0), 0..2400, Action::Reverse);
+            let job = s.job.as_ref().unwrap();
+            let time = Instant::now();
+            while !job.task.is_finished() {
+                assert!(time.elapsed() < Duration::from_secs(5));
+                thread::yield_now();
+            }
+            if cancel {
+                job.abort.store(true, Ordering::Release);
+            } else {
+                s.session.apply(Command::Name("New state".into())).unwrap();
+            }
+            let rev = s.session.rev;
+            s.poll_job();
+            assert!(s.job.is_none());
+            assert_eq!(s.session.rev, rev);
+            assert_eq!(s.session.p.blocks[&id], before);
+            assert!(s
+                .notice()
+                .contains(if cancel { "cancelled" } else { "changed" }));
+        }
     }
 }

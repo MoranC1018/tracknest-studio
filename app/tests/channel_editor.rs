@@ -530,3 +530,190 @@ fn navigate_points_in_sample_view_without_touching_the_other_input() {
         .curve
         .is_empty());
 }
+
+#[test]
+fn repaired_copy_uses_its_own_peak_after_undo_redo_and_reopen() {
+    use std::sync::atomic::AtomicBool;
+    use tracknest::repair::{Action, Plan};
+    let (mut r, id) = open_editor(980., 640.);
+    r.press("channel-peak-0").unwrap();
+    r.await_job().unwrap();
+    r.frame(vec![]);
+    assert!(r.app.notice().contains("frame 500"));
+    let s = &mut r.app.session;
+    let cmd = Plan::new(s, id, Some(0), 0..48_000, Action::Reverse)
+        .unwrap()
+        .run(&AtomicBool::new(false))
+        .unwrap()
+        .command(s)
+        .unwrap();
+    s.apply(cmd).unwrap();
+    let check = |r: &mut Rig, expected: &str| {
+        r.frame(vec![]);
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        r.press("channel-peak-0").unwrap();
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        assert!(r.app.notice().contains(expected), "{}", r.app.notice());
+        r.press("channel-peak-1").unwrap();
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        assert!(r.app.notice().contains("frame 36000"));
+    };
+    check(&mut r, "frame 47499");
+    assert!(r.app.session.undo());
+    check(&mut r, "frame 500");
+    assert!(r.app.session.redo());
+    check(&mut r, "frame 47499");
+    let path = std::env::temp_dir().join(format!("Tracknest-peak-{}.nest", r.app.session.p.id));
+    tracknest::storage::save(&r.app.session.p, &path).unwrap();
+    let mut after = Rig::new(980., 640.);
+    after.app.launch_file(path.clone());
+    after.await_job().unwrap();
+    after.app.edit(id);
+    check(&mut after, "frame 47499");
+    drop(after);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn repair_workspace_is_reachable_at_compact_width_and_edits_one_input_only() {
+    for (width, height) in [(980., 640.), (1240., 776.)] {
+        let (mut r, id) = open_editor(width, height);
+        let source = r.app.session.p.blocks[&id].source().unwrap().to_owned();
+        let before = r.app.session.rev;
+        r.press("channel-repair").unwrap();
+        r.press("range-L").unwrap();
+        let lane = r.hit("channel-wave-0").unwrap();
+        r.drag(lane.left_center(), lane.center());
+        for key in [
+            "repair-reverse",
+            "repair-normalize",
+            "repair-dc",
+            "repair-peak",
+            "repair-reset",
+            "range-in",
+            "range-out",
+            "extract",
+        ] {
+            let v = r.hit(key).unwrap();
+            assert!(
+                v.left() > 220. && v.right() < width - 10. && v.bottom() < height - 35.,
+                "{key} {v:?}"
+            );
+        }
+        assert_eq!(
+            before, r.app.session.rev,
+            "Clicking controls should not edit until Apply"
+        );
+        let apply = |r: &mut Rig, key: &str| {
+            let rev = r.app.session.rev;
+            r.press(key).unwrap();
+            r.await_job().unwrap();
+            r.frame(vec![]);
+            r.await_job().unwrap();
+            r.frame(vec![]);
+            assert_eq!(r.app.session.rev, rev + 1, "{key} {}", r.app.notice());
+            assert!(!r.app.active());
+        };
+        let values = |rig: &Rig, i: u64| {
+            let route = rig.app.session.p.blocks[&id].route().unwrap();
+            let mut reader = rig.app.session.p.media[&source].reader().unwrap();
+            route.repaired_sample(&mut reader, i).unwrap()
+        };
+        apply(&mut r, "repair-reverse");
+        assert_eq!(values(&r, 23499), [0.75, -0.25]);
+        assert_eq!(values(&r, 500), [0.125, 0.]);
+        apply(&mut r, "repair-dc");
+        let d = values(&r, 23499)[0];
+        assert!((d - (0.625 - 0.625 / 24000.)).abs() < 1e-6);
+        assert_eq!(values(&r, 24001), [0.125, -0.25]);
+        apply(&mut r, "repair-normalize");
+        let peak = 10f32.powf(-1. / 20.);
+        assert!((values(&r, 23499)[0] - peak).abs() < 2e-6);
+        assert_eq!(values(&r, 36000), [0., -0.875]);
+        assert!(!r.app.notice().is_empty());
+        if let Some(dir) = std::env::var_os("TRACKNEST_CHANNEL_VIEWS") {
+            let p = std::path::PathBuf::from(dir).join(format!("Repair-{width}.png"));
+            assert!(!p.exists());
+            r.screenshot(&p).unwrap();
+        }
+        apply(&mut r, "repair-reset");
+        assert_eq!(values(&r, 500), [0.75, 0.]);
+        assert!(r.app.session.undo());
+        assert!((values(&r, 23499)[0] - peak).abs() < 2e-6);
+        assert_eq!(r.app.session.p.media[&source].hash().unwrap(), source);
+        r.frame(vec![]);
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        r.press("channel-peak-0").unwrap();
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        assert!(r.app.notice().contains("23499"));
+        r.press("channel-repair").unwrap();
+        let rev = r.app.session.rev;
+        r.press("repair-reverse").unwrap();
+        r.press("repair-dc").unwrap();
+        assert_eq!(
+            r.app.session.rev, rev,
+            "Do not transform a one-frame DC or reverse selection"
+        );
+    }
+}
+
+#[test]
+fn mono_repairs_keep_trim_and_do_not_fabricate_a_right_input() {
+    let mut r = Rig::new(980., 640.);
+    let mut data = vec![0.125; 64000];
+    data[120] = 0.75;
+    let id = r
+        .app
+        .session
+        .p
+        .add_audio("Line", Asset::mono(data, 44100).unwrap())
+        .unwrap();
+    r.app.edit(id);
+    r.frame(vec![]);
+    r.await_job().unwrap();
+    r.frame(vec![]);
+    r.press("channel-repair").unwrap();
+    assert!(r.hit("range-R").is_err());
+    r.press("repair-normalize").unwrap();
+    r.await_job().unwrap();
+    r.frame(vec![]);
+    let b = &r.app.session.p.blocks[&id];
+    assert!(matches!(
+        b.kind,
+        Kind::Audio {
+            from: 0,
+            to: 64000,
+            ..
+        }
+    ));
+    let channels = b.route().unwrap();
+    assert!(!channels.inputs[0].repairs.empty());
+    assert!(channels.inputs[1].repairs.empty());
+    assert!(r.app.session.undo());
+    assert!(r.app.session.p.blocks[&id].route().unwrap().neutral());
+}
+
+#[test]
+fn before_and_after_buttons_are_available_without_modifying_or_playing_the_take() {
+    let (mut r, id) = open_editor(980., 640.);
+    r.press("channel-repair").unwrap();
+    r.press("range-L").unwrap();
+    r.press("repair-reverse").unwrap();
+    r.await_job().unwrap();
+    r.frame(vec![]);
+    let rev = r.app.session.rev;
+    let b = r.app.session.p.blocks[&id].clone();
+    for key in ["repair-before", "repair-after"] {
+        let rect = r.hit(key).unwrap();
+        assert!(rect.bottom() < 568. && rect.right() < 970.);
+        r.press(key).unwrap();
+        assert_eq!(rev, r.app.session.rev);
+        assert_eq!(b, r.app.session.p.blocks[&id]);
+        assert!(!r.app.active());
+    }
+}

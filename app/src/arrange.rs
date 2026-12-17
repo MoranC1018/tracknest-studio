@@ -18,37 +18,24 @@ fn short(text: &str, n: usize) -> String {
         )
     }
 }
-pub(super) fn waveform(
+fn waveform(
     painter: &egui::Painter,
     rect: Rect,
     peaks: &mut Peaks,
     hash: &str,
-    start: f64,
-    end: f64,
-    color: Color32,
-) {
-    waveform_channel(painter, rect, peaks, hash, start..end, None, color)
-}
-pub(super) fn waveform_channel(
-    painter: &egui::Painter,
-    rect: Rect,
-    peaks: &mut Peaks,
-    hash: &str,
+    channels: &Arc<crate::channels::Route>,
     range: std::ops::Range<f64>,
-    channel: Option<usize>,
     color: Color32,
 ) {
-    if rect.width() <= 0. || rect.height() <= 0. {
+    if !rect.is_positive() {
         return;
     }
-    let Some(cache) = peaks.values.get(hash) else {
-        if peaks.work.is_none() || !peaks.pending.contains(hash) {
-            peaks.pending.insert(hash.to_owned());
-        }
+    let key = peaks.request(hash, channels);
+    let Some(cache) = peaks.values.get(&key) else {
         painter.hline(rect.x_range(), rect.center().y, Line::new(1.0_f32, color));
         return;
     };
-    draw_peaks(painter, rect, &cache.bins, range, channel, color)
+    draw_peaks(painter, rect, &cache.bins, range, None, color)
 }
 pub(super) fn draw_peaks(
     painter: &egui::Painter,
@@ -106,7 +93,11 @@ fn miniature(
     let painter = painter.with_clip_rect(visible);
     match &b.kind {
         Kind::Audio {
-            source, from, to, ..
+            source,
+            from,
+            to,
+            channels,
+            ..
         } => {
             let total = p.media[source].frames as f64;
             let dur = b.audio_frames(p).unwrap_or(1).max(1);
@@ -117,8 +108,8 @@ fn miniature(
                 rect,
                 peaks,
                 source,
-                pos(c.offset),
-                pos(c.offset + c.span.unwrap_or(dur - c.offset)),
+                channels,
+                pos(c.offset)..pos(c.offset + c.span.unwrap_or(dur - c.offset)),
                 col,
             )
         }
