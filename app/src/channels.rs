@@ -68,6 +68,14 @@ impl Span {
         }
     }
 }
+/// One control point in source coordinates. Gain is an amplitude multiplier.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Point {
+    pub frame: u64,
+    pub gain: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Input {
@@ -76,8 +84,36 @@ pub struct Input {
     pub solo: bool,
     pub invert: bool,
     pub envelope: Vec<Span>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub curve: Vec<Point>,
 }
 impl Input {
+    /// Piecewise linear amplitude. The first and last source samples are
+    /// implicitly at unity unless an explicit point occupies that frame.
+    pub fn curve_gain(&self, frame: u64, total: u64) -> f32 {
+        let points = &self.curve;
+        if points.is_empty() || frame >= total {
+            return 1.;
+        }
+        let i = points.partition_point(|p| p.frame < frame);
+        let right = points.get(i).copied().unwrap_or(Point {
+            frame: total - 1,
+            gain: 1.,
+        });
+        if frame == right.frame {
+            return right.gain;
+        }
+        let left = if i == 0 {
+            Point { frame: 0, gain: 1. }
+        } else {
+            points[i - 1]
+        };
+        let t = (frame - left.frame) as f64 / (right.frame - left.frame) as f64;
+        ((1. - t) * f64::from(left.gain) + t * f64::from(right.gain)) as f32
+    }
+    pub fn source_gain(&self, frame: u64, total: u64) -> f32 {
+        self.level(frame) * self.curve_gain(frame, total)
+    }
     pub fn level(&self, frame: u64) -> f32 {
         let i = self.envelope.partition_point(|s| s.to <= frame);
         match self.envelope.get(i) {
@@ -112,6 +148,12 @@ impl Input {
     fn valid(&self, frames: u64) -> bool {
         let mut last = 0;
         (-90.0..=24.).contains(&self.db)
+            && self.curve.len() <= 4096
+            && self.curve.windows(2).all(|v| v[0].frame < v[1].frame)
+            && self
+                .curve
+                .iter()
+                .all(|p| p.frame < frames && (0.0..=4.).contains(&p.gain))
             && self.envelope.len() <= 16384
             && self.envelope.iter().all(|s| {
                 let ok = s.from >= last
@@ -213,7 +255,11 @@ impl Route {
             route: self.clone(),
             matrix: m,
             neutral: self.neutral(),
-            shapes: self.inputs.iter().any(|v| !v.envelope.is_empty()),
+            frames: a.frames,
+            shapes: self
+                .inputs
+                .iter()
+                .any(|v| !v.envelope.is_empty() || !v.curve.is_empty()),
         })
     }
 }
@@ -224,6 +270,7 @@ pub struct Processor {
     matrix: [[f32; 2]; 2],
     neutral: bool,
     shapes: bool,
+    frames: u64,
 }
 impl Processor {
     pub fn frame(&self, mut v: [f32; 2], i: u64) -> [f32; 2] {
@@ -232,7 +279,7 @@ impl Processor {
         }
         if self.shapes {
             for (x, lane) in v.iter_mut().zip(&self.route.inputs) {
-                *x *= lane.level(i)
+                *x *= lane.source_gain(i, self.frames)
             }
         }
         self.matrix.map(|row| row[0] * v[0] + row[1] * v[1])

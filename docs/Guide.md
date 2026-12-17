@@ -47,6 +47,21 @@ Select a note to edit pitch, start, length or velocity. A quarter note has 960 t
 
 Open an audio block in **Create**. The upper waveform is the left input and the lower waveform is the right input. Read their individual peaks before changing gain. The picture shows the original waveform with the selected trim, range and any gain edits overlaid. It does not include downstream track effects.
 
+### Inspect a sample
+
+1. Click the peak reading on the left or right input. The highlighted cell is that input's loudest original sample. The reading above both waveforms chooses the louder input. Tracknest opens **Edit range** with exactly one source frame selected.
+2. Use **−** and **+** to zoom. **Fit** shows the full source. **To range** or **To trim** centres the selected region. **Samples** shows up to 64 frames around the selection or the chosen curve point. Use the arrows to pan by half a view or type **First frame** for a precise location.
+3. Hover over a sample at high zoom for the signed value and time. Frame numbers start at zero and use the source sample rate. Navigation leaves the session unchanged. Click a sample in **Edit range** to replace the selection before you apply a repair.
+
+### Shape a phrase
+
+1. Try **Examples/Phrase balance.nest**. Double-click the placement in Arrange. In **Gain curve**, pick **L**, **R** or **Both**. A change to a linked block will affect every use. Deep Copy the placement first for an independent edit.
+2. Click to add a point. Drag it up or down for gain, or sideways for time. Use **Frame** and the percentage field for precision. **100%** restores the original level at that point. Zero silences that sample and 400% multiplies it by four. Watch the master peak when boosting.
+3. **Previous point** and **Next point** find adjacent handles even at sample scale. A point stops before its neighbour. In **Both**, changing a point also places it on the other input. Selecting one leaves both curves alone.
+4. **Remove point** affects that position on the selected inputs. **Reset curve** clears only their points. Range gain, fades, silence and trim stay in place. **Undo** reverses a whole drag in one step.
+
+The centre line means 100%. The original first and last samples stay at 100% unless you put a point on them. In between, amplitude changes linearly. These points multiply the range edits. A boost cannot bring back a silenced range. Use **Clear gain** in **Edit range** to undo that silence. Use **Hear block** to check the result.
+
 ### Silence a noise on one side
 
 1. Choose **Edit range**, then **L** or **R**. Drag over the noise. **Both** uses the same range on both channels. Move between L and R to retain separate selections. Selecting alone leaves the project unchanged.
@@ -65,7 +80,7 @@ Open an audio block in **Create**. The upper waveform is the left input and the 
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Saving channel edits uses version 3 of the .nest format. Open it with RC6 or newer. Older versions reject it so they cannot discard the channel routing. Sessions without these edits keep the version 2 layout. Use **Save As** to keep a separate copy for an earlier installation. The original audio is embedded once even when several blocks use it.
+**Compatibility.** Gain points require version 4 of the .nest format and RC8 or newer. Other channel edits use version 3 and RC6 or newer. Sessions without either keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 

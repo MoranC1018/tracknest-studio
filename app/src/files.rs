@@ -231,6 +231,7 @@ impl Studio {
                     });
                     if self.result(r).is_some() {
                         self.peaks.values.remove(&hash);
+                        self.wave.detail = Default::default();
                         self.path = None;
                         self.tell(
                             "Source verified and restored. Use Save As to create a repaired file.",

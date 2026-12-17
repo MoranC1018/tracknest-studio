@@ -38,7 +38,6 @@ pub(super) fn waveform_channel(
     channel: Option<usize>,
     color: Color32,
 ) {
-    let (start, end) = (range.start, range.end);
     if rect.width() <= 0. || rect.height() <= 0. {
         return;
     }
@@ -49,9 +48,20 @@ pub(super) fn waveform_channel(
         painter.hline(rect.x_range(), rect.center().y, Line::new(1.0_f32, color));
         return;
     };
-    if cache.is_empty() {
+    draw_peaks(painter, rect, &cache.bins, range, channel, color)
+}
+pub(super) fn draw_peaks(
+    painter: &egui::Painter,
+    rect: Rect,
+    cache: &PeakBins,
+    range: std::ops::Range<f64>,
+    channel: Option<usize>,
+    color: Color32,
+) {
+    if cache.is_empty() || !rect.is_positive() {
         return;
     }
+    let (start, end) = (range.start, range.end);
     let scale = cache.len() as f64;
     let visible = rect.intersect(painter.clip_rect());
     for x in visible.left().floor() as i32..visible.right().ceil() as i32 {

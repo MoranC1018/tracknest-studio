@@ -1,17 +1,22 @@
 //! Stereo source editor in Create. Dragging a range changes only the view.
 //! A gain, silence or routing action commits through the normal edit command.
-use super::arrange::waveform_channel;
+use super::arrange::draw_peaks;
 use super::editor::{source_time, trim_field};
 use super::ui::*;
+use super::wave::{self, Window};
 use super::*;
 use crate::channels::{Action, Layout, Route, Span, DIRECT};
 use egui::{pos2, vec2, DragValue, RichText, Sense, Stroke, Ui};
+
+#[path = "curve_ui.rs"]
+mod curve;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     #[default]
     Trim,
     Range,
+    Curve,
     Mix,
 }
 #[derive(Default)]
@@ -23,12 +28,19 @@ pub(super) struct WaveView {
     selected: Option<usize>,
     db: f32,
     join: Id,
+    point: Option<(usize, u64)>,
+    window: Window,
+    pub(super) detail: wave::Detail,
+    jump: Option<(usize, u64)>,
 }
 impl WaveView {
     fn select(&mut self, side: Option<usize>) {
         if side.is_none() {
             let bounds = self.ranges[self.selected.unwrap_or(0)];
             self.ranges = [bounds; 2];
+        }
+        if self.selected != side {
+            self.point = None;
         }
         self.selected = side;
     }
@@ -48,18 +60,98 @@ struct SourceView {
     total: u64,
     rate: u32,
     count: u16,
-    peaks: Option<[f32; 2]>,
+    peaks: Option<[wave::Peak; 2]>,
     compact: bool,
 }
-fn spot(area: Rect, frame: u64, total: u64) -> f32 {
-    area.left() + area.width() * (frame as f64 / total as f64) as f32
-}
-fn tick(area: Rect, point: Pos2, total: u64) -> u64 {
-    ((f64::from(point.x - area.left()) / f64::from(area.width())).clamp(0., 1.) * total as f64)
-        .round() as u64
-}
-
 impl Studio {
+    fn zoom_controls(
+        &mut self,
+        ui: &mut Ui,
+        view: &mut WaveView,
+        info: &SourceView,
+        trim: [u64; 2],
+    ) {
+        let total = info.total;
+        let range = view.tool == Tool::Range;
+        let [from, to] = if range { view.bounds() } else { trim };
+        let center = view
+            .point
+            .filter(|_| view.tool == Tool::Curve)
+            .map_or(from + (to - from) / 2, |(_, f)| f);
+        let fit = Window::all(total);
+        let w = view.window;
+        let anchor = if w == fit { center } else { w.center() };
+        ui.separator();
+        hint(ui, "Zoom");
+        let controls = [
+            (
+                "−",
+                "out",
+                "Zoom out around the middle of the view",
+                Window::at(total, anchor, w.width() * 2),
+            ),
+            (
+                "+",
+                "in",
+                "Zoom in around the middle of the view",
+                Window::at(total, anchor, w.width().div_ceil(2).max(8)),
+            ),
+            ("Fit", "fit", "Show the entire original source", fit),
+            (
+                if range { "To range" } else { "To trim" },
+                "range",
+                "Show the selected region without changing its sound",
+                Window::at(total, from + (to - from) / 2, (to - from).max(8)),
+            ),
+            (
+                "Samples",
+                "samples",
+                "Inspect 64 source frames around the selection",
+                Window::at(total, center, 64),
+            ),
+        ];
+        for (label, key, tip, next) in controls {
+            let b = ui.add_enabled(w != next, egui::Button::new(label));
+            self.mark(
+                if key == "fit" || key == "samples" {
+                    format!("wave-{key}")
+                } else {
+                    format!("wave-zoom-{key}")
+                },
+                b.rect,
+            );
+            if b.on_hover_text(tip).clicked() {
+                view.window = next
+            }
+        }
+    }
+    fn wave_navigator(&mut self, ui: &mut Ui, view: &mut WaveView, info: &SourceView) {
+        let current = view.window;
+        if current == Window::all(info.total) {
+            return;
+        }
+        ui.horizontal_wrapped(|ui|{
+            let n=current.width();
+            let max=info.total-n;
+            let mut start=current.start;
+            let step=n.div_ceil(2);
+            let back=ui.add_enabled(start>0,egui::Button::new("‹"));
+            self.mark("wave-pan-left",back.rect);
+            if back.on_hover_text("Pan left by half a view").clicked(){start=start.saturating_sub(step)}
+            let fwd=ui.add_enabled(start<max,egui::Button::new("›"));
+            self.mark("wave-pan-right",fwd.rect);
+            if fwd.on_hover_text("Pan right by half a view").clicked(){start=(start+step).min(max)}
+            let first=ui.add(DragValue::new(&mut start).range(0..=max).prefix("First frame ").speed(1.));
+            self.mark("wave-page",first.rect);
+            first.on_hover_text("Drag one frame at a time or type the first visible frame. This moves the view only.");
+            let slide=ui.add(egui::Slider::new(&mut start,0..=max).show_value(false).smart_aim(false));
+            self.mark("wave-scroll",slide.rect);
+            if start!=current.start{
+                view.window=current.pan(info.total,start);
+            }
+            hint(ui,format!("{n} frames   /   {} – {}",source_time(start,info.rate),source_time(start+n,info.rate)));
+        });
+    }
     pub(super) fn edit_wave(&mut self, ui: &mut Ui, block: &mut Block) -> bool {
         let Kind::Audio {
             source,
@@ -76,15 +168,8 @@ impl Studio {
             .peaks
             .values
             .get(source)
-            .filter(|v| !v.is_empty())
-            .map(|bins| {
-                let mut levels = [0f32; 2];
-                for b in bins {
-                    levels[0] = levels[0].max(b[0].abs()).max(b[1].abs());
-                    levels[1] = levels[1].max(b[2].abs()).max(b[3].abs());
-                }
-                levels
-            });
+            .filter(|v| !v.bins.is_empty())
+            .map(|v| v.peaks);
         let info = SourceView {
             total: a.frames,
             rate: a.rate,
@@ -100,6 +185,7 @@ impl Studio {
             view = WaveView {
                 block: block.id,
                 source: source.clone(),
+                window: Window::all(info.total),
                 ranges: [[*from, *to]; 2],
                 selected: one,
                 ..Default::default()
@@ -111,57 +197,88 @@ impl Studio {
         if view.tool == Tool::Mix && one.is_some() {
             view.tool = Tool::Trim
         }
-        let peak = peaks.map(|v| v[0].max(v[1]));
+        let peak = peaks.map(|p| {
+            let i = one.unwrap_or(usize::from(p[1].magnitude > p[0].magnitude));
+            (i, p[i])
+        });
         let offline = matches!(a.data, Content::Offline);
+        let narrow = ui.available_width() < 930.;
         ui.horizontal_wrapped(|ui| {
+            if narrow {
+                ui.spacing_mut().button_padding.x = 6.;
+                ui.spacing_mut().item_spacing.x = 5.;
+            }
             ui.heading(if one.is_some() && !stereo {
-                "Original take"
+                if narrow {
+                    "Mono take"
+                } else {
+                    "Original take"
+                }
             } else {
                 layout.label()
             });
             hint(
                 ui,
-                format!(
-                    "{} Hz  /  {}  /  {:.2} s",
-                    info.rate,
-                    if stereo { "stereo source" } else { "mono" },
-                    info.total as f64 / info.rate as f64
-                ),
+                if narrow {
+                    format!(
+                        "{} Hz   {:.2} s",
+                        info.rate,
+                        info.total as f64 / info.rate as f64
+                    )
+                } else {
+                    format!(
+                        "{} Hz  /  {}  /  {:.2} s",
+                        info.rate,
+                        if stereo { "stereo source" } else { "mono" },
+                        info.total as f64 / info.rate as f64
+                    )
+                },
             );
             ui.separator();
             let label = if offline {
-                "Source offline".into()
-            } else if let Some(v) = peak {
-                format!("Source peak   {}", super::recording::dbfs(v))
+                "Source offline".to_owned()
             } else {
-                "Source peak   …".into()
+                let value = peak.map_or_else(
+                    || "…".to_owned(),
+                    |(_, p)| super::recording::dbfs(p.magnitude),
+                );
+                format!("{}  {value}", if narrow { "Peak" } else { "Source peak" })
+            };
+            let hue = if offline || peak.is_some_and(|(_, p)| p.magnitude >= 1.) {
+                CORAL
+            } else {
+                MINT
             };
             let level = ui
-                .label(RichText::new(label).size(12.5).color(
-                    if offline || peak.is_some_and(|v| v >= 1.) {
-                        CORAL
-                    } else {
-                        MUTED
-                    },
-                ))
+                .add_enabled(
+                    peak.is_some() && !offline,
+                    egui::Button::new(RichText::new(label).size(12.5).color(hue)).frame(false),
+                )
                 .on_hover_text(
-                    "Highest sample in the original recording before editing and mixing.",
+                    "Go to the highest original sample before channel edits and mixing.",
                 );
             self.mark("source-peak", level.rect);
+            if level.clicked() {
+                if let Some((side, reading)) = peak {
+                    view.jump = Some((side, reading.frame));
+                }
+            }
+            self.zoom_controls(ui, &mut view, &info, [*from, *to]);
         });
         let mut derive = None;
         ui.horizontal_wrapped(|ui|{
-            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Edit range","channel-range",Tool::Range),("Channel mix","channel-mix",Tool::Mix)]{
+            if narrow{ui.spacing_mut().button_padding.x=6.;ui.spacing_mut().item_spacing.x=5.;}
+            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Edit range","channel-range",Tool::Range),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
                 if mode==Tool::Mix && one.is_some(){continue}
                 let b=pill(ui,name,view.tool==mode,MINT);self.mark(key,b.rect);
                 if b.clicked(){view.tool=mode}
             }
-            if view.tool==Tool::Range && one.is_none(){
+            if matches!(view.tool, Tool::Range|Tool::Curve) && one.is_none(){
                 ui.separator();
                 for (label,side) in [("Both",None),("L",Some(0)),("R",Some(1))]{
                     let b=pill(ui,label,view.selected==side,BLUE);
                     self.mark(format!("range-{label}"),b.rect);
-                    if b.on_hover_text("Both selects a linked range. Choose one side to keep the other channel unchanged.").clicked(){view.select(side)}
+                    if b.on_hover_text("Both edits the two inputs together. Choose one side to keep the other unchanged.").clicked(){view.select(side)}
                 }
             }else if stereo && layout==Layout::Stereo{
                 ui.separator();
@@ -180,15 +297,36 @@ impl Studio {
             }
         });
         let mut changed = false;
+        if !self.peaks.values.contains_key(source) {
+            self.peaks.pending.insert(source.clone());
+        }
+        view.detail
+            .request(&self.session.p.media[source], view.window);
         let first = one.unwrap_or(0);
         let last = one.unwrap_or(1);
         for i in first..=last {
             changed |= self.channel_row(ui, block, &info, &mut view, i);
         }
+        self.wave_navigator(ui, &mut view, &info);
         match view.tool {
             Tool::Trim => changed |= self.source_trim(ui, block, &info),
             Tool::Range => changed |= self.range_tools(ui, block, &info, &mut view),
+            Tool::Curve => changed |= self.curve_tools(ui, block, &info, &mut view),
             Tool::Mix => changed |= self.source_mix(ui, block),
+        }
+        if let Some((side, frame)) = view.jump.take() {
+            view.tool = Tool::Range;
+            view.selected = Some(side);
+            view.set([frame, frame + 1]);
+            view.window = Window::at(info.total, frame, 64);
+            let which = if !stereo {
+                "Mono"
+            } else if side == 0 {
+                "Left"
+            } else {
+                "Right"
+            };
+            self.tell(format!("{which} source peak at frame {frame}. One sample selected. The recording is unchanged."));
         }
         self.wave = view;
         if let Some(action) = derive {
@@ -319,14 +457,20 @@ impl Studio {
                         .color(color),
                     );
                     if let Some(reading) = info.peaks {
-                        let text = super::recording::dbfs(reading[i]);
-                        ui.label(
-                            RichText::new(text)
-                                .size(11.5)
-                                .monospace()
-                                .color(if reading[i] >= 1. { CORAL } else { MUTED }),
-                        )
-                        .on_hover_text("Source peak before editing");
+                        let text = super::recording::dbfs(reading[i].magnitude);
+                        let color = if reading[i].magnitude >= 1. {
+                            CORAL
+                        } else {
+                            MINT
+                        };
+                        let label = RichText::new(text).size(11.5).monospace().color(color);
+                        let level = ui
+                            .add(egui::Button::new(label).frame(false))
+                            .on_hover_text("Go to this input’s highest original sample");
+                        self.mark(format!("channel-peak-{i}"), level.rect);
+                        if level.clicked() {
+                            view.jump = Some((i, reading[i].frame));
+                        }
                     }
                 });
                 ui.horizontal(|ui| {
@@ -383,12 +527,10 @@ impl Studio {
         let range = view.tool == Tool::Range;
         let bounds = if range { view.ranges[i] } else { [*from, *to] };
         let selected = !range || view.selected.is_none_or(|s| s == i);
-        let (left, right) = (
-            spot(canvas, bounds[0], info.total),
-            spot(canvas, bounds[1], info.total),
-        );
+        let window = view.window;
+        let (left, right) = (window.x(canvas, bounds[0]), window.x(canvas, bounds[1]));
         let selection = Rect::from_min_max(pos2(left, canvas.top()), pos2(right, canvas.bottom()));
-        if selected {
+        if selected && selection.is_positive() {
             painter.rect_filled(
                 selection,
                 0.,
@@ -396,25 +538,64 @@ impl Studio {
             );
         }
         let wave = canvas.shrink2(vec2(0., 4.));
-        waveform_channel(
-            &painter,
-            wave,
-            &mut self.peaks,
-            &view.source,
-            0.0..1.,
-            Some(i),
-            MUTED.gamma_multiply(0.65),
-        );
-        if !muted {
-            let region = if selected { selection } else { canvas };
-            waveform_channel(
-                &painter.with_clip_rect(region),
-                wave,
-                &mut self.peaks,
-                &view.source,
-                0.0..1.,
-                Some(i),
-                color,
+        let (bins, loading) = if window == Window::all(info.total) {
+            let full = self.peaks.values.get(&view.source);
+            (
+                full.map(|data| &data.bins).filter(|data| !data.is_empty()),
+                if full.is_some() {
+                    "Source unavailable"
+                } else {
+                    "Reading waveform…"
+                },
+            )
+        } else {
+            match view.detail.get(window) {
+                Some(Ok(data)) => (Some(data), ""),
+                Some(Err(why)) => (None, why.as_str()),
+                None => (None, "Reading detail…"),
+            }
+        };
+        let mut response = response;
+        if let Some(data) = bins {
+            let points = window.shows_points(wave) && data.len() as u64 == window.width();
+            let draw = |target: &egui::Painter, ink: egui::Color32| {
+                if points {
+                    wave::plot_samples(target, wave, data, i, ink)
+                } else {
+                    draw_peaks(target, wave, data, 0.0..1.0, Some(i), ink)
+                }
+            };
+            draw(&painter, MUTED.gamma_multiply(0.65));
+            if !muted {
+                let region = if selected { selection } else { canvas };
+                if region.is_positive() {
+                    draw(&painter.with_clip_rect(region), color)
+                }
+            }
+            if points {
+                if let Some(pos) = response.hover_pos() {
+                    let sample = window.frame(canvas, pos, true);
+                    let v = data[(sample - window.start) as usize][2 * i];
+                    let x = (window.x(canvas, sample) + window.x(canvas, sample + 1)) * 0.5;
+                    painter.vline(
+                        x,
+                        canvas.y_range(),
+                        Stroke::new(1.0_f32, TEXT.gamma_multiply(0.45)),
+                    );
+                    response = response.on_hover_text_at_pointer(format!(
+                        "Source frame {sample}   ·   {}\nSample {v:+.6}   ·   {}",
+                        source_time(sample, info.rate),
+                        super::recording::dbfs(v.abs())
+                    ));
+                }
+            }
+        } else {
+            painter.text(
+                wave.center(),
+                egui::Align2::CENTER_CENTER,
+                loading,
+                egui::FontId::proportional(12.5),
+                MUTED,
             );
         }
         let mid = canvas.center().y;
@@ -424,8 +605,11 @@ impl Studio {
             Stroke::new(1.0_f32, TEXT.gamma_multiply(0.22)),
         );
         for span in &channels.inputs[i].envelope {
-            let a = spot(canvas, span.from, info.total);
-            let z = spot(canvas, span.to, info.total);
+            if span.to <= window.start || span.from >= window.end {
+                continue;
+            }
+            let a = window.x(canvas, span.from);
+            let z = window.x(canvas, span.to);
             let rect = Rect::from_min_max(pos2(a, canvas.top()), pos2(z, canvas.bottom()));
             let silenced = span.gain == [0.; 2];
             painter.rect_filled(
@@ -440,7 +624,10 @@ impl Studio {
             let y =
                 |g: f32| canvas.bottom() - 2. - (canvas.height() - 4.) * (g * 0.7).clamp(0., 1.);
             painter.line_segment(
-                [pos2(a, y(span.gain[0])), pos2(z, y(span.gain[1]))],
+                [
+                    pos2(a, y(span.value(span.from.max(window.start)))),
+                    pos2(z, y(span.value(span.to.min(window.end) - 1))),
+                ],
                 Stroke::new(1.8_f32, GOLD),
             );
             if silenced && rect.width() > 55. {
@@ -454,13 +641,30 @@ impl Studio {
             }
         }
         if selected {
-            for x in [left, right] {
+            for frame in bounds {
+                if !window.visible(frame) {
+                    continue;
+                }
+                let x = window.x(canvas, frame);
                 painter.vline(
                     x,
                     canvas.y_range(),
                     Stroke::new(2.0_f32, if range { TEXT } else { color }),
                 );
             }
+        }
+        if view.tool == Tool::Curve {
+            let response = response.on_hover_cursor(egui::CursorIcon::Crosshair);
+            return self.curve_row(channels, view, i, info.total, response) || changed;
+        }
+        if !channels.inputs[i].curve.is_empty() {
+            painter.text(
+                canvas.left_top() + vec2(5., 2.),
+                egui::Align2::LEFT_TOP,
+                "Gain curve",
+                egui::FontId::proportional(11.),
+                MINT,
+            );
         }
         if view.tool != Tool::Mix {
             if let Some(pointer) = response
@@ -470,13 +674,14 @@ impl Studio {
                 let origin = ui
                     .input(|state| state.pointer.press_origin())
                     .unwrap_or(pointer);
-                let k = tick(canvas, pointer, info.total);
-                let first = tick(canvas, origin, info.total);
+                let cell = range && response.clicked();
+                let k = window.frame(canvas, pointer, cell);
+                let first = window.frame(canvas, origin, cell);
                 if range {
                     if view.selected.is_some() {
                         view.selected = Some(i)
                     }
-                    let start = first.min(k).min(info.total - 1);
+                    let start = first.min(k).min(window.end - 1);
                     view.set([start, first.max(k).max(start + 1).min(info.total)]);
                 } else {
                     let before = (*from, *to);
@@ -584,7 +789,11 @@ impl Studio {
                 .clicked();
             hint(
                 ui,
-                format!("{} frames  /  {}", z - a, source_time(z - a, info.rate)),
+                format!(
+                    "{}  /  {}",
+                    plural((z - a) as usize, "frame"),
+                    source_time(z - a, info.rate)
+                ),
             );
         });
         view.set([a, z]);
@@ -649,7 +858,11 @@ impl Studio {
                 (_, Some(_)) => "right",
                 _ => "both channels",
             };
-            self.tell(format!("Updated {which} from {} to {}. Source audio kept. Undo restores the previous gain.",source_time(a,info.rate),source_time(z,info.rate)));
+            self.tell(format!(
+                "Updated {which} from {} to {}. Original kept. Undo to restore.",
+                source_time(a, info.rate),
+                source_time(z, info.rate)
+            ));
             return *before != *edit;
         }
         false

@@ -233,6 +233,17 @@ def main():
         raise ValueError("Stereo channel edits did not survive the rehearsal")
     for view in ["Channel mix", "Left range", "Split parts"]:
         shutil.copy2(proof / "Stereo" / (view+".png"),proof / (view+".png"))
+    edits = report["sample_edits"]
+    if (edits["source_rate"] != 44100 or edits["source_frames"] != 176400
+            or edits["source_sha256"] != pair["source_sha256"] or edits["hardware"]
+            or not 0 <= edits["sample_edit"] < edits["source_frames"]
+            or edits["points"] != [4, 3] or edits["frames"] != 192000
+            or edits["outputs_checked"] != 3 or edits["tempo"] != [96, 120]
+            or not 0 <= edits["sample_error"] < 2e-6 or not 0 <= edits["stem_error"] < 2e-6
+            or (proof / "Precision/Phrase balance.nest").read_bytes()[:8] != b"TRACKN04"):
+        raise ValueError("Native gain edits diverged from the direct sample comparison")
+    for view in ["Sample detail", "Gain curves"]:
+        shutil.copy2(proof / "Precision" / (view+".png"),proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -243,8 +254,8 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Compact": "Check the lavender bird and all three strokes against the dark bar alongside the title and start actions.",
-            "Arrange": "Compare the mark at full width in the populated timeline. Only the Windows icon should keep the tile.",
+            "Sample detail": "Check the single selected left sample at the original peak and access to the range controls at 980 x 640.",
+            "Gain curves": "Compare the four left and three right handles. Check point selection, level, position, reset and navigation.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -257,7 +268,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -293,7 +304,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 4:
+    if len(installed_examples) != 5:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

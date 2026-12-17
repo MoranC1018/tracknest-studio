@@ -637,6 +637,7 @@ impl Studio {
         self.poll_audio();
         self.poll_job();
         self.poll_peaks();
+        self.wave.detail.poll();
         self.clean_selection();
         if !self.closing && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -774,11 +775,7 @@ impl Studio {
             self.drag = None;
             self.grid.gesture = None
         }
-        if self.active()
-            || self.job.is_some()
-            || self.peaks.work.is_some()
-            || !self.peaks.pending.is_empty()
-        {
+        if self.active() || self.working() {
             ctx.request_repaint_after(Duration::from_millis(24))
         } else if self.path.is_some() && self.session.dirty() {
             ctx.request_repaint_after(Duration::from_secs(10))

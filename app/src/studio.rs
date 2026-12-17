@@ -32,6 +32,8 @@ mod files;
 mod recording;
 #[path = "ui.rs"]
 mod ui;
+#[path = "wave.rs"]
+mod wave;
 pub use ui::theme;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -125,9 +127,9 @@ impl Default for Grid {
 type PeakBins = Vec<[f32; 4]>;
 #[derive(Default)]
 struct Peaks {
-    values: BTreeMap<String, PeakBins>,
+    values: BTreeMap<String, wave::Overview>,
     pending: BTreeSet<String>,
-    work: Option<JoinHandle<(String, PeakBins)>>,
+    work: Option<JoinHandle<(String, wave::Overview)>>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExportKind {
@@ -304,7 +306,10 @@ impl Studio {
         self.path.as_deref()
     }
     pub fn working(&self) -> bool {
-        self.job.is_some() || self.peaks.work.is_some() || !self.peaks.pending.is_empty()
+        self.job.is_some()
+            || self.wave.detail.busy()
+            || self.peaks.work.is_some()
+            || !self.peaks.pending.is_empty()
     }
     pub fn launch_file(&mut self, path: PathBuf) {
         if path.extension().is_some_and(|x| {
@@ -948,26 +953,9 @@ impl Studio {
                     return;
                 };
                 self.peaks.work = Some(thread::spawn(move || {
-                    let mut out = vec![];
-                    if let Ok(mut r) = a.reader() {
-                        let stride = a.frames.div_ceil(4096);
-                        for j in (0..a.frames).step_by(stride as usize) {
-                            let mut range = [0f32; 4];
-                            // Account for every sample, including sparse clicks.
-                            // A failed read must not be shown as a silent region.
-                            for i in j..(j + stride).min(a.frames) {
-                                let Ok(s) = r.get(i) else {
-                                    return (hash, Vec::new());
-                                };
-                                for ch in 0..2 {
-                                    range[ch * 2] = range[ch * 2].min(s[ch]);
-                                    range[ch * 2 + 1] = range[ch * 2 + 1].max(s[ch]);
-                                }
-                            }
-                            out.push(range)
-                        }
-                    }
-                    (hash, out)
+                    let all = wave::Window::all(a.frames);
+                    let bins = wave::analyse(&a, all, &AtomicBool::new(false)).unwrap_or_default();
+                    (hash, bins)
                 }))
             }
         }

@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc8 | Private Windows x64 candidate | 17 December 2026
+
+- Zoom to the source, a selection or individual samples. Each input peak opens the actual highest sample in a 64-frame view. Pan or type a starting frame without editing the recording.
+- Draw gain curves on either input or both. Move a point by dragging or entering an exact frame and level. Jump to adjacent points and reset a single point to 100%. A drag is one undo action.
+- Keep range silence and fades under the curve. Gain changes use the original sample positions before sample-rate conversion. Projects with points require version 4. Other projects still use version 2 or 3.
+- Add a five-example Windows check. The new **Phrase balance** project exercises a single-sample repair and seven points across two channels. Reopen it and compare the float mix, stem and block to an independently calculated signal.
+
 ## 0.2.0-rc7 | Private Windows x64 candidate | 16 December 2026
 
 - The top bar shows a light lavender bird and three staggered strokes directly against the bar. The Windows icon keeps the rounded lavender tile.

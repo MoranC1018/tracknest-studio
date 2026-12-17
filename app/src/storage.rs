@@ -1,4 +1,4 @@
-//! TRACKN02 and TRACKN03 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03 and TRACKN04 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -15,18 +15,21 @@ const MAGIC: &[u8; 8] = b"TRACKN02";
 // Route-aware files must not be opened by a reader that silently drops
 // unknown JSON fields. Untouched version 2 material retains its original format.
 const CHANNELS: &[u8; 8] = b"TRACKN03";
+const CURVES: &[u8; 8] = b"TRACKN04";
 fn format_for(p: &Project) -> &'static [u8; 8] {
-    if p.blocks
-        .values()
-        .any(|b| b.route().is_some_and(|r| !r.neutral()))
-    {
-        CHANNELS
-    } else {
-        MAGIC
+    let mut version = MAGIC;
+    for route in p.blocks.values().filter_map(Block::route) {
+        if route.inputs.iter().any(|input| !input.curve.is_empty()) {
+            return CURVES;
+        }
+        if !route.neutral() {
+            version = CHANNELS
+        }
     }
+    version
 }
 fn recognized(magic: &[u8]) -> bool {
-    magic == MAGIC || magic == CHANNELS
+    magic == MAGIC || magic == CHANNELS || magic == CURVES
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
@@ -356,7 +359,10 @@ pub fn open(path: &Path) -> Result<Project> {
     }
     let mut p: Project = serde_json::from_slice(&body).map_err(err)?;
     p.validate()?;
-    if &magic != CHANNELS && format_for(&p) == CHANNELS {
+    let needed = format_for(&p);
+    if (needed == CURVES && &magic != CURVES)
+        || (needed == CHANNELS && &magic != CHANNELS && &magic != CURVES)
+    {
         return Err(
             "The project header does not match its channel edits. Open an intact backup.".into(),
         );

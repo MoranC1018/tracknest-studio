@@ -382,18 +382,20 @@ impl Studio {
         ui.add_space(9.);
         card().show(ui,|ui|{
       ui.set_min_width(ui.available_width());
-      ui.heading("Hum to notes");
+      let compact=ui.ctx().screen_rect().height()<710.;
+      if !compact{ui.heading("Hum to notes");}
       let dual=matches!(&block.kind,Kind::Audio{source,channels,..} if self.session.p.media[source].channels==2 && channels.layout.input().is_none());
       let instructions=if dual{"Extract the trimmed audio at original speed, including channel edits. Solo a side to isolate its melody."}
       else{"Extract the trimmed part at original speed, including edits. The source remains in Blocks."};
-      hint(ui,instructions);
+      if !compact {hint(ui,instructions);}
       ui.horizontal_wrapped(|ui|{
+       if compact{ui.heading("Hum to notes").on_hover_text(instructions);}
        self.sounds(ui);
        ui.checkbox(&mut self.grid.snap_pitch,"Snap");
        if self.grid.snap_pitch{choose_step(ui,"extract-grid",&mut self.grid.step,false)}
        let extract=primary(ui,"Extract notes",MINT);
        self.mark("extract",extract.rect);
-       if extract.clicked(){self.extract()}
+       if extract.on_hover_text(instructions).clicked(){self.extract()}
       });
      });
         changed
@@ -951,6 +953,7 @@ mod source_trim_tests {
         r.await_job().unwrap();
         r.frame(vec![]);
         let peak = r.app.peaks.values[&source]
+            .bins
             .iter()
             .flatten()
             .map(|x| x.abs())

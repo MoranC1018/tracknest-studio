@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 const HZ: u32 = 44_100;
 const SOURCE: u64 = 4 * HZ as u64;
 
-fn make_input(path: &Path) -> Result<()> {
+pub(super) fn make_input(path: &Path) -> Result<()> {
     let mut writer = hound::WavWriter::create(
         path,
         hound::WavSpec {

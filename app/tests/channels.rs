@@ -404,3 +404,147 @@ fn extraction_keeps_one_input_and_a_deliberate_mono_mix_cancels_antiphase() {
     assert!(channel_action(&mut s, l, json!("Split")).is_err());
     assert!(channel_action(&mut s, l, json!({"Join":r})).is_err());
 }
+
+#[test]
+fn gain_points_keep_range_edits_and_source_bytes_under_versioned_reopen() {
+    let (mut s, b, _) = pair();
+    let input = &s.p.media[s.p.blocks[&b].source().unwrap()];
+    let fingerprint = input.hash().unwrap();
+    let prior = render(&s.p);
+    let folder = dir();
+    let path = folder.join("Shaped.nest");
+    storage::save(&s.p, &path).unwrap();
+    let old = fs::read(&path).unwrap();
+    let edit = json!({"inputs":[{"envelope":[{"from":3,"to":4,"gain":[0.5,0.5]}],
+        "curve":[{"frame":11,"gain":0.0},{"frame":15,"gain":2.0}]},{}]});
+    request(&mut s, b, edit)
+        .expect("the channel stage should accept ordered native-frame gain points");
+    let shaped = render(&s.p);
+    assert!((shaped[3][0] - 0.375 * 0.5 * 8. / 11.).abs() < 1e-7);
+    assert_eq!(shaped[11][0], 0.);
+    assert_eq!(shaped[13][0], 0.25);
+    for (v, orig) in shaped.iter().zip(&prior) {
+        assert_eq!(v[1], orig[1]);
+    }
+    assert!(s.undo());
+    assert_eq!(render(&s.p), prior);
+    assert!(s.redo());
+    storage::save(&s.p, &path).unwrap();
+    assert_eq!(fs::read(storage::backup_path(&path)).unwrap(), old);
+    let mut body = fs::read(&path).unwrap();
+    assert_eq!(&body[..8], b"TRACKN04");
+    let again = storage::open(&path).unwrap();
+    assert_eq!(render(&again), shaped);
+    assert_eq!(again.media.len(), 1);
+    assert_eq!(again.media[&fingerprint].hash().unwrap(), fingerprint);
+    assert_eq!(again.blocks[&b], s.p.blocks[&b]);
+    let recovery = storage::autosave_path(&path);
+    storage::save(&again, &recovery).unwrap();
+    assert_eq!(render(&storage::open(&recovery).unwrap()), shaped);
+    for wrong in [b"TRACKN02", b"TRACKN03", b"LOOPRM02"] {
+        body[..8].copy_from_slice(wrong);
+        let copy = folder.join("Wrong header.nest");
+        fs::write(&copy, &body).unwrap();
+        assert!(storage::open(&copy).is_err());
+        assert_eq!(fs::read(&copy).unwrap(), body)
+    }
+    assert!(s.undo());
+    storage::save(&s.p, &path).unwrap();
+    assert_eq!(&fs::read(&path).unwrap()[..8], b"TRACKN02");
+    assert_eq!(render(&storage::open(&path).unwrap()), prior);
+}
+
+#[test]
+fn gain_points_refuse_invalid_bounds_levels_and_colliding_frames_atomically() {
+    for points in [
+        json!([{"frame":96,"gain":1.}]),
+        json!([{"frame":3,"gain":0.1},{"frame":3,"gain":2.0}]),
+        json!([{"frame":7,"gain":1.0},{"frame":2,"gain":1.0}]),
+        json!([{"frame":1,"gain":-0.1}]),
+        json!([{"frame":6,"gain":4.001}]),
+    ] {
+        let (mut s, id, _) = pair();
+        let before = render(&s.p);
+        assert!(request(&mut s, id, json!({"inputs":[{},{"curve":points}]})).is_err());
+        assert!(!s.dirty() && s.rev == 0 && !s.can_undo());
+        assert_eq!(render(&s.p), before);
+    }
+}
+
+#[test]
+fn gain_points_use_inclusive_endpoint_samples_and_compose_with_swap_and_resampling() {
+    let (mut s, b, _) = pair();
+    request(&mut s,b,json!({"inputs":[{"curve":[{"frame":0,"gain":0.0},{"frame":3,"gain":2.0},{"frame":95,"gain":0.25}]},{}],"matrix":[[0,1],[1,0]]})).unwrap();
+    let a = &s.p.media[s.p.blocks[&b].source().unwrap()];
+    let proc = s.p.blocks[&b].route().unwrap().processor(a).unwrap();
+    assert_eq!(proc.frame([0.5, 0.1], 0), [0.1, 0.]);
+    assert_eq!(proc.frame([0.5, 0.1], 3), [0.1, 1.]);
+    assert_eq!(proc.frame([0.5, 0.1], 95), [0.1, 0.125]);
+    let mut read = a.reader().unwrap();
+    assert_eq!(proc.read(&mut read, 3.5, a.frames).unwrap(), [0., 0.375]);
+    let mut mono = Session::new();
+    let id = mono
+        .p
+        .add_audio("Last", Asset::mono(vec![0.3], 48000).unwrap())
+        .unwrap();
+    request(
+        &mut mono,
+        id,
+        json!({"inputs":[{"curve":[{"frame":0,"gain":2.0}]},{}]}),
+    )
+    .unwrap();
+    let b = &mono.p.blocks[&id];
+    let a = &mono.p.media[b.source().unwrap()];
+    let proc = b.route().unwrap().processor(a).unwrap();
+    assert_eq!(proc.frame([0.3; 2], 0), [0.6; 2]);
+}
+
+#[test]
+fn gain_points_follow_linked_placements_but_not_an_independent_definition() {
+    use tracknest::channels::Point;
+    let (mut s, b, c) = pair();
+    let link = s
+        .apply(Command::Copy {
+            clip: c,
+            at: BAR,
+            deep: false,
+        })
+        .unwrap();
+    change(&mut s, b, |v| {
+        v.inputs[0].curve.push(Point {
+            frame: 3,
+            gain: 0.5,
+        })
+    });
+    let copy = s
+        .apply(Command::Copy {
+            clip: c,
+            at: 2 * BAR,
+            deep: true,
+        })
+        .unwrap();
+    let independent = s.p.clip(copy).unwrap().block;
+    assert_eq!(s.p.clip(link).unwrap().block, b);
+    assert_ne!(independent, b);
+    assert_eq!(isolated(&s.p, b)[3][0], 0.1875);
+    assert_eq!(isolated(&s.p, independent)[3][0], 0.1875);
+    change(&mut s, b, |r| r.inputs[0].curve[0].gain = 0.);
+    assert_eq!(isolated(&s.p, s.p.clip(link).unwrap().block)[3][0], 0.);
+    assert_eq!(isolated(&s.p, independent)[3][0], 0.1875);
+    let mut v = s.p.blocks[&b].clone();
+    v.route_mut().unwrap().inputs[1].curve =
+        (0..4097).map(|frame| Point { frame, gain: 1. }).collect();
+    let rev = s.rev;
+    assert!(s.apply(Command::Edit(v)).is_err());
+    assert_eq!(s.rev, rev);
+    let folder = dir();
+    let path = folder.join("Curves.nest");
+    storage::save(&s.p, &path).unwrap();
+    let reopened = storage::open(&path).unwrap();
+    assert_eq!(reopened.media.len(), 1);
+    assert_eq!(reopened.blocks, s.p.blocks);
+    assert_eq!(reopened.clip(link).unwrap().block, b);
+    assert_eq!(reopened.clip(copy).unwrap().block, independent);
+    assert_eq!(isolated(&reopened, b)[3][0], 0.);
+    assert_eq!(isolated(&reopened, independent)[3][0], 0.1875);
+}

@@ -2,6 +2,14 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc8
+
+1. Start blank and drop a stereo recording. Click each source peak and verify which input is selected. Pan, inspect a single sample and return to **Fit**. These actions must not mark a saved project as edited.
+2. Silence one selected frame. In **Gain curve**, choose **L** and add points. Drag one toward a neighbour. Undo the whole drag once. Reset the left curve and verify the silent frame remains. Check the **R** input and a mono block independently.
+3. Repeat on two linked placements and an independent deep copy. Check exact numeric edits, switching **Both** to one side, reopening, backup and recovery. Files with points must use version 4. An earlier reader should refuse them without changing the bytes.
+4. Inspect **Phrase balance.nest** and compare the two rendered views in **Screenshots**. The synthetic check edits a 44.1 kHz peak, adds four left and three right points, places the result across a tempo change, saves and reopens it. Every 48 kHz float mix, direct stem and individual block sample must match an independent source calculation to within 0.000002. Check **sample_edits** in the verification report.
+5. Use a long original recording to check dragging and repeated zoom changes. Assess keyboard focus, sample visibility and sound in a supervised device session. Keep actual hardware results separate from the synthetic outputs.
+
 ## Changes to check in 0.2.0-rc7
 
 Open the compact blank arrangement, then the populated example at full width. In both, check that the top-left bird and all three strokes appear in lavender directly on the dark bar. The launcher, window, taskbar and project file icons should retain the lavender tile. Check actual screen scaling and focus after the header. The automated gate checks the generated masks at 16, 24, 32 and 14 other sizes and a compact egui frame.
