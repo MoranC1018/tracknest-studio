@@ -19,6 +19,37 @@
 | Development reviews | Incomplete | [Windows workflow](../.github/workflows/checkpoint.yml), [gate regressions](../packaging/test_checkpoint.py) and [packaging](../packaging/bundle.py). Record separate exact-head push and pull request results for every proposed revision. |
 | First-use and listening | Incomplete | Use [the hands-on procedure](Validation.md). Build an editable vocal-led arrangement and a contrasting beat-led song. Compare equal-loudness backing and full mix, document remaining audible differences and get listener review. Keep private music and results outside this repository. |
 
+## Next acceptance work
+
+1. Establish the Windows workspace. Check the menus, docking, shared transport, undo and safe layout recovery. Repeat the file-version, portable instrument and effects checks on the same candidate.
+2. Revisit a short private verse and chorus in a new editable project. Concentrate on a few well-played instruments and the room around them. Compare the backing first, then the mix with the separate vocal. Keep the previous project and exports. Compare with constant gain, document the remaining differences and extend the test beyond the excerpt. A listener decides how close it sounds.
+3. Test a singer starting from a raw idea independently of the reference arrangement. Run the synthetic pitch and timing case alongside the sound work. Include a participant for capture and monitoring. Avoid new requirements for source recordings. Complete the beat-led contrast in [Workflows](Workflows.md#release-exercises).
+4. Check each proposed revision on development push and pull request, including packaging. Keep the manual listening and hardware decisions separate. Defer specialist tuning, broad plug-in hosting and large library expansion.
+
+### Singer from a blank project
+
+Try the visible actions first, without Find or instructions, then repeat with shortcuts. Record the first unclear choice or external tool needed. Check that the microphone stays closed at launch, headphones start at a safe level, source and destination are obvious and deeper controls stay optional.
+
+| Stage | State | Evidence and next check |
+| --- | --- | --- |
+| Sketch, tempo and sections | Present | [Ranges](../app/src/range_gate.rs), [timing](../app/tests/arrange.rs). Hum a line or draw a pulse. Name two sections and change the second tempo. |
+| Capture and monitor | Incomplete | [Input routing](../app/tests/routed_capture.rs), [monitor mix](../app/src/monitor_gate.rs), [latency](../app/src/timing_gate.rs). With permission, select the port, check the meter, record a dry voice and unplug safely. Check cue balance and drift. Headphone playback alone does not establish live input monitoring. |
+| Choose and shape a take | Present | [Comp](../app/tests/comp_editor.rs), [take choices](../app/src/draft_gate.rs), [edges](../app/tests/edges.rs), [level](../app/tests/volume_editor.rs). Compare two passes, crossfade the chosen line, trim and lower a breath. Undo without losing either take. |
+| Correct one recorded note and a late or early phrase | Missing | [Whole-block changes](../app/tests/elastic_session.rs) and [take positioning](../app/tests/take_timing.rs) are existing controls. Require the local dry comparison below. Editing extracted notes only changes the instrument. |
+| Align doubles and harmonies | Incomplete | [Take alignment](../app/src/take_gate.rs) and [transcription workflow](../app/tests/workflow.rs). Compare a second performance by ear. Try a harmony explicitly, record or edit the chosen part, and retain the lead and unselected takes. Check both attacks after the tempo change. |
+| Produce, recover and deliver | Present | [Automation](../app/tests/motion_mix.rs), [sends](../app/tests/space.rs), [recovery](../app/tests/storage.rs), [output](../app/tests/production.rs). Ride the vocal, listen across a pause, save a separate version, reopen and compare the master with the aligned dry paths and wet return counted once. |
+
+#### Local correction acceptance
+
+Use an original synthetic or private line containing three neighbouring notes, a slow entry slide, vibrato and a separate early or late syllable. Select only the middle note. Preview a small offset in cents against dry at the same cursor, without snapping away the slide or vibrato. Move the second phrase by a known number of frames within its surrounding gap. Compare attacks, pitch contour, endpoints, silence and seams by ear and measurement. The first and last notes and all unselected audio must remain in time. Check an unselected channel, overlapping edits, a boundary too short for a clean transition and a cancelled edit. Reset or undo back to the exact dry samples. Redo, save, move, reopen and compare the master and aligned isolated vocal with the preview. Verify unchanged source hashes and separate linked and independent placements.
+
+### Instrument priorities
+
+- **Incomplete** — A few convincing instruments take priority. Compare acoustic and electric strings, bass, natural keys, percussion and pads using genuine differences in attack and decay. For guitar evaluate per-string tuning and voicing, direction, timing between strings, cadence and damping. For drums check each piece's pitch, decay, accent and groove. For keys compare touch and sustain. Existing [strum and sample tests](../app/src/instrument_tests.rs) cover only part of that work.
+- **Missing** — A right-click performance override should name its scope. Indicate changed values on the affected clip or event, show inherited settings in the tooltip and provide reset. A placement override follows a copy as a distinct value. Editing an event in shared content should identify the linked instances it will change. A deep copy must isolate nested content too. Test inheritance, reset, undo, reopen and the resulting sound at each level.
+- **Incomplete** — Keep quick audition and a family browser. Allow explicit pins that never displace a user's choices. Do not add favourites silently. Test selection, preview, removal and a missing source.
+- **Missing** — Longer-term coverage includes the standard orchestral strings, woodwinds, brass, percussion, harp and keyboard families and traditional Irish instruments such as bodhrán. Require instrument-specific sources, performance examples and documented recording and redistribution rights before inclusion. Do not infer authenticity from a transposed patch.
+
 ## Candidate record
 
 Record the source revision, executable hash, native and automated checks, observed failures and tests still needing a participant. Mark only a tested row Verified and state its limits. Run the [source checkpoint](Development.md) before sharing code. Release approval is separate.
