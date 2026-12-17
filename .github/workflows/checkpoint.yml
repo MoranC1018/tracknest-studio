@@ -38,6 +38,20 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          # Hosted VMs lack OpenGL 2.0. Stage Qt's software renderer only for
+          # the two native launch passes. The bundler also pins the DLL itself.
+          $temp = Join-Path $env:RUNNER_TEMP ("tracknest-gl-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $temp | Out-Null
+          $archive = Join-Path $temp 'opengl.7z'
+          $url = 'https://download.qt.io/development_releases/prebuilt/llvmpipe/windows/opengl32sw-64-mesa_11_2_2-signed_sha256.7z'
+          Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 2
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'c61f801c1760aa24b02c7a8354323cddf368b86f8f5c34b50b3b224f7d728afd') {
+            throw 'Unexpected Qt software OpenGL archive checksum'
+          }
+          tar -xf $archive -C $temp opengl32sw.dll
+          if ($LASTEXITCODE) { throw 'Software OpenGL extraction failed' }
+          $env:TRACKNEST_CI_OPENGL = Join-Path $temp 'opengl32sw.dll'
           ./packaging/verify-windows.ps1 -Checkpoint -BaseCommit $env:BASE_SHA -HeadCommit $env:HEAD_SHA
     env:
       RUSTUP_TOOLCHAIN: 1.100.1

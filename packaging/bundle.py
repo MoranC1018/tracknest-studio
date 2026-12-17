@@ -1,5 +1,6 @@
 """Build a private Tracknest Studio review package from a tested, clean checkout."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -24,6 +25,34 @@ def run(*args):
 def checksum(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+# Qt's x64 llvmpipe build for disposable, GPU-less Windows CI jobs only.
+RENDERER_SHA256 = "b04de4541863bc7d8879040a78889c4849c1b1da2784c4630f734c146c2998ce"
+
+
+@contextmanager
+def native_renderer(exe, checkpoint):
+    driver = os.environ.get("TRACKNEST_CI_OPENGL")
+    if not driver:
+        yield
+        return
+    if (not checkpoint or os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        raise ValueError("A test renderer is only allowed in a hosted, disposable checkpoint")
+    data = Path(driver).read_bytes()
+    if hashlib.sha256(data).hexdigest() != RENDERER_SHA256:
+        raise ValueError("Unexpected software renderer checksum")
+    # Windows resolves WGL next to the executable. Never replace a file or
+    # keep the test driver while archiving, even if a native launch fails.
+    target = exe.with_name("opengl32.dll")
+    stream = target.open("xb")
+    try:
+        with stream:
+            stream.write(data)
+        yield
+    finally:
+        target.unlink()
 
 
 def verify_open(exe, project):
@@ -1506,10 +1535,14 @@ def package(cli, root, extracted):
             raise ValueError(f"Duplicate example filename: {project.name}")
         expected_examples[project.name.casefold()] = (project.name, checksum(proof / rel))
         shutil.copy2(proof / rel, project)
-        before = checksum(project)
-        verify_open(exe, project)
-        if before != checksum(project):
-            raise ValueError("The launch check modified a sample")
+    with native_renderer(exe, cli.checkpoint):
+        for name, expected in expected_examples.values():
+            project = examples / name
+            if checksum(project) != expected:
+                raise ValueError("The staged example differs from its source")
+            verify_open(exe, project)
+            if checksum(project) != expected:
+                raise ValueError("The launch check modified a sample")
     data = {"product":"Tracknest Studio","build":cli.tag,"commit":revision,
             "target":TARGET_TRIPLE,"compiler":run("rustc","--version"),
             "executable_sha256":checksum(exe), "packages":deps, "license_texts":licenses,
@@ -1530,6 +1563,8 @@ def package(cli, root, extracted):
             if handle.testzip() is not None:
                 raise ValueError("Corrupt zip")
             if z == binary:
+                if any(Path(name).name.casefold() == "opengl32.dll" for name in handle.namelist()):
+                    raise ValueError("A test renderer reached the Windows package")
                 handle.extractall(extracted)
     installed = extracted / "Tracknest/Tracknest.exe"
     if checksum(installed) != checksum(TARGET):
@@ -1544,11 +1579,14 @@ def package(cli, root, extracted):
         different = sorted(name for name in set(expected_files) | set(extracted_files)
                            if expected_files.get(name) != extracted_files.get(name))
         raise ValueError(f"Missing, unexpected or changed extracted examples: {different}")
-    for sample in installed_examples:
-        before = checksum(sample)
-        verify_open(installed, sample)
-        if checksum(sample) != before or before != checksum(examples/sample.name):
-            raise ValueError("The extracted example changed")
+    with native_renderer(installed, cli.checkpoint):
+        for sample in installed_examples:
+            before = checksum(sample)
+            verify_open(installed, sample)
+            if checksum(sample) != before or before != checksum(examples/sample.name):
+                raise ValueError("The extracted example changed")
+    renderer = RENDERER_SHA256 if os.environ.get("TRACKNEST_CI_OPENGL") else "Windows graphics"
+    print("Native opens passed for", len(installed_examples), "staged and extracted projects using", renderer)
     if cli.test_evidence and verify_masters(extracted/"Result", report) != masters:
         raise ValueError("The extracted executable rendered a different master")
     if json.loads((extracted/"Result/report.json").read_text(encoding="utf-8")) != report:

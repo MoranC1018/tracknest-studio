@@ -31,6 +31,62 @@ class LaunchCheck(unittest.TestCase):
                 bundle.verify_open(Path("Tracknest.exe"), Path("Example.nest"))
 
 
+class NativeRendererCheck(unittest.TestCase):
+    def setUp(self):
+        scratch = CHECK.parents[1] / ".build" / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        temp = tempfile.TemporaryDirectory(dir=scratch, prefix="renderer-test-")
+        self.addCleanup(temp.cleanup)
+        self.exe = Path(temp.name) / "Tracknest.exe"
+        self.driver = self.exe.with_name("test-data.bin")
+        self.driver.write_bytes(b"synthetic test data only")
+        self.target = self.exe.with_name("opengl32.dll")
+        env = patch.dict(os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
+                         TRACKNEST_CI_OPENGL=str(self.driver))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_local_checks_use_windows_graphics(self):
+        del os.environ["TRACKNEST_CI_OPENGL"]
+        with bundle.native_renderer(self.exe, False):
+            self.assertFalse(self.target.exists())
+
+    def test_refuse_driver_outside_hosted_disposable_check(self):
+        with self.assertRaisesRegex(ValueError, "hosted"):
+            with bundle.native_renderer(self.exe, False):
+                self.fail("A regular review package must never load a CI driver")
+        os.environ["RUNNER_ENVIRONMENT"] = "self-hosted"
+        with self.assertRaisesRegex(ValueError, "hosted"):
+            with bundle.native_renderer(self.exe, True):
+                self.fail("A local checkpoint must use the machine graphics driver")
+        self.assertFalse(self.target.exists())
+
+    def test_changed_renderer_is_rejected_before_launch(self):
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            with bundle.native_renderer(self.exe, True):
+                self.fail("Unverified renderer")
+        self.assertFalse(self.target.exists())
+
+    def test_renderer_lifetime_is_limited_to_native_opens(self):
+        with patch.object(bundle, "RENDERER_SHA256", bundle.checksum(self.driver)):
+            with self.assertRaisesRegex(RuntimeError, "launch failed"):
+                with bundle.native_renderer(self.exe, True):
+                    self.assertEqual(self.target.read_bytes(), self.driver.read_bytes())
+                    raise RuntimeError("launch failed")
+            self.assertFalse(self.target.exists())
+            with bundle.native_renderer(self.exe, True):
+                self.assertTrue(self.target.is_file())
+            self.assertFalse(self.target.exists())
+
+    def test_never_replace_an_existing_driver(self):
+        self.target.write_bytes(b"already present")
+        with patch.object(bundle, "RENDERER_SHA256", bundle.checksum(self.driver)):
+            with self.assertRaises(FileExistsError):
+                with bundle.native_renderer(self.exe, True):
+                    self.fail("Existing driver")
+        self.assertEqual(self.target.read_bytes(), b"already present")
+
+
 class SourceCheck(unittest.TestCase):
     def setUp(self):
         scratch = CHECK.parents[1] / ".build" / "tmp"
