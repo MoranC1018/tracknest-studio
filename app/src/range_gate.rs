@@ -227,6 +227,7 @@ fn punch(r: &mut Rig, dir: &Path) -> Result<()> {
         input_channels: 1,
         output_rate: RATE,
         output_channels: 2,
+        binding: None,
     });
     photo(r, dir, 1)?;
     let before = r.app.session.p.tracks.clone();

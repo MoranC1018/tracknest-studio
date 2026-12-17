@@ -14,13 +14,22 @@ pub(crate) struct Summary {
     arrangement_frames: u64,
     tail_frames: u64,
     clocked_ms: u64,
+    period_us: u64,
     late_callbacks: u64,
+    first_late_callback: Option<u64>,
+    late_runs: u64,
+    longest_late_run: u64,
     max_lateness_us: u64,
     clock_restarts: u64,
     pub(crate) stream_matches_offline: bool,
 }
 #[derive(Default)]
 struct Schedule {
+    calls: u64,
+    first_late: Option<u64>,
+    runs: u64,
+    current: u64,
+    longest: u64,
     late: u64,
     worst: Duration,
     restarts: u64,
@@ -29,8 +38,19 @@ impl Schedule {
     fn advance(&mut self, due: Instant, actual: Instant) -> Instant {
         let late = actual.saturating_duration_since(due);
         self.worst = self.worst.max(late);
+        // One long sleep can leave several successive deadlines behind.
+        // Count consecutive late calls as one run, independently of gaps.
+        self.calls += 1;
         if late >= PERIOD {
             self.late += 1;
+            self.first_late.get_or_insert(self.calls);
+            if self.current == 0 {
+                self.runs += 1;
+            }
+            self.current += 1;
+            self.longest = self.longest.max(self.current);
+        } else {
+            self.current = 0;
         }
         // Don't simulate a long burst of callbacks after the PC resumes.
         if late >= Duration::from_secs(1) {
@@ -158,7 +178,11 @@ pub(crate) fn run(p: &Project, cancel: &AtomicBool) -> Result<Summary> {
         arrangement_frames: offline.end - PLAY_TAIL,
         tail_frames: PLAY_TAIL,
         clocked_ms: measured.elapsed.as_millis() as u64,
+        period_us: PERIOD.as_micros() as u64,
         late_callbacks: measured.schedule.late,
+        first_late_callback: measured.schedule.first_late,
+        late_runs: measured.schedule.runs,
+        longest_late_run: measured.schedule.longest,
         max_lateness_us: measured.schedule.worst.as_micros() as u64,
         clock_restarts: measured.schedule.restarts,
         stream_matches_offline,
@@ -232,6 +256,30 @@ mod checks {
             let stopped = job.join().unwrap().err().unwrap();
             assert!(stopped.contains("cancelled"));
         });
+    }
+    #[test]
+    fn successive_late_deadlines_form_one_run_and_separate_delays_form_two() {
+        let start = Instant::now();
+        let mut s = Schedule::default();
+        let mut due = s.advance(start, start);
+        let wake = due + Duration::from_micros(39570);
+        // A single delayed wake, then three immediate calls before the next sleep.
+        for _ in 0..4 {
+            due = s.advance(due, wake);
+        }
+        assert_eq!(
+            (s.calls, s.late, s.runs, s.longest, s.first_late),
+            (5, 3, 1, 3, Some(2))
+        );
+        assert_eq!(s.worst, Duration::from_micros(39570));
+        assert_eq!(due, start + 5 * PERIOD);
+        due = s.advance(due, due + PERIOD);
+        s.advance(due, due + Duration::from_micros(9999));
+        assert_eq!(
+            (s.calls, s.late, s.runs, s.longest, s.first_late),
+            (7, 4, 2, 3, Some(2))
+        );
+        assert_eq!(s.restarts, 0);
     }
     #[test]
     fn scheduler_jitter_and_a_pause_are_reported_separately_from_the_queue() {

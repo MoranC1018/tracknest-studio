@@ -339,6 +339,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        Equipment,
+        "equipment",
+        "Create",
+        "Choose audio devices",
+        "Choose an input and output for this window without starting either.",
+        "device devices hardware interface microphone recording playback settings usb sound card wasapi",
+        "",
+    ),
+    entry(
         Faders,
         "levels",
         "Mixer",

@@ -78,6 +78,7 @@ pub(super) fn record(r: &mut Rig, data: &[f32], rate: u32, first: bool) -> Resul
         input_rate: rate,
         output: "Silent rehearsal".into(),
         output_channels: 2,
+        binding: None,
         output_rate: RATE,
     });
     r.frame(vec![]);

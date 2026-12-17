@@ -116,7 +116,7 @@ impl Studio {
                 mode == Output::Explode,
                 include_muted,
             )?;
-            self.listen.settings.play_excerpt(
+            self.listen.path().play_excerpt(
                 &score,
                 w,
                 if self.tail { u64::from(RATE) * 2 } else { 0 },
@@ -132,10 +132,7 @@ impl Studio {
             return;
         }
         self.stop(false);
-        let result = self
-            .listen
-            .settings
-            .play_excerpt(&self.session.p, span, tail);
+        let result = self.listen.path().play_excerpt(&self.session.p, span, tail);
         self.start_audio(result, Transport::Preview);
     }
     fn item_choices(&mut self, ui: &mut Ui, mode: Output, ready: bool) -> bool {

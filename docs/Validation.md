@@ -2,6 +2,14 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc27
+
+1. Start with a blank window. In **Create** open **Choose devices**, compare a numbered row with **Windows default**, change a tentative choice and press Escape. Check that nothing started, the song stayed clean and the previous choice remains. Repeat with **Ctrl+K** and the arrow keys. At compact width, check that Tab can reach **Use devices**.
+2. With a listener present, check physical volume first. Select a specific output. Verify the song, a take and an instrument all reach that output. In **Monitor** change only the output. Check that the input stayed closed and the next recording requires a fresh device check. Confirm that a second window keeps its own choices. Reopen the song and compare exports with and without a monitoring change.
+3. Only with an informed performer, choose an input and check the channel order before starting. Test a permission refusal and disconnect during a disposable take. Inspect retained audio, undo and redo. Confirm that a replacement with the same name or a newly changed Windows default cannot begin capture without confirmation. Repeat a wired timing check only on a safe line-level return with the listener disconnected.
+4. **Verification/Recording** uses generated equipment and a silent 44.1 kHz take on channels 2 and 1. Check the two portable examples, left-only repair, 360-frame correction, exact output and stem sums. Confirm that the listening-only choice leaves the mix unchanged. The screenshots show simulated devices.
+5. Compare the first late callback, run count, longest run, worst delay and missing frames in a paced software check. Record Windows hardware timing separately. Repeat the native dialogs and participant checks before release.
+
 ## Changes to check in 0.2.0-rc26
 
 1. In **Two performances.nest**, select both takes and open **Comp takes**. Drag a short phrase. Use **Keep draft** at compact and wide sizes. Type a name and press Enter. Confirm that no clip moved or changed mute. Save under a new name with the native picker. Reopen with this candidate.

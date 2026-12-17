@@ -11,7 +11,14 @@ pub(super) struct Listening {
     pub(super) open: bool,
     focus_level: bool,
     beside_starters: bool,
-    output: Option<Result<String>>,
+    pub(super) output: Option<Result<String>>,
+    pub(super) selected: device::ports::Selection,
+    pub(super) simulation: device::ports::Inspection,
+}
+impl Listening {
+    pub(super) fn path(&self) -> device::OutputPath<'_> {
+        self.settings.on(self.selected.output.as_ref())
+    }
 }
 
 impl Studio {
@@ -213,13 +220,16 @@ impl Studio {
             self.mark("monitor-output", b.rect);
             let help = "Read the output name and format. Does not play or query the mic.";
             if b.on_hover_text(help).clicked() {
-                self.listen.output = Some(if self.silent {
-                    Err("Devices are off in this check.".into())
-                } else {
-                    device::output_info()
-                });
+                self.inspect_listening();
             }
-            hint(ui, "No sound or microphone.");
+            let b = ui.button("Choose output");
+            self.mark("choose-output", b.rect);
+            if b.on_hover_text("Pick a listening device. No playback or microphone.")
+                .clicked()
+            {
+                self.choose_equipment(false);
+            }
+            hint(ui, "No test tone.");
         });
         if let Some(output) = &self.listen.output {
             let (message, color) = match output {

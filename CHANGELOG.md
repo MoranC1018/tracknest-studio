@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc27 | Private Windows x64 candidate | 17 December 2026
+
+- Choose a recording input and a listening output in Create. Use Monitor to change just the headphones or speakers. Playback, auditions and previews use the same output in this window.
+- Check Windows device identity and audio format before opening either stream. If a checked device changes, choose it again. A different microphone with the same name cannot silently take over.
+- Keep captured sound on interruption and require a fresh check before another recording. Device choices stay out of projects. No change to the project format.
+- Separate runs of late callbacks from missing samples in silent playback diagnostics.
+
 ## 0.2.0-rc26 | Private Windows x64 candidate | 17 December 2026
 
 - Keep named vocal drafts, compare versions and resume the same phrases after reopening a song. **Create track** remains a separate action.

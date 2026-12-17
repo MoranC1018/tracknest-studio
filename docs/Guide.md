@@ -41,15 +41,24 @@ To add accompaniment to a recorded vocal, import MIDI as blocks. Tracknest keeps
 
 Audio must be 8 to 192 kHz. Imports have a two-hour limit and use temporary local storage for decoded audio. A one-hour 48 kHz stereo file needs about 1.38 GB for that cache. Leave room for your project and its backup too. A project embeds the decoded samples of all retained blocks. Keep private listening references separate from projects you plan to share.
 
+### Choose a microphone and headphones
+
+1. Stop playback. In **Create**, open **Record**. Use **Check devices** to check the current choices. A new window starts with the Windows defaults.
+2. To pick different equipment, choose **Choose devices**, or press **Ctrl+K** and find **Choose audio devices**. Compare the names, sample rates and channel counts. A numbered row keeps that device selected even if the Windows default changes. The same device may appear twice, once as the default and once with a number.
+3. Click one row in each list, or move between lists with Left and Right and between devices with Up and Down. Choose **Use devices** to confirm, or press Escape to leave the current choices alone. These steps play no sound and leave the microphone closed.
+4. If a device is missing, reconnect it and choose **Refresh**. Verify the intended device before confirming, especially when two have the same name. Numbers refer to this list and may change. If the checked default changes, select the new default explicitly.
+
+Your choices last in this window, including when you open another song. Recheck before recording in a new song. To change playback alone, open **Monitor** and choose **Choose output**. A change to either device clears the previous timing check. Exports and the song file stay the same.
+
 ### Record a dry vocal
 
-- Use headphones and set the Windows default input and output before recording. Choose **Record** and **Check devices**. Check the names, rates and number of channels. Neither step opens a stream.
+- Put on headphones. Open **Record**, confirm your devices and check the channel assignments. If recording is interrupted, check **Blocks** for any sound already captured and check your devices again.
 - **Mono mix** averages the input channels. Choose **One input** to sing through a microphone on just one port. For two microphones or a stereo instrument, choose **Stereo pair** and pick different ports for **L** and **R**. **Swap L/R** reverses the assignments. After a device change, check the names and routing again.
 - Choose one to 32 bars, within the two-minute limit, and check the playhead. Choose **Start recording** to open the input for a performance. Four beats count you in. The existing arrangement plays during the take. Dry input monitoring is off.
 - Watch the meters during the count-in. The waveforms and held peaks start on the downbeat. A stereo pair has its own left and right meters. If a channel reaches full scale, lower its input gain and check the take for distortion. If one side is silent, check the port number.
 - Choose **Stop + keep**, Space or Escape for a partial take. If you stop during the count-in there is no performance to keep. A finished take goes to **Blocks**. To abandon the recording, choose **Discard take**, then **Discard permanently**. Closing the window stops the microphone and asks about unsaved edits.
 - If Tracknest cannot add a take to the project, keep the window open and choose **Save take as WAV**. Choose a new filename. Tracknest checks every sample before releasing the in-memory copy. The WAV keeps the selected mono channel or stereo pair in 32-bit float at the input rate. Cancelling or choosing an occupied path retains the take in memory. An unsaved in-memory take cannot survive a process or power failure.
-- Click a block and choose **Hear** to audition it. Play and Stop use the default Windows output. Tracknest leaves Windows volume alone.
+- Click a block and choose **Hear** to audition it. Auditions and playback use the same listening output. Tracknest leaves Windows volume alone.
 
 ### Measure delay through a cable
 
@@ -267,7 +276,7 @@ Each track and each bus has its own lanes. Moving a clip leaves the lane in plac
 
 ## Set the headphone level
 
-1. Choose **Monitor** at the bottom right, or press **Ctrl+K**, type **headphones** and press **Enter**. When stopped, **Check output** reads the default Windows playback name and format. It sends no sound and leaves the microphone off. Check again after changing the output device.
+1. Choose **Monitor** at the bottom right, or press **Ctrl+K**, type **headphones** and press **Enter**. When stopped, **Check output** reads the current playback name and format. Use **Choose output** and **Use output** to change it. It sends no sound and leaves the microphone off. Check again after changing the output device.
 2. Choose **Mute**, lower **Level** and check the physical volume on your headphones. Use the arrow keys on the slider for 1 dB steps. Start a short passage, then release Mute at a low level. Playback and recording keep moving while muted. Windows may already have a short buffer of sound.
 3. Choose **Mono** to hear the average of left and right in both ears. If the vocal gets very quiet, inspect the source channels and polarity before changing the mix. **Reset level** returns to 0 dB while keeping Mute and Mono as set. The footer shows the current listening mode when the panel is closed.
 4. Use **Esc** to close the panel. During recording, **Space** or **Esc** stops and keeps the take. The panel can also be opened from the take editor. A new window starts in stereo at 0 dB. Opening another song in this window keeps your listening controls.

@@ -967,6 +967,65 @@ def verify_drafts(proof, report, decode, reference):
             "hardware": False}
 
 
+RECORDING_VIEWS = {
+    "Choose devices": (980, 640),
+    "Choose inputs": (980, 640),
+    "Listening output": (1280, 790),
+}
+
+
+def verify_equipment(proof, pair):
+    import struct
+    import zlib
+
+    equipment = pair.get("equipment")
+    if (type(equipment) is not dict or set(equipment) != {"input_channels", "output_only", "changed_mix"}
+            or type(equipment["input_channels"]) is not int or equipment["input_channels"] != 4
+            or equipment["output_only"] is not True or equipment["changed_mix"] is not False):
+        raise ValueError("Input selection or output-only listening affected the mix")
+    folder = proof / "Recording"
+    for project in ("Two inputs.nest", "Placed pair.nest"):
+        data = (folder / project).read_bytes()
+        for label in (b"Headphones", b"Four channel interface", b"Built-in microphone", b"Built-in speakers"):
+            if label in data:
+                raise ValueError(f"A local device entered {project}")
+    seen = set()
+    for view, dimensions in RECORDING_VIEWS.items():
+        pixels = (folder / (view + ".png")).read_bytes()
+        invalid = ValueError(f"Incorrect or damaged view of {view}")
+        if (len(pixels) < 57 or pixels[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+                or struct.unpack_from(">II", pixels, 16) != dimensions or pixels[24:29] != b"\x08\x02\0\0\0"):
+            raise invalid
+        cursor = 8
+        compressed = bytearray()
+        while cursor + 12 <= len(pixels):
+            length, kind = struct.unpack_from(">I4s", pixels, cursor)
+            end = cursor + 8 + length
+            if (end + 4 > len(pixels)
+                    or zlib.crc32(pixels[cursor + 4:end]) != struct.unpack_from(">I", pixels, end)[0]):
+                raise invalid
+            if kind == b"IDAT":
+                compressed.extend(pixels[cursor + 8:end])
+            cursor = end + 4
+            if kind == b"IEND":
+                if length or cursor != len(pixels):
+                    raise invalid
+                break
+        else:
+            raise invalid
+        width, height = dimensions
+        expected = (3 * width + 1) * height
+        decoder = zlib.decompressobj()
+        try:
+            rows = decoder.decompress(compressed, expected + 1)
+        except zlib.error as exc:
+            raise invalid from exc
+        if (not decoder.eof or decoder.unused_data or len(rows) != expected
+                or max(rows[::width * 3 + 1]) > 4 or hashlib.sha256(rows).digest() in seen):
+            raise invalid
+        seen.add(hashlib.sha256(rows).digest())
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -1227,6 +1286,7 @@ def main():
             or (proof / "Automation/Tidal Lines.nest").read_bytes()[:8] != b"TRACKN06"):
         raise ValueError("Backing level, block or wet return differs from expected samples")
     pair = report["recorded_pair"]
+    verify_equipment(proof, pair)
     if (pair["version"] != 7 or pair["placed_version"] != 3 or pair["hardware"] is not False
             or pair["source_rate"] != 44100 or pair["source_frames"] != 176400
             or pair["inputs"] != [2, 1] or not re.fullmatch("[0-9a-f]{64}", pair["dry_sha256"])
@@ -1383,6 +1443,8 @@ def main():
         shutil.copy2(proof / "Timing" / (view + ".png"), proof / (view + ".png"))
     for view in ["Keep a vocal draft", "Choose a version", "Resume the vocal"]:
         shutil.copy2(proof / "Drafts" / (view + ".png"), proof / (view + ".png"))
+    for view in RECORDING_VIEWS:
+        shutil.copy2(proof / "Recording" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -1393,9 +1455,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Keep a vocal draft": "Look for the draft name, hard cut, copy mode and reminder to save the project.",
-            "Choose a version": "Compare the linked single phrase and the independent version with two choices.",
-            "Resume the vocal": "Check the two green phrases, 5 ms fades and the separate Keep draft and Create track actions.",
+            "Choose devices": "Can you distinguish a Windows default from a specific input and headphones before confirming?",
+            "Choose inputs": "Check the input pair order, with channel 2 on the left and channel 1 on the right.",
+            "Listening output": "Can you change only the listening output while the monitor is muted, without checking a microphone?",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",

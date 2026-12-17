@@ -475,7 +475,7 @@ impl Studio {
             return;
         }
         self.start_audio(
-            self.listen.settings.play_window(&score, d.window()),
+            self.listen.path().play_window(&score, d.window()),
             Transport::Preview,
         );
     }

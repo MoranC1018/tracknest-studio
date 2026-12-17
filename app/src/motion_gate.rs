@@ -188,6 +188,7 @@ fn voice(r: &mut Rig) -> Result<(Id, String)> {
         output: "Silent rehearsal".into(),
         output_rate: RATE,
         output_channels: 2,
+        binding: None,
     });
     r.frame(vec![]);
     let rev = r.app.session.rev;

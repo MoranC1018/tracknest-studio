@@ -48,6 +48,19 @@ fn entire_track_passes_the_device_free_sink_without_copying_any_audio_or_path() 
     );
     assert_eq!(d["stream_matches_offline"], gaps == 0);
     assert!(d["max_lateness_us"].is_number() && d["late_callbacks"].is_number());
+    assert_eq!(d["period_us"], 10000);
+    let late = d["late_callbacks"].as_u64().unwrap();
+    let runs = d["late_runs"].as_u64().unwrap();
+    let longest = d["longest_late_run"].as_u64().unwrap();
+    if late == 0 {
+        assert_eq!((runs, longest), (0, 0));
+        assert!(d["first_late_callback"].is_null());
+    } else {
+        assert!((1..=late).contains(&runs) && (1..=late).contains(&longest));
+        assert!(runs * longest >= late);
+        let first = d["first_late_callback"].as_u64().unwrap();
+        assert!((1..=r["callbacks"].as_u64().unwrap()).contains(&first));
+    }
     assert!(d["clocked_ms"].as_u64().unwrap() >= 1000);
     for term in [
         "Unpublished",

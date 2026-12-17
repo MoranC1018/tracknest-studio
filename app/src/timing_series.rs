@@ -87,6 +87,7 @@ mod tests {
             output_rate: 48000,
             input_channels: 2,
             output_channels: 2,
+            binding: None,
         }
     }
     fn m(offset: i64) -> Measurement {

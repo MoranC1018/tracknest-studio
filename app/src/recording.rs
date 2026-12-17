@@ -574,6 +574,7 @@ mod input_routing {
             output_rate: 48000,
             input_channels: inputs,
             output_channels: 2,
+            binding: None,
         }
     }
     #[test]

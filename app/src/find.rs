@@ -34,6 +34,7 @@ enum Task {
     Wave(Tool),
     Faders,
     Monitor,
+    Equipment,
     AddBus,
     Route,
     Volume,
@@ -126,6 +127,7 @@ impl Studio {
         let group = block.is_some_and(|b| matches!(b.kind, Kind::Group { .. }));
         let at_song = self.scope() == 0;
         match task {
+            Equipment if self.active() => Some("Stop playback before choosing devices."),
             Wired if self.active() => Some("Stop playback before checking input timing."),
             Wired | Route | AddBus | Punch | Comp | Drafts | SongTempo if !at_song => {
                 Some("Go back to the song first.")
@@ -327,6 +329,7 @@ impl Studio {
                 self.select_wave_tool(tool);
             }
             Monitor => self.show_monitor(),
+            Equipment => self.choose_equipment(true),
             Faders | Route | AddBus => {
                 self.page = Page::Mixer;
                 self.routing.open = task != Faders;
@@ -372,6 +375,7 @@ impl Studio {
             && !self.closing
             && self.comp.is_none()
             && self.drafts.is_none()
+            && self.equipment.is_none()
             && self.drag.is_none()
             && self.grid.gesture.is_none()
     }

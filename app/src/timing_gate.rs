@@ -29,6 +29,7 @@ fn timing(r: &mut Rig, folder: &Path) -> Result<Vec<i64>> {
         output_rate: RATE,
         input_channels: 2,
         output_channels: 2,
+        binding: None,
     });
     press(r, "timing-back", false)?;
     press(r, "input-one", false)?;

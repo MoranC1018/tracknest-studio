@@ -396,6 +396,7 @@ fn completing_a_rehearsed_pass_reveals_comp_without_forgetting_the_mark() {
         input_channels: 1,
         output_rate: RATE,
         output_channels: 2,
+        binding: None,
     });
     r.frame(vec![]);
     r.press("punch-arrange").unwrap();

@@ -14,6 +14,7 @@ fn rig(n: u64) -> Rig {
         output_rate: 48000,
         input_channels: 2,
         output_channels: 2,
+        binding: None,
     });
     r.app.bars = n;
     r.frame(vec![]);

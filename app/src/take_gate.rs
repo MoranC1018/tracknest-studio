@@ -98,16 +98,23 @@ fn build(r: &mut Rig, folder: &Path) -> Result<(Id, String, Vec<[f32; 2]>)> {
     r.click(ruler + vec2(144. + 4. * 42., 12.));
     need(r.app.cursor() == BAR, "Cue failed to reach bar two")?;
     r.press("prepare")?;
-    r.app.checked_ports(device::Endpoints {
-        input: "Four channel interface".into(),
-        output: "Headphones".into(),
-        input_rate: INPUT,
-        output_rate: RATE,
-        input_channels: 4,
-        output_channels: 2,
-    });
-    r.frame(vec![]);
-    r.frame(vec![]);
+    r.app.simulate_equipment()?;
+    settle(r)?;
+    press(r, "choose-devices", false)?;
+    press(r, "port-input-2", false)?;
+    press(r, "port-output-2", false)?;
+    r.hit("port-input-picked-2")?;
+    r.hit("port-output-picked-2")?;
+    need(
+        r.app.rehearsal_devices()? == (None, false),
+        "A tentative choice changed a device",
+    )?;
+    r.screenshot(&folder.join("Choose devices.png"))?;
+    press(r, "ports-confirm", false)?;
+    need(
+        r.app.rehearsal_devices()? == (Some(4), true),
+        "A generated input or output was not selected",
+    )?;
     r.press("input-stereo")?;
     r.press("input-swap")?;
     need(!r.app.active(), "A device opened before the take")?;
@@ -258,11 +265,46 @@ pub(super) fn verify(folder: &Path) -> Result<Value> {
     fs::create_dir(folder).map_err(err)?;
     let mut r = Rig::new(980., 640.);
     let (take, hash, pair) = build(&mut r, folder)?;
+    let (input_channels, has_output) = r.app.rehearsal_devices()?;
+    need(has_output, "The output selection was lost during a take")?;
     let clip = place(&mut r, folder, take)?;
     let path = folder.join("Placed pair.nest");
     storage::save(&r.app.session.p, &path)?;
     let bytes = fs::read(&path).map_err(err)?;
-    let p = storage::open(&path)?;
+    // A fresh window has no physical selection from the saved song.
+    let mut reopened = Rig::new(1280., 790.);
+    reopened.app.launch_file(path.clone());
+    settle(&mut reopened)?;
+    reopened.app.simulate_equipment()?;
+    need(
+        reopened.app.rehearsal_devices()? == (None, false),
+        "A project selected equipment in a new window",
+    )?;
+    let before = serde_json::to_vec(&reopened.app.session.p).map_err(err)?;
+    press(&mut reopened, "monitor", false)?;
+    press(&mut reopened, "monitor-mute", false)?;
+    press(&mut reopened, "choose-output", false)?;
+    need(
+        reopened.hit("port-input-0").is_err(),
+        "An output check offered recording devices",
+    )?;
+    press(&mut reopened, "port-output-2", false)?;
+    reopened.hit("port-output-picked-2")?;
+    reopened.screenshot(&folder.join("Listening output.png"))?;
+    press(&mut reopened, "ports-confirm", false)?;
+    let output_only = reopened.app.rehearsal_devices()? == (None, true);
+    let (silent, health) = reopened.app.rehearse_monitor(480)?;
+    let p = reopened.app.session.p.clone();
+    let changed_mix = serde_json::to_vec(&p).map_err(err)? != before;
+    need(
+        output_only
+            && !changed_mix
+            && !reopened.app.session.dirty()
+            && health.delivered_frames == END_FRAME
+            && silent.iter().all(|f| *f == [0.; 2]),
+        "Changing output altered the session, input or monitor delivery",
+    )?;
+
     let channel = p.owner(clip).ok_or("No printed track")?.id;
     need(
         bytes.starts_with(b"TRACKN03")
@@ -302,7 +344,7 @@ pub(super) fn verify(folder: &Path) -> Result<Value> {
     )?;
     Ok(
         json!({"version":7,"placed_version":3,"source_rate":INPUT,"source_frames":pair.len(),"inputs":[2,1],"dry_sha256":hash,"recorded_start":START,
-    "manual_advance":TRIM,"printed_start":PLACED,"printed_length":PRINT,"frames":END_FRAME,"tempo":[96,120],"left_silence":[44100,88200],
+    "equipment":{"input_channels":input_channels,"output_only":output_only,"changed_mix":changed_mix},"manual_advance":TRIM,"printed_start":PLACED,"printed_length":PRINT,"frames":END_FRAME,"tempo":[96,120],"left_silence":[44100,88200],
     "sample_error":direct.max(block),"stem_error":sum,"hardware":false}),
     )
 }
@@ -314,9 +356,34 @@ mod tests {
         let target = std::env::temp_dir().join(format!("Tracknest-route-{}", Project::new().id));
         let result = verify(&target).unwrap_or_else(|e| panic!("{} {e}", target.display()));
         assert_eq!(result["printed_start"], 119640);
+        assert_eq!(result["equipment"]["input_channels"], 4);
+        assert_eq!(result["equipment"]["output_only"], true);
+        assert_eq!(result["equipment"]["changed_mix"], false);
+        for file in ["Choose devices.png", "Listening output.png"] {
+            assert!(
+                target.join(file).is_file(),
+                "Missing route evidence: {file}"
+            );
+        }
+        for file in ["Two inputs.nest", "Placed pair.nest"] {
+            let bytes = fs::read(target.join(file)).unwrap();
+            for name in [
+                "Four channel interface",
+                "Headphones",
+                "Built-in speakers",
+                "Built-in microphone",
+            ] {
+                assert!(
+                    !bytes.windows(name.len()).any(|w| w == name.as_bytes()),
+                    "Device name entered a portable project"
+                );
+            }
+        }
         assert!(result["stem_error"].as_f64().unwrap() < 2e-6);
         if let Some(folder) = std::env::var_os("TRACKNEST_CHANNEL_VIEWS") {
             for name in [
+                "Choose devices.png",
+                "Listening output.png",
                 "Choose inputs.png",
                 "Stereo take.png",
                 "Place take.png",

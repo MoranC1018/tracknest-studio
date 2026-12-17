@@ -53,6 +53,11 @@ mod edge_ui;
 #[path = "editor.rs"]
 mod editor;
 #[cfg(test)]
+#[path = "equipment_controls.rs"]
+mod equipment_controls;
+#[path = "equipment_ui.rs"]
+mod equipment_ui;
+#[cfg(test)]
 #[path = "export_control_tests.rs"]
 mod export_controls;
 #[path = "files.rs"]
@@ -332,6 +337,7 @@ use monitor_ui::Listening;
 
 pub struct Studio {
     listen: Listening,
+    equipment: Option<equipment_ui::Picker>,
     finder: Option<find::Finder>,
     focus_tempo: bool,
     header_mark: Option<(u32, egui::TextureHandle)>,
@@ -444,6 +450,7 @@ impl Studio {
             auto_revision: None,
             device: None,
             listen: Listening::default(),
+            equipment: None,
             held_take: None,
             discard_pending: false,
             transport: Transport::Song,
@@ -1015,7 +1022,7 @@ impl Studio {
                 self.silent_span = Some(window);
                 return;
             }
-            self.listen.settings.play_marked(&score, window)
+            self.listen.path().play_marked(&score, window)
         } else {
             let mut from = score.frame(self.view.at + cursor);
             if self.scope() != 0 && cursor == 0 {
@@ -1024,7 +1031,7 @@ impl Studio {
                 }
             }
             self.listen
-                .settings
+                .path()
                 .play_from_frame(&score, from, self.view.cycle.repeat)
         };
         self.reset_at = cursor;
@@ -1049,7 +1056,12 @@ impl Studio {
                     Transport::Timing => "Timing test. Input is temporary.",
                 })
             }
-            Err(e) => self.warn(e),
+            Err(e) => {
+                if matches!(mode, Transport::Recording | Transport::Timing) {
+                    self.invalidate_input();
+                }
+                self.warn(e)
+            }
         }
     }
     fn record(&mut self) {
@@ -1123,7 +1135,7 @@ impl Studio {
             self.silent_preview = Some(Box::new(p));
             return;
         }
-        self.start_audio(self.listen.settings.play(&p, tick), Transport::Preview)
+        self.start_audio(self.listen.path().play(&p, tick), Transport::Preview)
     }
     fn stop(&mut self, keep_take: bool) {
         let Some(mut d) = self.device.take() else {
@@ -1131,6 +1143,11 @@ impl Studio {
         };
         d.finish_output();
         let issue = d.error();
+        // Keep a partial capture but never carry timing or input approval
+        // through a broken stream. The chosen devices remain preferences.
+        if issue.is_some() {
+            self.invalidate_input();
+        }
         let origin = d.start;
         let passage = d.passage;
         let report = d.playback_report();
@@ -1271,6 +1288,9 @@ impl Studio {
             self.stop(true);
             if was_song {
                 self.view.cursor = self.reset_at;
+            }
+            if timed {
+                self.invalidate_input();
             }
             if timed && self.held_take.is_none() {
                 self.warn(

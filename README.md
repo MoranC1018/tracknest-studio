@@ -2,14 +2,14 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc26**
+**Windows x64 development source · 0.2.0-rc27**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
 ## Start a song
 
 1. Start the locally built **Tracknest.exe**.
-2. Choose **Record a line**, **Draw a pattern**, **Draw a beat** or **Import audio** on the blank timeline. Recording starts only after **Check devices** and **Start recording**. Put headphones on first.
+2. Choose **Record a line**, **Draw a pattern**, **Draw a beat** or **Import audio** on the blank timeline. Recording begins only with **Start recording**. Put headphones on first. Use **Check devices** for the Windows defaults or **Choose devices** to select a specific microphone and output.
 3. Choose **Arrange**. Drag a block onto a lane. Double-click it to edit its content. Use **File** to name the session and **Save** to create a portable `.nest` project.
 4. Balance channels in **Mixer**. In **Export**, use **Check master** to review loudness and peaks. Choose a stereo master, aligned stems, reusable blocks or a MIDI file.
 
@@ -21,7 +21,7 @@ Open **Examples/Restored phrase.nest** for a stereo take with a reversed left pa
 
 To lower a backing part between vocal lines, select a track in **Arrange** and press **A**. Try **Examples/Tidal Lines.nest**. Use **Bypass** to compare the level change as the rhythm enters. Track volume lanes require version 6, first supported in RC10.
 
-To keep two signals separate, choose **Check devices** and **Stereo pair**, then choose different inputs for left and right. Try **Examples/Two inputs.nest** without a microphone. Double-click **Take 01**, type **7.5** in **Input delay** and choose **Place take**. Check **Start frame** in Arrange. The expected value is **119640**. **Examples/Placed pair.nest** adds a left-only repair. Saving a recorded start before placement requires version 7, introduced in RC11.
+To keep two signals separate, confirm the devices and choose **Stereo pair**, then choose different inputs for left and right. Try **Examples/Two inputs.nest** without a microphone. Double-click **Take 01**, type **7.5** in **Input delay** and choose **Place take**. Check **Start frame** in Arrange. The expected value is **119640**. **Examples/Placed pair.nest** adds a left-only repair. Saving a recorded start before placement requires version 7, introduced in RC11.
 
 To combine two performances, open **Examples/Two performances.nest**. Select the first audio clip, Shift-click the second, then choose **Comp takes**. Drag across the second lane where you prefer that take. Compare **Hear main** and **Hear comp**, choose a fade and select **Create track**. **Examples/Morning Signal.nest** shows the editable result.
 

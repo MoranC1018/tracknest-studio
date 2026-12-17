@@ -96,6 +96,7 @@ fn perform(folder: &Path, window: &[f32], data: &[[f32; 2]]) -> Result<(Project,
         input_rate: HZ,
         output: "Silent rehearsal".into(),
         output_channels: 2,
+        binding: None,
         output_rate: RATE,
     });
     r.frame(vec![]);

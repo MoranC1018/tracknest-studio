@@ -66,7 +66,7 @@ pub(super) fn bars_field(ui: &mut Ui, value: &mut u64) -> egui::Response {
             .custom_parser(|s| s.split_whitespace().next()?.parse().ok()),
     )
 }
-fn select_input(ui: &mut Ui, side: &str, index: &mut usize, channels: usize) {
+pub(super) fn select_input(ui: &mut Ui, side: &str, index: &mut usize, channels: usize) {
     ui.label(side);
     ComboBox::from_id_salt(("input-port", side))
         .width(87.)
@@ -142,22 +142,18 @@ impl Studio {
         let check = ui.add_enabled(!self.active(), Button::new("Check devices"));
         self.mark("check-devices", check.rect);
         if check
-            .on_hover_text("Read the Windows default devices and channel counts. No stream opens.")
+            .on_hover_text("Check the chosen devices and channel counts without recording.")
             .clicked()
-            && !self.silent
         {
-            match device::endpoints() {
-                Ok(info) => {
-                    self.checked_ports(info);
-                    self.tell("Devices checked. The microphone is still off.")
-                }
-                Err(e) => {
-                    self.endpoint = None;
-                    self.input_route = capture::InputRoute::Mix;
-                    self.changed_io();
-                    self.warn(e)
-                }
-            }
+            self.inspect_pair();
+        }
+        let choose = ui.add_enabled(!self.active(), Button::new("Choose devices"));
+        self.mark("choose-devices", choose.rect);
+        if choose
+            .on_hover_text("Choose an input and output for this window. No sound or recording.")
+            .clicked()
+        {
+            self.choose_equipment(true);
         }
     }
     fn microphone(&mut self, ui: &mut Ui) {
@@ -212,7 +208,7 @@ impl Studio {
                     if preview.clicked() && !self.silent {
                         let res = self
                             .listen
-                            .settings
+                            .path()
                             .preview_passes(&self.session, plan.request());
                         self.start_audio(res, Transport::Preview);
                     }

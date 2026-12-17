@@ -18,7 +18,13 @@ impl Monitor {
     /// Called only by the acknowledged test button in the recording panel.
     pub(crate) fn check_cable(self, ports: &Endpoints, route: InputRoute) -> Result<Device> {
         let w = check(self, ports, route)?;
-        Device::start(self, &timing::score()?, w, Some((ports, route)), false)
+        Device::start(
+            self.on(None),
+            &timing::score()?,
+            w,
+            Some((ports, route)),
+            false,
+        )
     }
 }
 pub(crate) fn verified_return(
@@ -147,6 +153,7 @@ mod tests {
             output_rate: 48000,
             input_channels: 2,
             output_channels: 2,
+            binding: None,
         }
     }
     #[test]

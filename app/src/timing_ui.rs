@@ -100,7 +100,12 @@ impl Studio {
                 self.timing.testing = Some(route);
                 self.start_audio(Ok(d), Transport::Timing);
             }
-            Err(e) => self.reject_timing(e),
+            Err(e) => {
+                if !self.silent {
+                    self.invalidate_input();
+                }
+                self.reject_timing(e)
+            }
         }
     }
     pub(super) fn reject_timing(&mut self, reason: impl Into<String>) {
@@ -131,6 +136,7 @@ impl Studio {
         };
         if self.started.elapsed() > Duration::from_secs(12) {
             self.stop(false);
+            self.invalidate_input();
             self.reject_timing(
                 "Timing test timed out. Check both devices. Temporary input discarded.",
             );
@@ -148,6 +154,7 @@ impl Studio {
             return;
         };
         if let Some(e) = d.error() {
+            self.invalidate_input();
             self.reject_timing(e);
             return;
         }
@@ -222,8 +229,27 @@ impl Studio {
                         .on_hover_text(name);
                 });
             }
+            let input_count = p.input_channels;
+            let prior = self.input_route;
             ui.horizontal_wrapped(|ui| {
-                ui.label(self.input_route.title());
+                use crate::capture::InputRoute;
+                if input_count > 1 {
+                    if let InputRoute::Mono(mut selection) = self.input_route {
+                        super::editor::select_input(ui, "Return", &mut selection, input_count);
+                        self.input_route = InputRoute::Mono(selection);
+                    } else {
+                        ui.label(self.input_route.title());
+                        let one = ui
+                            .button("One input")
+                            .on_hover_text("Measure and record only the selected line input.");
+                        self.mark("input-one", one.rect);
+                        if one.clicked() {
+                            self.input_route = InputRoute::Mono(0);
+                        }
+                    }
+                } else {
+                    ui.label(self.input_route.title());
+                }
                 ui.separator();
                 let v = self.listen.settings;
                 ui.colored_label(
@@ -234,8 +260,13 @@ impl Studio {
                         format!("Monitor   {} dB", v.level_db)
                     },
                 );
-                hint(ui, "Choose channels in recording setup.");
+                if input_count > 1 {
+                    hint(ui, "More channels in recording setup.");
+                }
             });
+            if self.input_route != prior {
+                self.changed_io();
+            }
         }
         ui.add_space(4.);
         ui.separator();

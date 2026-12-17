@@ -56,6 +56,8 @@ mod health;
 mod monitor;
 #[path = "paced.rs"]
 pub(crate) mod paced;
+#[path = "ports.rs"]
+pub(crate) mod ports;
 pub use monitor::Monitor;
 #[cfg(test)]
 #[path = "monitor_tests.rs"]
@@ -649,6 +651,8 @@ pub struct Endpoints {
     pub output_rate: u32,
     pub input_channels: usize,
     pub output_channels: usize,
+    // Only a checked physical pair can arm an actual input stream.
+    pub(crate) binding: Option<Arc<ports::Pair>>,
 }
 impl Endpoints {
     pub fn check_route(&self, current: &Self, route: InputRoute) -> Result<()> {
@@ -664,50 +668,9 @@ pub(crate) struct InputView {
     pub route: InputRoute,
     pub lanes: Vec<(InputLevel, Vec<f32>)>,
 }
-/// Inspect only the default playback endpoint. Do not query the
-/// recording endpoint, create a stream or send a test signal.
-pub(crate) fn output_info() -> Result<String> {
-    let output = cpal::default_host()
-        .default_output_device()
-        .ok_or("No default speaker or headphone output.")?;
-    let cfg = output.default_output_config().map_err(err)?;
-    check_output(&cfg)?;
-    Ok(format!(
-        "{} Hz  /  {} ch  /  {}  /  {}",
-        cfg.sample_rate().0,
-        cfg.channels(),
-        cfg.sample_format(),
-        output.name().map_err(err)?
-    ))
-}
-fn check_output(cfg: &cpal::SupportedStreamConfig) -> Result<()> {
-    if !(8000..=192000).contains(&cfg.sample_rate().0) || cfg.channels() == 0 {
-        return Err("Unsupported speaker format".into());
-    }
-    match cfg.sample_format() {
-        SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16 | SampleFormat::I32 => Ok(()),
-        other => Err(format!("Unsupported playback format {other}")),
-    }
-}
-/// Explicit device inspection reads endpoint metadata only. No streams.
+/// Check both Windows defaults without opening either stream.
 pub fn endpoints() -> Result<Endpoints> {
-    let host = cpal::default_host();
-    let i = host
-        .default_input_device()
-        .ok_or("No default microphone. Check Windows sound settings.")?;
-    let o = host
-        .default_output_device()
-        .ok_or("No default output. Check Windows sound settings.")?;
-    let input = i.default_input_config().map_err(err)?;
-    let output = o.default_output_config().map_err(err)?;
-    Ok(Endpoints {
-        input: i.name().map_err(err)?,
-        output: o.name().map_err(err)?,
-        input_rate: input.sample_rate().0,
-        output_rate: output.sample_rate().0,
-        input_channels: input.channels() as usize,
-        output_channels: output.channels() as usize,
-    })
+    ports::Selection::default().check_devices()
 }
 fn input_buffer(
     rate: u32,
@@ -743,7 +706,12 @@ impl Drop for Device {
         self.finish_output()
     }
 }
-impl Monitor {
+/// Every playback action in a window uses the same checked output.
+pub(crate) struct OutputPath<'a> {
+    settings: Monitor,
+    output: Option<&'a ports::Chosen>,
+}
+impl OutputPath<'_> {
     pub fn play(self, p: &Project, at: u64) -> Result<Device> {
         self.play_from_frame(p, p.frame(at), false)
     }
@@ -772,6 +740,30 @@ impl Monitor {
     pub fn play_excerpt(self, p: &Project, span: Excerpt, tail: u64) -> Result<Device> {
         Device::start(self, p, Window::excerpt(p, span, tail)?, None, false)
     }
+    pub fn preview_passes(self, s: &crate::commands::Session, range: Punch) -> Result<Device> {
+        let plan = range.prepare(s)?;
+        Device::start(self, &s.p, Window::punch(plan), None, false)
+    }
+}
+impl Monitor {
+    pub(crate) fn on(self, output: Option<&ports::Chosen>) -> OutputPath<'_> {
+        OutputPath {
+            settings: self,
+            output,
+        }
+    }
+    pub fn play(self, p: &Project, at: u64) -> Result<Device> {
+        self.on(None).play(p, at)
+    }
+    pub fn play_marked(self, p: &Project, span: Excerpt) -> Result<Device> {
+        self.on(None).play_marked(p, span)
+    }
+    pub fn play_excerpt(self, p: &Project, span: Excerpt, tail: u64) -> Result<Device> {
+        self.on(None).play_excerpt(p, span, tail)
+    }
+    pub fn preview_passes(self, s: &crate::commands::Session, range: Punch) -> Result<Device> {
+        self.on(None).preview_passes(s, range)
+    }
     pub fn record(self, p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Device> {
         self.record_routed(p, at, bars, verified, InputRoute::Mix)
     }
@@ -786,7 +778,7 @@ impl Monitor {
         let (lead, duration) = record_range(p, at, bars)?;
         route.validate(verified.input_channels)?;
         Device::start(
-            self,
+            self.on(None),
             p,
             Window::new(p.frame(at), lead, Some(duration)),
             Some((verified, route)),
@@ -803,16 +795,12 @@ impl Monitor {
         let plan = range.prepare(s)?;
         route.validate(verified.input_channels)?;
         Device::start(
-            self,
+            self.on(None),
             &s.p,
             Window::punch(plan),
             Some((verified, route)),
             false,
         )
-    }
-    pub fn preview_passes(self, s: &crate::commands::Session, range: Punch) -> Result<Device> {
-        let plan = range.prepare(s)?;
-        Device::start(self, &s.p, Window::punch(plan), None, false)
     }
 }
 impl Device {
@@ -849,7 +837,7 @@ impl Device {
         Monitor::default().preview_passes(s, range)
     }
     fn start(
-        monitor: Monitor,
+        path: OutputPath<'_>,
         p: &Project,
         window: Window,
         confirmed: Option<(&Endpoints, InputRoute)>,
@@ -863,35 +851,18 @@ impl Device {
             passage,
             ..
         } = window;
-        let host = cpal::default_host();
-        let dev = host
-            .default_output_device()
-            .ok_or("No headphones or speakers available")?;
-        let cfg = dev.default_output_config().map_err(err)?;
+        let devices = ports::prepare(path.output, confirmed)?;
+        let (dev, cfg) = devices.output;
         let hz = cfg.sample_rate().0;
         let channels = cfg.channels() as usize;
-        check_output(&cfg)?;
         let pipe = Arc::new(Pipe::new(hz));
-        pipe.monitor(monitor);
+        pipe.monitor(path.settings);
         pipe.repeat.store(repeat, Release);
         let mut capture = None;
         let mut input = None;
-        if let Some((verified, route)) = confirmed {
-            let mic = host
-                .default_input_device()
-                .ok_or("Microphone unavailable")?;
-            let conf = mic.default_input_config().map_err(err)?;
+        if let Some(((mic, conf), route)) = devices.input {
             let rate = conf.sample_rate().0;
             let count = conf.channels() as usize;
-            let current = Endpoints {
-                input: mic.name().map_err(err)?,
-                output: dev.name().map_err(err)?,
-                input_rate: rate,
-                output_rate: hz,
-                input_channels: count,
-                output_channels: channels,
-            };
-            verified.check_route(&current, route)?;
             let cap = Arc::new(input_buffer(
                 rate,
                 count,
@@ -1030,6 +1001,11 @@ impl Device {
                 || self.pipe.eof.load(Acquire) && self.pipe.queue.is_empty(),
                 |c| c.done(),
             )
+    }
+    #[cfg(test)]
+    pub(crate) fn disconnect_fixture(&self) {
+        assert!(self.input.is_none() && self.output.is_none());
+        self.pipe.failed.store(true, Release);
     }
     /// A deterministic, partial mono input for the silent verification window.
     /// No host, endpoint, input stream or output stream is constructed here.

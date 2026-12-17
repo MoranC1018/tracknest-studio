@@ -20,6 +20,7 @@ fn setup() -> Rig {
         output: "Silent output".into(),
         input_channels: 2,
         output_channels: 2,
+        binding: None,
         input_rate: 44100,
         output_rate: 48000,
     });
