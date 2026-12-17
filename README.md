@@ -2,7 +2,7 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc13**
+**Windows x64 development source · 0.2.0-rc14**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
@@ -26,6 +26,8 @@ To keep two signals separate, choose **Check devices** and **Stereo pair**, then
 To combine two performances, open **Examples/Two performances.nest**. Select the first audio clip, Shift-click the second, then choose **Comp takes**. Drag across the second lane where you prefer that take. Compare **Hear main** and **Hear comp**, choose a fade and select **Create track**. **Examples/Morning Signal.nest** shows the editable result.
 
 To sing another version of a line, select a vocal in **Arrange** and choose **Punch in**. Drag across the waveform and choose the number of passes. **Hear guide** previews the backing with the microphone off. New passes start muted and selected alongside the original. Open **Examples/Morning Signal passes.nest** to try choosing an alternative without recording. **Examples/Morning Signal punch.nest** uses the middle of Pass 02.
+
+To send a take, select it in **Arrange**, then choose **Export → Blocks and groups → Selected clips**. A muted take stays silent unless you choose **Unmute for these files only**. To send a section of the mix, choose a stereo master or aligned stems and select **Time range**. Use the selected clips as boundaries or type exact times.
 
 ## Audio and project formats
 

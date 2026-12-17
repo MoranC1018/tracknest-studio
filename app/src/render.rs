@@ -4,6 +4,25 @@ use looproom_instruments::{preset, Voice};
 use looproom_mixer::{polarity, Compressor, Delay, Eq, Fader, Meter, Pan, Stereo};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Excerpt {
+    /// Inclusive start and exclusive end in 48 kHz song frames.
+    pub start: u64,
+    pub end: u64,
+}
+
+impl Excerpt {
+    pub(crate) fn length(self, limit: u64, tail: u64) -> Result<u64> {
+        if self.start >= self.end || self.end > limit {
+            return Err("Set In before Out, within the length of the song.".into());
+        }
+        if tail > 60 * u64::from(RATE) || self.end.checked_add(tail).is_none() {
+            return Err("Choose an effect tail up to one minute.".into());
+        }
+        Ok(self.end - self.start + tail)
+    }
+}
+
 pub fn amp(db: f32) -> f32 {
     if db <= -90. {
         0.
@@ -259,6 +278,24 @@ impl Renderer {
     pub fn new(p: &Project, tail: u64) -> Result<Self> {
         Self::build(p, tail, false, None)
     }
+    /// Keep the original timeline and process pre-roll in the worker. Trimming
+    /// the source clips would shift fades, delay history and note phases.
+    pub(crate) fn excerpt(p: &Project, span: Excerpt, tail: u64) -> Result<Self> {
+        let mut r = Self::new(p, 0)?;
+        span.length(r.end, tail)?;
+        r.end = span.end + tail;
+        r.events
+            .truncate(r.events.partition_point(|e| e.start < span.end));
+        if tail > 0 {
+            for e in &mut r.events {
+                match &e.sound {
+                    Sound::Synth(_) => e.off = e.off.min(span.end),
+                    Sound::Classic(_) | Sound::Audio { .. } => e.until = e.until.min(span.end),
+                }
+            }
+        }
+        Ok(r)
+    }
     /// Isolated block renders start at the item's audible boundary without song-length pre-roll.
     pub fn isolated(p: &Project, tail: u64) -> Result<Self> {
         Self::build(p, tail, true, None)
@@ -284,6 +321,9 @@ impl Renderer {
         }
         for (index, t) in p.tracks.iter().enumerate() {
             for c in &t.clips {
+                // Even muted groups reserve the time of their earliest locked
+                // child. Muting must not shorten or shift an isolated file.
+                plan.first = c.locks.values().copied().fold(plan.first, u64::min);
                 plan.clip(index, c, c.at, &c.locks, "", &[])?;
             }
         }

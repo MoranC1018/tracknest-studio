@@ -26,8 +26,13 @@ mod channel_ui;
 mod comp_ui;
 #[path = "console.rs"]
 mod console;
+#[path = "delivery.rs"]
+mod delivery;
 #[path = "editor.rs"]
 mod editor;
+#[cfg(test)]
+#[path = "export_control_tests.rs"]
+mod export_controls;
 #[path = "files.rs"]
 mod files;
 #[path = "punch_ui.rs"]
@@ -264,7 +269,7 @@ enum Outcome {
     Repaired(crate::repair::Prepared),
     Finished(String),
     Rescued(PathBuf),
-    Measured(u64, bool, formats::MasterCheck),
+    Measured(u64, delivery::MasterScope, formats::MasterCheck),
     Relink(String, Asset),
 }
 pub struct Studio {
@@ -315,7 +320,8 @@ pub struct Studio {
     held: BTreeMap<Id, f32>,
     sound: String,
     render_mode: ExportKind,
-    master_check: Option<(u64, bool, formats::MasterCheck)>,
+    delivery: delivery::Options,
+    master_check: Option<(u64, delivery::MasterScope, formats::MasterCheck)>,
     tail: bool,
     folder_name: String,
     advanced: bool,
@@ -375,6 +381,7 @@ impl Studio {
             held: BTreeMap::new(),
             sound: "soft-keys".into(),
             render_mode: ExportKind::Audio(Output::Master),
+            delivery: Default::default(),
             master_check: None,
             tail: true,
             folder_name: "Tracks".into(),

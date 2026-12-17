@@ -360,12 +360,12 @@ impl Studio {
             }
         }
         if let Some(at) = m.peak_frame {
-            let x = rect.left() + rect.width() * at as f32 / m.frames as f32;
+            let x = rect.left() + rect.width() * (at - m.start_frame) as f32 / m.frames as f32;
             painter.vline(x, rect.y_range(), Stroke::new(1.5_f32, GOLD));
         }
         if let Some(pos) = response.hover_pos() {
             let t = ((pos.x - rect.left()) / rect.width()).clamp(0., 1.);
-            let at = (m.frames.saturating_sub(1) as f64 * t as f64).round() as u64;
+            let at = m.start_frame + (m.frames.saturating_sub(1) as f64 * t as f64).round() as u64;
             painter.vline(pos.x, rect.y_range(), Stroke::new(1_f32, TEXT));
             if response.clicked() {
                 self.go_to_measurement(at);
@@ -396,8 +396,9 @@ impl Studio {
         ui.separator();
         ui.horizontal_wrapped(|ui|{
             let button=ui.add_enabled(enabled,Button::new("Check master"))
-                .on_hover_text("Measure the full song before dither and include your release setting. No speaker playback or level changes.");
+                .on_hover_text("Measure this song or range before dither with the current release setting. No speaker playback or level changes.");
             self.mark("check-master",button.rect);
+            if button.has_focus(){self.mark("check-master-focus",button.rect);}
             if button.clicked(){self.check_master();}
             if let Some(reading)=self.current_check(){
                 hint(ui,format!("{} measured",time(reading.frames)));
@@ -445,10 +446,10 @@ impl Studio {
     pub(super) fn export_panel(&mut self, ui: &mut Ui) {
         let populated = self.session.p.tracks.iter().any(|t| !t.clips.is_empty());
         let offline = self.session.p.offline_count();
-        let duration = self.session.p.frame(self.session.p.length(0));
+        let duration = self.session.p.song_frames();
         egui::ScrollArea::vertical().id_salt("export").show(ui, |ui| {
             ui.heading("Export");
-            hint(ui,format!("{}   /   {} tracks   /   {}   /   48 kHz",self.session.p.name,self.session.p.tracks.len(),time(duration)));
+            hint(ui,format!("{}   /   {}   /   {}   /   48 kHz",self.session.p.name,plural(self.session.p.tracks.len(),"track"),time(duration)));
             ui.add_space(8.);
             ui.columns(2,|cols|{
                 cols[0].vertical(|ui|{
@@ -470,22 +471,26 @@ impl Studio {
                         }
                         let choice=ui.radio_value(&mut self.render_mode,mode,RichText::new(label).strong());
                         self.mark(format!("export-{key}"),choice.rect);
-                        if choice.changed()&&!folder.is_empty(){self.folder_name=folder.to_string();}
+                        if choice.changed(){
+                            self.delivery.include_muted=false;
+                            if !folder.is_empty(){self.folder_name=folder.to_string();}
+                        }
                         hint(ui,help);
                     }
                 });
                 let bundle=self.render_mode.extension().is_none();
                 card().show(&mut cols[1],|ui|{
                     ui.set_min_width(ui.available_width());
-                    overline(ui,"SETTINGS");
+                    let mut valid=populated&&offline==0;
+                    if ui.ctx().screen_rect().height() < 745. {ui.spacing_mut().item_spacing.y=3.;}else{overline(ui,"SETTINGS");}
                     if let ExportKind::Audio(mode)=self.render_mode{
-                        let tail=ui.checkbox(&mut self.tail,"Include two seconds of release and delay");
-                        self.mark("export-tail",tail.rect);
+                        valid &= self.delivery_choices(ui,mode,duration,valid);
                         if bundle {
                             ui.label("New folder");
                             ui.text_edit_singleline(&mut self.folder_name);
                             hint(ui,"The JSON manifest lists IDs, start times and tempo points.");
                         }
+                        if ui.ctx().screen_rect().height()>=745. || bundle {
                         ui.separator();
                         hint(ui,match mode{
                             Output::Master|Output::Float=>"Includes the shared delay and master fader.",
@@ -493,17 +498,18 @@ impl Studio {
                             Output::Stems=>"Sum all tracks and the wet return once. Apply the master gain after summing.",
                             Output::Blocks=>"Each group includes its internal mix. The parent track is bypassed.",
                             Output::Explode=>"Each clip plays before parent channels and shared group effects."
-                        });
+                        });}
                     }else{
-                        hint(ui,"Audio, effects and instrument sounds stay in your .nest project.");
+                        hint(ui,"Whole song. Audio, effects and instrument sounds stay in your .nest project.");
                     }
                     if !bundle && self.render_mode!=ExportKind::Midi {
-                        self.master_panel(ui,populated&&offline==0);
+                        self.master_panel(ui,valid);
                     }
                     ui.add_space(10.);
                     let name=if bundle{"Choose parent folder"}else{"Choose destination"};
-                    let button=ui.add_enabled(populated&&offline==0,Button::new(RichText::new(name).strong().color(BASE)).fill(MINT).min_size(vec2(ui.available_width().min(202.),36.)));
+                    let button=ui.add_enabled(valid,Button::new(RichText::new(name).strong().color(BASE)).fill(MINT).min_size(vec2(ui.available_width().min(202.),36.)));
                     self.mark("export-destination",button.rect);
+                    if valid {self.mark("export-ready",button.rect);}
                     if button.clicked(){self.export()}
                     if !populated{hint(ui,"Drag a block onto the timeline to enable export.")}
                     if offline>0{ui.colored_label(CORAL,"Restore missing media before exporting.");}

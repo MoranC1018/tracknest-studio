@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc14
+
+1. Open **Morning Signal punch.nest**, fit the song and select the muted **Pass 02** on its own track. In **Export → Blocks and groups → Selected clips**, check the silence warning. Enable **Unmute for these files only**, turn off the tail, then **Hear clip** and export. Expect one 150,013-frame stereo file starting at song frame 90,017. Recheck that the take stays muted in Arrange. Change selection and confirm the override clears.
+2. Choose **FLAC** and **Time range**. Enter frames **110003** to **214015**. Tab to **Check master**, press Enter and use **Go to peak**. Return to Export and compare the passage with the song across its tempo change. Check both a hard ending and the two-second decay. Listen for a later syllable leaking into the tail.
+3. With decay off, export 24-bit WAV, FLAC, float WAV and **Aligned stems**. Expect 104,012 frames per file and the same samples as the corresponding full-song cuts. Sum seven direct stems plus one wet return, then apply the master trim. Inspect placement, tempo and range metadata. Try Out before In, a cancelled destination and an existing folder. Keep previous files intact.
+4. Open a linked group from the timeline, select a child and export just that occurrence. Repeat on the other linked use. Compare stable filenames, offsets and audible content. Confirm the results for an intact muted parent and for separate children. Test the native destination dialog and listen on headphones before accepting the build.
+
 ## Changes to check in 0.2.0-rc13
 
 1. Open **Morning Signal passes.nest**. Select **Take 01** and **Punch in**. Drag backwards across the first tempo change. Set In to **90017** and Out to **240030** with Frames enabled. Choose **Backing** and three passes. Use **Hear guide** on headphones. Verify a single lead-in, the selected voice dropping out, the remaining music and the hard repeat. The mic must stay off.

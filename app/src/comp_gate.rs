@@ -50,7 +50,7 @@ pub(super) fn line(rate: u32, alternate: bool) -> Vec<f32> {
         })
         .collect()
 }
-pub(super) fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
+pub(crate) fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
     for pressed in [true, false] {
         r.frame(vec![Event::Key {
             key,
@@ -61,7 +61,7 @@ pub(super) fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
         }]);
     }
 }
-pub(super) fn type_in(r: &mut Rig, field: &str, value: &str) -> Result<()> {
+pub(crate) fn type_in(r: &mut Rig, field: &str, value: &str) -> Result<()> {
     r.press(field)?;
     key(r, Key::A, Modifiers::COMMAND);
     r.frame(vec![Event::Text(value.into())]);

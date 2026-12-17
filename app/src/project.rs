@@ -473,6 +473,16 @@ impl Project {
         }
         end
     }
+    /// Last exclusive arrangement frame before an optional effect tail.
+    /// Includes silent and muted placements so aligned files keep their length.
+    pub fn song_frames(&self) -> u64 {
+        self.tracks
+            .iter()
+            .flat_map(|t| &t.clips)
+            .map(|c| self.end_frame(c, c.at, &c.locks, ""))
+            .max()
+            .unwrap_or(0)
+    }
     pub fn visible_ticks(&self, c: &Placement) -> (u64, u64) {
         let b = &self.blocks[&c.block];
         let start = if b.is_audio() {

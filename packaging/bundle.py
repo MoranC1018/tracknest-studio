@@ -132,6 +132,9 @@ def verify_masters(proof, report):
     punches = decode(proof / "Punch/Delivery.wav")
     if len(punches) != 6*384000 or punches != decode(proof / "Punch/Delivery.flac"):
         raise ValueError("The punch-in comp differs in 24-bit WAV and FLAC")
+    phrase = decode(proof / "Excerpts/Phrase.wav")
+    if phrase != punches[6*110003:6*214015] or phrase != decode(proof / "Excerpts/Phrase.flac"):
+        raise ValueError("The excerpt differs from the full master at its original offset")
     recorded = decode(proof / "Recording/Delivery.wav")
     if len(recorded) != 6*336000 or recorded != decode(proof / "Recording/Delivery.flac"):
         raise ValueError("The corrected stereo take differs in 24-bit WAV and FLAC")
@@ -157,6 +160,7 @@ def verify_masters(proof, report):
             "recorded_pcm_s24le_sha256": hashlib.sha256(recorded).hexdigest(),
             "comp_pcm_s24le_sha256": hashlib.sha256(comp).hexdigest(),
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
+            "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
             "integrated_lufs": lufs, "true_peak_dbtp": dbtp,
             "loudness_tolerance_lu": 0.2, "true_peak_tolerance_db": 0.3}
@@ -323,6 +327,18 @@ def main():
         raise ValueError("Punch timing, pass retention or edited delivery changed")
     for view in ["Choose range", "Third pass", "Recordings", "Punch comp"]:
         shutil.copy2(proof / "Punch" / (view+".png"),proof / (view+".png"))
+    clips = report["excerpts"]
+    if (clips["hardware"] is not False or clips["keyboard"] is not True
+            or clips["pcm_match"] is not True or clips["monitor_match"] is not True
+            or clips["source_preserved"] is not True or clips["tempo"] != [96,120]
+            or clips["start"] != 110003 or clips["end"] != 214015 or clips["frames"] != 104012
+            or clips["source_start"] != 90017 or clips["dry_frames"] != 150013
+            or clips["stems"] != 8 or clips["wet"] != 1
+            or not 0 <= clips["sample_error"] < 2e-6 or not 0 <= clips["stem_error"] < 2e-6
+            or clips["measured"]["start_frame"] != 110003 or clips["measured"]["frames"] != 104012):
+        raise ValueError("Selected take, start frame or measured excerpt changed")
+    for view in ["Selected take", "Measure passage", "Aligned passage"]:
+        shutil.copy2(proof / "Excerpts" / (view+".png"),proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -333,10 +349,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Choose range": "Check the wave selection, exact punch points, three passes, backing lead-in and explicit mic start.",
-            "Third pass": "Compare the pass and total clocks. Confirm the partial third pass and independent stereo meters.",
-            "Recordings": "Check the unchanged lead, muted alternatives, tempo change and selection for comping.",
-            "Punch comp": "Verify that all four rows stay distinct. Follow Pass 02 from its waveform to the chosen phrase and both joins.",
+            "Selected take": "Check that Pass 02 is selected and can be heard and printed while muted in the song.",
+            "Measure passage": "Check the frame fields, duration, peak marker and master measurements at the tempo change.",
+            "Aligned passage": "Check the compact stem settings, shared return policy and destination button.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",

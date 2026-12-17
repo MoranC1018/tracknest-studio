@@ -42,7 +42,7 @@ pub(super) fn render(mut r: Renderer, file: File, cancel: &AtomicBool) -> Result
     let mut dst = BufWriter::new(file);
     let header_size = header.count_bits() / 8;
     dst.write_all(&vec![0; header_size]).map_err(err)?;
-    let mut dither = Dither::new();
+    let mut dither = Dither::at(r.cursor);
     let mut pcm = Vec::with_capacity(BLOCK * 2);
     let mut number = 0;
     while r.cursor < r.end {

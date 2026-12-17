@@ -222,8 +222,8 @@ impl Studio {
                         ))
                     }
                 }
-                Ok(Outcome::Measured(state, tail, reading)) => {
-                    self.master_check = Some((state, tail, reading));
+                Ok(Outcome::Measured(state, scope, reading)) => {
+                    self.master_check = Some((state, scope, reading));
                     if self.current_check().is_some() {
                         self.tell("Master measured before dither. All levels are unchanged.")
                     } else {
@@ -592,28 +592,33 @@ impl Studio {
         }
         let p = self.session.p.clone();
         let state = self.session.state;
-        let tail = self.tail;
+        let scope = self.master_scope();
         self.launch("Checking master", false, true, move |cancel| {
-            let reading =
-                formats::measure_master(&p, if tail { RATE as u64 * 2 } else { 0 }, cancel)?;
-            Ok(Outcome::Measured(state, tail, reading))
+            let reading = match scope {
+                (Some(span), tail) => formats::measure_range(&p, span, tail, cancel)?,
+                (None, tail) => formats::measure_master(&p, tail, cancel)?,
+            };
+            Ok(Outcome::Measured(state, scope, reading))
         });
     }
     pub(crate) fn current_check(&self) -> Option<formats::MasterCheck> {
         self.master_check
             .as_ref()
-            .filter(|(state, tail, _)| *state == self.session.state && *tail == self.tail)
+            .filter(|(state, scope, _)| {
+                *state == self.session.state && *scope == self.master_scope()
+            })
             .map(|(_, _, m)| m.clone())
     }
     pub(super) fn export(&mut self) {
         if self.silent || self.recording() {
             return;
         }
-        let p = self.session.p.clone();
-        let mode = self.render_mode;
-        let tail = if self.tail { RATE as u64 * 2 } else { 0 };
-        let file = match mode.extension() {
-            Some(ext) => match pick_save(&p.name, ext) {
+        let mut name = self.session.p.name.clone();
+        if self.delivery.range.is_some() && self.render_mode != ExportKind::Midi {
+            name.push_str(" - excerpt");
+        }
+        let file = match self.render_mode.extension() {
+            Some(ext) => match pick_save(&name, ext) {
                 Ok(path) => path,
                 Err(e) => {
                     self.warn(e);
@@ -641,6 +646,36 @@ impl Studio {
             }
         };
         let Some(path) = file else { return };
+        self.export_to(path)
+    }
+    /// Shared with the interaction checks after a destination is chosen.
+    pub(crate) fn export_to(&mut self, path: PathBuf) {
+        if self.recording() {
+            return;
+        }
+        let mode = self.render_mode;
+        let (items, span, tail) = match mode {
+            ExportKind::Audio(o @ (Output::Blocks | Output::Explode)) => {
+                let selection = match self.item_scope(o) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        self.warn(e);
+                        return;
+                    }
+                };
+                (
+                    selection,
+                    None,
+                    if self.tail { 2 * u64::from(RATE) } else { 0 },
+                )
+            }
+            ExportKind::Audio(_) => {
+                let (span, tail) = self.master_scope();
+                (None, span, tail)
+            }
+            ExportKind::Midi => (None, None, 0),
+        };
+        let p = self.session.p.clone();
         self.launch(
             "Rendering locally",
             false,
@@ -652,7 +687,15 @@ impl Studio {
                         format!("MIDI notes and tempo exported to {}", path.display())
                     }
                     ExportKind::Audio(output) => {
-                        let result = formats::export(&p, &path, output, tail, cancel)?;
+                        let result = if let Some((paths, unmute)) = items {
+                            formats::export_selected(
+                                &p, &path, output, &paths, unmute, tail, cancel,
+                            )?
+                        } else if let Some(w) = span {
+                            formats::export_range(&p, &path, output, w, tail, cancel)?
+                        } else {
+                            formats::export(&p, &path, output, tail, cancel)?
+                        };
                         format!(
                             "{} file(s) written to {} · sample peak {:.1} dBFS",
                             result.files,

@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc14 | Private Windows x64 candidate | 17 December 2026
+
+- Export a selected take, individual nested clips or a whole group. Audition one file and optionally unmute it for export while keeping the song unchanged.
+- Choose a time range for WAV, FLAC and aligned stems. Use the selection, type exact frames, hear the transition and check its loudness. Keep a hard cut or let instruments and effects decay for two seconds.
+- Keep the original dither, automation and delay history when cutting a passage. Preserve muted parent choices in constituent files and the earliest locked vocal in a muted group. Record exact placement and range details in the folder manifest.
+- Reopen the generated vocal arrangement and check the chosen take and full transition against the original source and complete mix. Native file choosers, live devices and listening still require hands-on review.
+
 ## 0.2.0-rc13 | Private Windows x64 candidate | 17 December 2026
 
 - Use **Punch in** on a song recording or **Punch / repeat** from Create. Drag a range, snap to beats or type exact boundaries. Rehearse a four-click or backing lead-in and record up to eight passes with one explicit start.

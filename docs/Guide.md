@@ -164,13 +164,28 @@ Use **Mixer** for level, pan, mute, solo and polarity. Peak readings are sample 
 | Constituent blocks | One file per group child placement, excluding parent processing |
 | MIDI | Instrument note starts, ends, velocities and the tempo map. Audio, effects and sound design stay in the project |
 
-Choose **Export** and select a stereo master. **Check master** measures the complete song before dither with the selected tail, without opening a device or changing levels. The readings show integrated loudness in LUFS, the highest recorded sample in dBFS and an estimate of the reconstructed waveform peak in dBTP. A dash indicates silence or insufficient audio for an integrated reading. If the true peak reaches 0 dBTP, lower the master fader for headroom. Make an edit or change the tail and check again.
+### Send one take or a group
 
-The waveform shows the stereo mix before dither. Click it to seek in **Arrange**. **Go to peak** locates the largest individual sample. **First clip** locates the first sample at or above 0 dBFS. The cursor uses the nearest song tick. A peak in an optional release tail takes you to the song end. Returning to the song from a group exits the group view.
+1. Select a clip in **Arrange**. Shift-click to add more. To choose a specific child, double-click the group on the song timeline and select the child there.
+2. Choose **Export → Blocks and groups → Selected clips**. A group produces one file. **Constituent blocks** produces the individual files instead. A clip keeps its own trim, gain, pan and fades. The surrounding track mixer is bypassed.
+3. A muted placement prints as silence. To send a muted alternate, enable **Unmute for these files only**. For a single file, use **Hear clip** to check it. The override leaves the project untouched. The mix inside an intact group still applies.
+4. Turn off the two-second tail to keep the exact clip length. Give the folder a new name and choose its parent.
+
+### Send a section of the mix
+
+Select a stereo master or **Aligned stems**, then choose **Time range**. If clips are selected, their earliest start and latest end give the initial boundaries. Choose **Use selected bounds** to refresh them. All audible parts of the song inside this interval contribute to the mix. To export just the individual clips, use **Selected clips** instead.
+
+Drag **In** and **Out** or click to type minutes and seconds. **Frames** switches to exact 48 kHz song positions. The first frame is included and Out is the first frame left out. **Hear range** previews the cut. A late start can take time while earlier notes and effects are processed. For a natural ending, let notes and effects ring for two seconds. This stops recordings at Out and releases sustained instruments without starting the next phrase. Choose **Whole song** to restore a complete mix. MIDI always exports the song.
+
+### Check the master
+
+Choose **Export** and select a stereo master. **Check master** measures the chosen song or time range before dither with the selected tail, without opening a device or changing levels. The readings show integrated loudness in LUFS, the highest recorded sample in dBFS and an estimate of the reconstructed waveform peak in dBTP. A dash indicates silence or insufficient audio for an integrated reading. If the true peak reaches 0 dBTP, lower the master fader for headroom. Make an edit or change the tail and check again.
+
+The waveform shows the stereo mix before dither. Click it to seek in **Arrange**. **Go to peak** locates the largest individual sample. **First clip** locates the first sample at or above 0 dBFS. The cursor uses the nearest song tick. Markers use absolute song time. A marker beyond the song takes you to its end. Returning to the song from a group exits the group view.
 
 Use **Choose destination** to write the file. Both 24-bit options stop at a sample peak of 0 dBFS or higher. Lower the master fader to leave headroom. The float WAV preserves overs for further work. MP3, M4A and Ogg are import formats.
 
-Choose a new folder name for stems or blocks. The version 2 manifest records IDs, start times and tempo context. An audio source region uses native sample frames, an exclusive end frame and speed. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
+Choose a new folder name for stems or blocks. The manifest records IDs, start times and tempo context. Whole-song folders use version 2. Selected files and range stems use version 3. It lists the placement paths and mute choices or the exact interval and total frames including the tail. An audio source region uses native sample frames, an exclusive end frame and speed. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
 
 ## Save, recover and open by double-click
 

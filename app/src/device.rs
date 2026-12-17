@@ -4,7 +4,7 @@ use crate::{
     capture::{Capture, InputLevel, InputRoute},
     project::*,
     punch::{input_frame, Lead, Prepared, Punch},
-    render::Renderer,
+    render::{Excerpt, Renderer},
 };
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
@@ -373,6 +373,7 @@ struct Window {
     lead: u64,
     duration: Option<u64>,
     passage: Option<Prepared>,
+    excerpt: Option<(Excerpt, u64)>,
 }
 impl Window {
     fn new(start: u64, lead: u64, duration: Option<u64>) -> Self {
@@ -380,6 +381,7 @@ impl Window {
             start,
             lead,
             duration,
+            excerpt: None,
             passage: None,
         }
     }
@@ -389,10 +391,20 @@ impl Window {
             lead: plan.lead(),
             duration: Some(plan.duration()),
             passage: Some(plan),
+            excerpt: None,
         }
     }
+    fn excerpt(p: &Project, span: Excerpt, tail: u64) -> Result<Self> {
+        p.validate()?;
+        let frames = span.length(p.song_frames(), tail)?;
+        let mut w = Self::new(span.start, 0, Some(frames));
+        w.excerpt = Some((span, tail));
+        Ok(w)
+    }
     fn adapter(self, p: &Project, hz: u32, pipe: &Pipe) -> Result<Option<Adapter>> {
-        let (mut r, start) = if let Some(plan) = self.passage {
+        let (mut r, start) = if let Some((span, tail)) = self.excerpt {
+            (Renderer::excerpt(p, span, tail)?, span.start)
+        } else if let Some(plan) = self.passage {
             let start = if plan.range.lead == Lead::Backing {
                 self.start - self.lead
             } else {
@@ -427,6 +439,24 @@ impl Window {
         source.passage = self.passage;
         Ok(Some(source))
     }
+}
+
+/// Use the production output queue and converter, without opening a device.
+pub fn rehearse_excerpt(
+    p: &Project,
+    span: Excerpt,
+    tail: u64,
+    hz: u32,
+    buffer: usize,
+) -> Result<Vec<Stereo>> {
+    if !(8000..=192000).contains(&hz) || span.end.saturating_add(tail) > u64::from(RATE) * 180 {
+        return Err("Use a supported rate inside the first three minutes of the rehearsal.".into());
+    }
+    let source = Window::excerpt(p, span, tail)?
+        .adapter(p, hz, &Pipe::new(hz))?
+        .ok_or("Preview stopped")?;
+    let count = source.count;
+    drain(source, hz, buffer, count, false)
 }
 
 /// Check the same bounded guide through the actual render worker's adapter
@@ -581,6 +611,9 @@ impl Device {
         )
     }
 
+    pub fn play_excerpt(p: &Project, span: Excerpt, tail: u64) -> Result<Self> {
+        Self::start(p, Window::excerpt(p, span, tail)?, None, false)
+    }
     pub fn record(p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Self> {
         Self::record_routed(p, at, bars, verified, InputRoute::Mix)
     }
@@ -626,6 +659,7 @@ impl Device {
             lead,
             duration,
             passage,
+            ..
         } = window;
         let host = cpal::default_host();
         let dev = host

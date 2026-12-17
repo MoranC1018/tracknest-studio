@@ -2,12 +2,18 @@
 //! exports intentionally exclude master processing and the count-in.
 #[path = "lossless.rs"]
 mod lossless;
+#[path = "selection.rs"]
+mod selection;
 pub use crate::midi::{read_midi, write_midi};
+pub use crate::render::Excerpt;
 use crate::{
     project::*,
     render::Renderer,
     storage::{self, staged},
 };
+pub use selection::selected_bounds;
+use selection::{items, Selection};
+pub(crate) use selection::{preview_item, selection_info, SelectionInfo};
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},
@@ -136,8 +142,21 @@ fn put(w: &mut Writer, s: [f32; 2]) -> Result<()> {
 /// The two integer masters share one deterministic TPDF dither pass.
 struct Dither(u32);
 impl Dither {
-    fn new() -> Self {
-        Self(41)
+    /// Jump the same LCG by four draws per stereo frame. Exporting a
+    /// passage renders the very same dither as cropping the full master.
+    fn at(frame: u64) -> Self {
+        let mut state = 41u32;
+        let (mut mul, mut add) = (1664525u32, 1013904223u32);
+        let mut draws = frame.wrapping_mul(4);
+        while draws != 0 {
+            if draws & 1 != 0 {
+                state = state.wrapping_mul(mul).wrapping_add(add);
+            }
+            add = add.wrapping_mul(mul.wrapping_add(1));
+            mul = mul.wrapping_mul(mul);
+            draws >>= 1;
+        }
+        Self(state)
     }
     fn random(&mut self) -> f64 {
         self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -163,7 +182,7 @@ fn render_wav(mut r: Renderer, file: File, float: bool, cancel: &AtomicBool) -> 
         peak: 0.,
     };
     let mut wav = writer(file, report.frames, float)?;
-    let mut dither = Dither::new();
+    let mut dither = Dither::at(r.cursor);
     while r.cursor < r.end {
         if r.cursor.is_multiple_of(1024) {
             check(cancel)?
@@ -209,12 +228,15 @@ fn stems(
     p: &Project,
     folder: &Path,
     tail: u64,
+    span: Option<Excerpt>,
     cancel: &AtomicBool,
     entries: &mut Vec<Value>,
 ) -> Result<Report> {
-    let mut r = Renderer::new(p, tail)?;
+    let mut r = prepare(p, span, tail, cancel)?;
+    let offset = r.cursor;
+    let frames = r.end - offset;
     let mut report = Report {
-        frames: r.end,
+        frames,
         files: p.tracks.len() + 1,
         peak: 0.,
     };
@@ -223,18 +245,20 @@ fn stems(
         let file = format!("track-{:03}-{}.wav", i + 1, t.id);
         writers.push(writer(
             File::create_new(folder.join(&file)).map_err(err)?,
-            r.end,
+            frames,
             true,
         )?);
-        entries.push(json!({"file":file,"track":t.id,"name":t.name,"start_frame":0,"frames":r.end,"role":"post-fader direct"}));
+        entries.push(json!({"file":file,"track":t.id,"name":t.name,"start_frame":offset,"frames":frames,"role":"post-fader direct"}));
     }
     let file = "return-delay.wav";
     writers.push(writer(
         File::create_new(folder.join(file)).map_err(err)?,
-        r.end,
+        frames,
         true,
     )?);
-    entries.push(json!({"file":file,"start_frame":0,"frames":r.end,"role":"wet return, add once"}));
+    entries.push(
+        json!({"file":file,"start_frame":offset,"frames":frames,"role":"wet return, add once"}),
+    );
     while r.cursor < r.end {
         if r.cursor.is_multiple_of(1024) {
             check(cancel)?
@@ -247,71 +271,22 @@ fn stems(
     }
     for (w, entry) in writers.into_iter().zip(entries.iter()) {
         w.finalize().map_err(err)?;
-        checked_file(&folder.join(entry["file"].as_str().unwrap()), r.end)?;
+        checked_file(&folder.join(entry["file"].as_str().unwrap()), frames)?;
     }
     Ok(report)
-}
-struct Item {
-    clip: Placement,
-    path: Vec<Id>,
-    tracks: Vec<Id>,
-}
-fn items(p: &Project, explode: bool) -> Vec<Item> {
-    fn walk(p: &Project, explode: bool, item: Item, out: &mut Vec<Item>) {
-        if let Kind::Group { tracks } = &p.blocks[&item.clip.block].kind {
-            if explode {
-                for t in tracks {
-                    for child in &t.clips {
-                        let c = item.clip.child(child);
-                        let mut path = item.path.clone();
-                        path.push(c.id);
-                        let mut tracks = item.tracks.clone();
-                        tracks.push(t.id);
-                        walk(
-                            p,
-                            explode,
-                            Item {
-                                clip: c,
-                                path,
-                                tracks,
-                            },
-                            out,
-                        );
-                    }
-                }
-                return;
-            }
-        }
-        out.push(item);
-    }
-    let mut out = vec![];
-    for t in &p.tracks {
-        for c in &t.clips {
-            walk(
-                p,
-                explode,
-                Item {
-                    clip: c.clone(),
-                    path: vec![c.id],
-                    tracks: vec![t.id],
-                },
-                &mut out,
-            )
-        }
-    }
-    out
 }
 
 fn blocks(
     p: &Project,
     folder: &Path,
     explode: bool,
+    selection: Option<Selection<'_>>,
     tail: u64,
     cancel: &AtomicBool,
     entries: &mut Vec<Value>,
 ) -> Result<Report> {
     let mut report = Report::default();
-    for item in items(p, explode) {
+    for item in items(p, explode, selection.map(|v| v.paths))? {
         check(cancel)?;
         let c = &item.clip;
         let b = &p.blocks[&c.block];
@@ -324,7 +299,8 @@ fn blocks(
                 .join("-"),
             b.id
         );
-        let q = isolated_project(p, c)?;
+        let actual = item.printed(selection.is_some_and(|s| s.include_muted));
+        let q = isolated_project(p, &actual)?;
         let r = Renderer::isolated(&q, tail)?;
         let start = r.cursor;
         let path = folder.join(&file);
@@ -346,13 +322,20 @@ fn blocks(
             })),
             _ => None,
         };
-        entries.push(json!({
+        let mut entry = json!({
             "file":file,"name":b.name,"definition":b.id,"placements":item.path,"tracks":item.tracks,
             "start_tick":p.tick(start),"start_frame":start,"frames":one.frames,"tempo_bpm":p.bpm(p.tick(start)),
             "source_region":source_region,
             "placement_trim":{"offset":c.offset,"span":c.span,"unit":if b.is_audio(){"project_frames"}else{"ticks"}},
             "muted":c.mute,"gain_db":c.gain,"pan":c.pan
-        }));
+        });
+        if selection.is_some() || item.parent_muted {
+            entry["parent_muted"] = json!(item.parent_muted);
+            entry["rendered_muted"] = json!(actual.mute);
+            entry["fade_in_frames"] = json!(c.fade_in);
+            entry["fade_out_frames"] = json!(c.fade_out);
+        }
+        entries.push(entry);
     }
     if entries.is_empty() {
         return Err("No placed blocks to export".into());
@@ -377,6 +360,8 @@ fn validate_output(p: &Project, tail: u64, cancel: &AtomicBool) -> Result<()> {
 /// gated loudness window. A measured peak is never replaced by a target.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct MasterCheck {
+    /// All reported positions are absolute song frames, including in excerpts.
+    pub start_frame: u64,
     pub frames: u64,
     pub peak_frame: Option<u64>,
     pub first_clip: Option<u64>,
@@ -388,12 +373,45 @@ pub struct MasterCheck {
 }
 
 pub fn measure_master(p: &Project, tail: u64, cancel: &AtomicBool) -> Result<MasterCheck> {
+    measure(p, None, tail, cancel)
+}
+
+pub fn measure_range(
+    p: &Project,
+    span: Excerpt,
+    tail: u64,
+    cancel: &AtomicBool,
+) -> Result<MasterCheck> {
+    measure(p, Some(span), tail, cancel)
+}
+
+fn prepare(p: &Project, span: Option<Excerpt>, tail: u64, cancel: &AtomicBool) -> Result<Renderer> {
+    let Some(w) = span else {
+        return Renderer::new(p, tail);
+    };
+    let mut r = Renderer::excerpt(p, w, tail)?;
+    while r.cursor < w.start {
+        check(cancel)?;
+        r.seek_forward((r.cursor + 1024).min(w.start))?;
+    }
+    check(cancel)?;
+    Ok(r)
+}
+
+fn measure(
+    p: &Project,
+    span: Option<Excerpt>,
+    tail: u64,
+    cancel: &AtomicBool,
+) -> Result<MasterCheck> {
     use ebur128::{EbuR128, Mode};
     validate_output(p, tail, cancel)?;
-    let mut render = Renderer::new(p, tail)?;
+    let mut render = prepare(p, span, tail, cancel)?;
+    let start_frame = render.cursor;
+    let frames = render.end - start_frame;
     let mut meter =
         EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM).map_err(err)?;
-    let points = render.end.clamp(1, 1536);
+    let points = frames.clamp(1, 1536);
     let mut waveform = vec![[0f32; 2]; points as usize];
     let mut maximum = 0f32;
     let mut peak_frame = None;
@@ -410,7 +428,7 @@ pub fn measure_master(p: &Project, tail: u64, cancel: &AtomicBool) -> Result<Mas
         let start = render.cursor - len as u64;
         for (i, frame) in buf[..len].iter().enumerate() {
             let pos = start + i as u64;
-            let bin = &mut waveform[(pos * points / render.end) as usize];
+            let bin = &mut waveform[((pos - start_frame) * points / frames) as usize];
             bin[0] = bin[0].min(frame[0]).min(frame[1]);
             bin[1] = bin[1].max(frame[0]).max(frame[1]);
             let value = frame[0].abs().max(frame[1].abs());
@@ -439,7 +457,8 @@ pub fn measure_master(p: &Project, tail: u64, cancel: &AtomicBool) -> Result<Mas
         .max(meter.true_peak(1).map_err(err)?);
     check(cancel)?;
     Ok(MasterCheck {
-        frames: render.end,
+        start_frame,
+        frames,
         peak_frame,
         first_clip,
         overview: waveform.into(),
@@ -456,10 +475,76 @@ pub fn export(
     tail: u64,
     cancel: &AtomicBool,
 ) -> Result<Report> {
+    deliver(p, dest, mode, tail, cancel, Scope::Song)
+}
+
+enum Scope<'a> {
+    Song,
+    Window(Excerpt),
+    Items(Selection<'a>),
+}
+
+/// Export a passage of the song mix, or the same passage on every stem.
+pub fn export_range(
+    p: &Project,
+    dest: &Path,
+    mode: Output,
+    span: Excerpt,
+    tail: u64,
+    cancel: &AtomicBool,
+) -> Result<Report> {
+    if matches!(mode, Output::Blocks | Output::Explode) {
+        return Err("Choose a master or aligned stems to export a time range.".into());
+    }
+    deliver(p, dest, mode, tail, cancel, Scope::Window(span))
+}
+
+/// Print only the chosen occurrences as reusable WAVs. An explicit override
+/// applies to the rendered items, never to the internal mix of an intact group.
+pub fn export_selected(
+    p: &Project,
+    dest: &Path,
+    mode: Output,
+    paths: &[Vec<Id>],
+    include_muted: bool,
+    tail: u64,
+    cancel: &AtomicBool,
+) -> Result<Report> {
+    if !matches!(mode, Output::Blocks | Output::Explode) {
+        return Err(
+            "Select Blocks and groups or Constituent blocks to print selected clips.".into(),
+        );
+    }
+    deliver(
+        p,
+        dest,
+        mode,
+        tail,
+        cancel,
+        Scope::Items(Selection {
+            paths,
+            include_muted,
+        }),
+    )
+}
+
+fn deliver(
+    p: &Project,
+    dest: &Path,
+    mode: Output,
+    tail: u64,
+    cancel: &AtomicBool,
+    scope: Scope<'_>,
+) -> Result<Report> {
     validate_output(p, tail, cancel)?;
+    let (selection, span) = match scope {
+        Scope::Song => (None, None),
+        Scope::Items(s) => (Some(s), None),
+        Scope::Window(w) => (None, Some(w)),
+    };
     if matches!(mode, Output::Master | Output::Float | Output::Flac) {
-        let r = Renderer::new(p, tail)?;
-        let frames = r.end;
+        let r = prepare(p, span, tail, cancel)?;
+        let frames = r.end - r.cursor;
         let mut result = Report::default();
         staged(
             dest,
@@ -490,12 +575,13 @@ pub fn export(
     let done = (|| -> Result<Report> {
         let mut entries = vec![];
         let report = if mode == Output::Stems {
-            stems(p, &folder, tail, cancel, &mut entries)?
+            stems(p, &folder, tail, span, cancel, &mut entries)?
         } else {
             blocks(
                 p,
                 &folder,
                 mode == Output::Explode,
+                selection,
                 tail,
                 cancel,
                 &mut entries,
@@ -503,10 +589,18 @@ pub fn export(
         };
         let policy=match mode{
     Output::Stems=>"Sum the aligned direct tracks and one wet return, then apply the master gain. Legacy session saturation and fades are excluded.",
-    Output::Explode=>"Individual placements before track processing. Parent group processing is excluded.",
+    Output::Explode=>"Individual placements before track processing. Parent placement mutes apply unless explicitly overridden. Parent group processing is excluded.",
     _=>"Individual placements before track processing. Groups include their own child mix and wet send."
   };
-        let manifest = json!({"version":2,"session":p.name,"session_id":p.id.to_string(),"sample_rate":RATE,"ppq":PPQ,"tempo_millibpm":p.tempos,"master_db":p.master_db,"policy":policy,"tail_frames":tail,"format":"stereo WAV 32-bit float","files":entries});
+        let mut manifest = json!({"version":2,"session":p.name,"session_id":p.id.to_string(),"sample_rate":RATE,"ppq":PPQ,"tempo_millibpm":p.tempos,"master_db":p.master_db,"policy":policy,"tail_frames":tail,"format":"stereo WAV 32-bit float","files":entries});
+        if let Some(choice) = selection {
+            manifest["version"] = json!(3);
+            manifest["scope"] = json!({"kind":"placements","paths":choice.paths,"include_muted":choice.include_muted});
+        }
+        if let Some(w) = span {
+            manifest["version"] = json!(3);
+            manifest["scope"] = json!({"kind":"range","start_frame":w.start,"end_frame":w.end,"frames":report.frames,"end_exclusive":true});
+        }
         let mut m = File::create_new(folder.join("manifest.json")).map_err(err)?;
         m.write_all(&serde_json::to_vec_pretty(&manifest).map_err(err)?)
             .map_err(err)?;
@@ -592,6 +686,45 @@ mod lossless_tests {
             assert!(decode::read(&damaged, &cancel).is_err());
             assert!(lossless::verify(&damaged, a.frames, &cancel).is_err());
         }
+    }
+
+    #[test]
+    fn an_excerpt_decodes_to_the_same_pcm_as_the_full_master_at_its_original_offset() {
+        let root = std::env::temp_dir().join(format!("Tracknest-aligned-{}", Project::new().id));
+        fs::create_dir(&root).unwrap();
+        let p = short_mix(30017);
+        let full = root.join("Song.wav");
+        let stop = AtomicBool::new(false);
+        export(&p, &full, Output::Master, 0, &stop).unwrap();
+        let pcm = hound::WavReader::open(full)
+            .unwrap()
+            .samples::<i32>()
+            .map(|v| v.unwrap())
+            .collect::<Vec<_>>();
+        for span in [
+            Excerpt {
+                start: 7058,
+                end: 23801,
+            },
+            Excerpt {
+                start: 30016,
+                end: 30017,
+            },
+        ] {
+            let file = root.join("Passage.flac");
+            export_range(&p, &file, Output::Flac, span, 0, &stop).unwrap();
+            let decoded = decode::read(&file, &stop).unwrap();
+            assert_eq!(decoded.frames, span.end - span.start);
+            let mut reader = decoded.reader().unwrap();
+            for i in 0..decoded.frames {
+                let k = 2 * (span.start + i) as usize;
+                assert_eq!(
+                    reader.get(i).unwrap().map(|x| (x * 8388608.) as i32),
+                    pcm[k..k + 2]
+                );
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
