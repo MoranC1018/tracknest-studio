@@ -160,69 +160,16 @@ impl Studio {
         }
         if let Some((_, handle)) = &self.header_mark {
             let tint = crate::brand::header_color(ui.visuals().dark_mode);
-            ui.add(egui::Image::new((handle.id(), Vec2::splat(32.))).tint(tint));
+            let glyph = ui.add(egui::Image::new((handle.id(), Vec2::splat(32.))).tint(tint));
+            self.mark("header-glyph", glyph.rect);
         }
         ui.label(RichText::new("Tracknest").strong().size(18.));
     }
-    fn menu(&mut self, ui: &mut Ui) {
-        ui.set_min_width(220.);
-        for (name, intent) in [
-            ("New session    Ctrl+N", Intent::New),
-            ("Open project or recovery    Ctrl+O", Intent::Open),
-            ("Open MIDI as session", Intent::Midi),
-        ] {
-            let item = ui.button(name);
-            if matches!(intent, Intent::Midi) {
-                self.mark("midi-session", item.rect);
-            }
-            if item.clicked() {
-                ui.close_menu();
-                self.request(intent)
-            }
-        }
-        ui.separator();
-        if ui.button("Import audio    Ctrl+I").clicked() {
-            ui.close_menu();
-            self.pick_audio()
-        }
-        let patterns = ui
-            .button("Import MIDI as blocks")
-            .on_hover_text("Keep this song and its tempo. Add editable patterns to Blocks.");
-        self.mark("midi-blocks", patterns.rect);
-        if patterns.clicked() {
-            ui.close_menu();
-            self.pick_midi_blocks()
-        }
-        if self.session.p.offline_count() > 0 && ui.button("Restore source").clicked() {
-            ui.close_menu();
-            self.restore()
-        }
-        ui.separator();
-        if ui.button("Save    Ctrl+S").clicked() {
-            ui.close_menu();
-            self.save(false, false)
-        }
-        if ui.button("Save As    Ctrl+Shift+S").clicked() {
-            ui.close_menu();
-            self.save(true, false)
-        }
-        if ui.button("Export").clicked() {
-            ui.close_menu();
-            self.page = Page::Export
-        }
-        ui.separator();
-        let find = ui.button("Find a command    Ctrl+K");
-        self.mark("file-find", find.rect);
-        if find.clicked() {
-            ui.close_menu();
-            self.begin_find(ui.ctx())
-        }
-        ui.separator();
-        hint(ui, "Session name");
-        let mut name = self.session.p.name.clone();
-        if ui.text_edit_singleline(&mut name).changed() {
-            self.apply(Command::Name(name));
-        }
+    pub(super) fn select_panel(&mut self, page: Page) {
+        self.page = page;
+        self.drag = None;
+        self.edge = None;
+        self.grid.gesture = None;
     }
     pub(super) fn session_title(&self) -> String {
         let title = self
@@ -236,10 +183,7 @@ impl Studio {
     fn top(&mut self, ui: &mut Ui) {
         self.logo(ui);
         ui.add_space(5.);
-        ui.add_enabled_ui(!self.recording(), |ui| {
-            let menu = ui.menu_button("File", |ui| self.menu(ui));
-            self.mark("file-menu", menu.response.rect);
-        });
+
         ui.separator();
         for (page, label) in [
             (Page::Arrange, "Arrange"),
@@ -257,14 +201,11 @@ impl Studio {
                         .strong(),
                 )
                 .fill(if on { Col::from_rgb(34, 58, 58) } else { PANEL })
-                .min_size(vec2(70., 32.)),
+                .min_size(vec2(70., 28.)),
             );
             self.mark(format!("page-{label}"), b.rect);
             if b.clicked() {
-                self.page = page;
-                self.drag = None;
-                self.edge = None;
-                self.grid.gesture = None
+                self.select_panel(page);
             }
         }
         ui.separator();
@@ -593,13 +534,20 @@ impl Studio {
         });
         // A button can pass commands through. A text field owns undo,
         // including the editor inside a DragValue.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F1)) {
+            self.key_command(ctx, Key::F1, egui::Modifiers::NONE);
+            return;
+        }
         if let Some(id) = ctx.memory(|m| m.focused()) {
             if commands.is_empty() || egui::TextEdit::load_state(ctx, id).is_some() {
                 return;
             }
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::K)) {
-            self.begin_find(ctx);
+        if commands
+            .iter()
+            .any(|(k, m)| *k == Key::K && m.command && !m.alt && !m.shift)
+        {
+            self.key_command(ctx, Key::K, egui::Modifiers::COMMAND);
             return;
         }
         let down = |key| ctx.input(|i| i.key_pressed(key));
@@ -619,11 +567,7 @@ impl Studio {
             return;
         }
         if down(Key::Space) {
-            if self.active() {
-                self.stop(true)
-            } else {
-                self.play()
-            }
+            self.key_command(ctx, Key::Space, egui::Modifiers::NONE);
             return;
         }
         if self.recording() {
@@ -631,30 +575,7 @@ impl Studio {
         }
         if !commands.is_empty() {
             for (key, mods) in commands {
-                let arrange = self.page == Page::Arrange;
-                match key {
-                    Key::ArrowLeft if mods.alt && !self.parents.is_empty() => self.back(),
-                    Key::Z => self.history(mods.shift),
-                    Key::Y => self.history(true),
-                    Key::S => self.save(mods.shift, false),
-                    Key::N => self.request(Intent::New),
-                    Key::O => self.request(Intent::Open),
-                    Key::I => self.pick_audio(),
-                    Key::L if arrange && !mods.shift && !mods.alt => self.loop_selected(),
-                    Key::D if arrange => self.copy_selected(mods.shift),
-                    Key::G if arrange => self.group_selected(),
-                    Key::A if arrange => {
-                        self.view.selected = self
-                            .session
-                            .p
-                            .tracks_in(self.scope())
-                            .unwrap_or_default()
-                            .iter()
-                            .flat_map(|t| t.clips.iter().map(|c| c.id))
-                            .collect()
-                    }
-                    _ => {}
-                }
+                self.key_command(ctx, key, mods);
                 if self.busy() || self.intent.is_some() {
                     return;
                 }
@@ -662,7 +583,7 @@ impl Studio {
         } else if self.page == Page::Arrange {
             let mods = ctx.input(|i| i.modifiers);
             if !mods.alt && !mods.shift && down(Key::L) {
-                self.change_loop();
+                self.key_command(ctx, Key::L, mods);
                 return;
             }
             if !mods.alt && !self.view.volume {
@@ -671,7 +592,14 @@ impl Studio {
                     (Key::CloseBracket, Key::CloseCurlyBracket),
                 ] {
                     if down(key) || down(brace) {
-                        self.edge_key(key, mods.shift || down(brace));
+                        self.key_command(
+                            ctx,
+                            key,
+                            egui::Modifiers {
+                                shift: mods.shift || down(brace),
+                                ..Default::default()
+                            },
+                        );
                         return;
                     }
                 }
@@ -693,7 +621,7 @@ impl Studio {
                 }
             }
             if down(Key::Delete) {
-                self.remove_selected()
+                self.key_command(ctx, Key::Delete, egui::Modifiers::NONE);
             }
             if down(Key::Enter) {
                 if let Some(c) = self
@@ -849,7 +777,12 @@ impl Studio {
             }
             return;
         }
-        if self.finder.is_none() && self.drafts.is_none() && self.equipment.is_none() {
+        if self.finder.is_none()
+            && self.guide.is_none()
+            && self.drafts.is_none()
+            && self.equipment.is_none()
+            && !ctx.memory(|m| m.any_popup_open())
+        {
             self.keys(ctx);
         }
         let title = format!("{}  |  Tracknest", self.session_title());
@@ -860,6 +793,7 @@ impl Studio {
         let enabled = !self.busy()
             && self.intent.is_none()
             && self.finder.is_none()
+            && self.guide.is_none()
             && self.drafts.is_none()
             && self.equipment.is_none();
         if enabled && !self.recording() {
@@ -877,11 +811,26 @@ impl Studio {
         let strip = |color| {
             Frame::new()
                 .fill(color)
-                .inner_margin(Margin::symmetric(12, 5))
+                .inner_margin(Margin::symmetric(12, 2))
                 .stroke(Stroke::new(1.0_f32, EDGE))
         };
+        egui::TopBottomPanel::top("menu")
+            .exact_height(25.)
+            .frame(
+                Frame::new()
+                    .fill(PANEL)
+                    .inner_margin(Margin::symmetric(10, 1)),
+            )
+            .show(ctx, |ui| {
+                if !enabled || self.recording() {
+                    ui.disable();
+                }
+                ui.spacing_mut().button_padding.y = 2.;
+                ui.spacing_mut().interact_size.y = 21.;
+                self.menu_bar(ui);
+            });
         egui::TopBottomPanel::top("workflow")
-            .exact_height(53.)
+            .exact_height(37.)
             .frame(strip(PANEL))
             .show(ctx, |ui| {
                 if !enabled {
@@ -890,7 +839,7 @@ impl Studio {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.top(ui));
             });
         egui::TopBottomPanel::top("transport")
-            .exact_height(48.)
+            .exact_height(39.)
             .frame(strip(ROW))
             .show(ctx, |ui| {
                 if !enabled {
@@ -992,6 +941,7 @@ impl Studio {
         self.equipment_panel(ctx);
         self.drafts_panel(ctx);
         self.finder_panel(ctx);
+        self.guide_panel(ctx);
         let focus = ctx.memory(|m| m.focused());
         self.had_keyboard_focus = focus.is_some();
         self.had_edit_focus = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());

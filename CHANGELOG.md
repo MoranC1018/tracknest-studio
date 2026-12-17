@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open tools from the menu bar or with Find. Press F10 for menu navigation and F1 for the offline feature guide.
 - Keep the opened project intact when an edit requires a newer format. Save As asks for a separate name. Unknown future formats show both versions before any editable load.
 - Set room decay, pre-delay and damping, and adjust delay time, tempo sync and feedback in Mixer. Route both effects in parallel or series. Separate sends, processor levels, EQ bypass and compressor order use project format 15. Tail-enabled exports follow the effects up to one minute.
 - Play seven more synthesized sounds with velocity-sensitive resonances. Brush Snare and Frame Drum also work in the drum grid. Earlier instruments keep their original IDs and sound.

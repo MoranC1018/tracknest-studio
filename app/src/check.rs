@@ -1029,7 +1029,11 @@ mod mark_checks {
         let path = dir.join("Compact.png");
         rig.screenshot(&path).unwrap();
         let view = image::open(&path).unwrap().into_rgb8();
-        let at = |x, y| view.get_pixel(x, y).0;
+        let rect = rig.hit("header-glyph").unwrap();
+        assert_eq!(rect.size(), eframe::egui::vec2(32., 32.));
+        let x0 = rect.left().round() as u32;
+        let y0 = rect.top().round() as u32;
+        let at = |x: u32, y: u32| view.get_pixel(x0 + x - 13, y0 + y - 12).0;
         let bar = at(46, 25);
         let mark = [223, 218, 252];
         assert_eq!(at(29, 16), bar, "The header still contains a tile");

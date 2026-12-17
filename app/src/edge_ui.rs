@@ -2,7 +2,7 @@
 //! outside the project until a valid release commits one transaction.
 use super::{ruler::Ruler, ui::*, *};
 use crate::edges::{Change as Cut, Edit, MAX_FADE};
-use egui::{pos2, vec2, Align2, Color32, FontId, Key, Painter, Shape, Stroke, StrokeKind, Ui};
+use egui::{pos2, vec2, Align2, Color32, FontId, Painter, Shape, Stroke, StrokeKind, Ui};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Part {
@@ -414,14 +414,7 @@ impl Studio {
             .map_err(|_| "Move the playhead to a different point inside the clip.")?;
         Ok(cmd)
     }
-    pub(super) fn edge_key(&mut self, key: Key, shift: bool) {
-        self.commit_edge(match (key == Key::OpenBracket, shift) {
-            (true, false) => Part::Left,
-            (false, false) => Part::Right,
-            (true, true) => Part::In,
-            (false, true) => Part::Out,
-        })
-    }
+
     pub(super) fn commit_edge(&mut self, part: Part) {
         match self.edge_at_playhead(part) {
             Ok(op) => {

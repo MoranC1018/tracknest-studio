@@ -622,7 +622,11 @@ impl Studio {
         };
         let compact = audio && self.scope() == 0 && count == 1 && ui.available_width() < 855.;
         let summary = if compact {
-            format!("{}{}", short(&name, 12), if uses > 1 { " ↔" } else { "" })
+            format!(
+                "{}{}",
+                short(&name, 12),
+                if uses > 1 { " link" } else { "" }
+            )
         } else {
             title.clone()
         };
@@ -1124,7 +1128,7 @@ impl Studio {
                     ""
                 };
                 let linked = if use_counts.get(&block.id).copied().unwrap_or(0) > 1 {
-                    "   ↔"
+                    "   linked"
                 } else {
                     ""
                 };

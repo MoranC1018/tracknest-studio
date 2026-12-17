@@ -4,6 +4,14 @@
 
 Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern**, **Draw a beat** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
 
+### Use the menu bar and panels
+
+The menu bar stays above the workspace. **File** handles songs and media. **Edit** includes Undo, copies and clip edges. **Create** opens input, patterns and takes. **Arrange** handles tracks, timing and automation. **Audio** contains waveform tools and device choices. **Mixer** has channel controls, routing and effects. **Export** chooses the files to make. Point at an unavailable action to see what it needs.
+
+Choose **Create > Open as Panel** or **Window > Create panel** to see the current editor. Arrange, Mixer and Export have the same choice. The tab below the menu stays available when the menu closes. Changing panels keeps your project and undo history. For a first beat, choose **Create > Draw a beat**, add a few hits, choose **Arrange > Place at cursor**, then open **Mixer > Delay and reverb**.
+
+Press **F10** to focus File, then use Left or Right, Enter to open the menu, Tab to reach an action and Enter to choose it. Escape closes a menu. **Help > Feature guide** or **F1** opens this guide without a connection. **Help > Keyboard shortcuts** jumps to the key list. These actions stay unavailable while a recording or a safety prompt needs your attention.
+
 ### Shape an instrumental part
 
 Choose **Hammer Piano**, **Finger Bass**, **Steel Strings**, **Palm Mute** or **Drift Ensemble** in the Create instrument list. Use the demo button, then try your own melody before applying it. Try the same chord at two different velocities. Stronger notes excite brighter resonances. Use **Palm Mute** for short damped strokes and **Steel Strings** for longer ringing chords. These sounds are synthesized. For a specific acoustic instrument use recordings of its individual notes.
@@ -267,7 +275,7 @@ Change the BPM field to insert or update a tempo point. Use **Clear tempo** to r
 - **Deep Copy** puts independent, editable content on a new track. Inside groups, child tracks, placements, notes and definitions get fresh identities. Repeated links inside the copy stay linked to one another. Only immutable source recordings remain shared. Shift-click **Deep Copy** to replace the selected placement in one undo step.
 - **Bounce** creates a new stereo waveform block. The editable original remains. The release-tail setting in Export also governs the bounce.
 
-Ctrl-click or Shift-click clips across tracks, then use **Group**. Double-click the group to enter its nested timeline. Click **Back** or press Alt+Left to return to the previous selection. Click the parent name to move up one level, or **Song** to jump to the top. A group placed once can still contain linked parts. The ↔ symbol marks linked uses. The song tempo stays global. Group edits propagate to all uses of that definition. To change only one verse, Shift-click **Deep Copy** first. To replace a placement, select it, click a different source in Blocks, then choose **Replace with selected block**. Remove deletes the placement while preserving source blocks.
+Ctrl-click or Shift-click clips across tracks, then use **Group**. Double-click the group to enter its nested timeline. Click **Back** or press Alt+Left to return to the previous selection. Click the parent name to move up one level, or **Song** to jump to the top. A group placed once can still contain linked parts. Look for **linked** on a shared clip. The song tempo stays global. Group edits propagate to all uses of that definition. To change only one verse, Shift-click **Deep Copy** first. To replace a placement, select it, click a different source in Blocks, then choose **Replace with selected block**. Remove deletes the placement while preserving source blocks.
 
 ## Make room for the lead
 
@@ -379,4 +387,4 @@ For optional Windows integration, keep the unzipped folder in a permanent locati
 
 ## Shortcuts
 
-Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles automation. Choose Volume, Pan or Delay send. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. L toggles repeat. Ctrl+L loops the selected clips. Use `[` and `]` for trim or add Shift for fades. Shortcuts yield to text fields.
+F10 focuses the menu bar. F1 opens the guide. Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles automation. Choose Volume, Pan or Delay send. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. L toggles repeat. Ctrl+L loops the selected clips. Use `[` and `]` for trim or add Shift for fades. Shortcuts yield to text fields.

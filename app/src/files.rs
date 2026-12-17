@@ -173,10 +173,10 @@ impl Studio {
                         })
                     });
                     if recoverable {
-                        self.warn("Cleaned audio offline. Open the block and choose Noise → Rebuild from original.")
+                        self.warn("Cleaned audio offline. Open the block and choose Noise > Rebuild from original.")
                     } else if offline > 0 {
                         self.warn(format!(
-                            "{} offline. Use File → Restore source or open a backup.",
+                            "{} offline. Use File > Restore source or open a backup.",
                             super::ui::plural(offline, "source")
                         ))
                     } else {

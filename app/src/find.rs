@@ -46,6 +46,20 @@ enum Task {
     Deliver(ExportKind),
     Open,
     SaveAs,
+    New,
+    MidiSession,
+    RestoreMedia,
+    QuickSave,
+    FindCommand,
+    SelectAll,
+    DeleteClips,
+    TogglePlay,
+    Repeat,
+    LoadInstrument,
+    Effects,
+    StripDetails,
+    ToolPanel(Page),
+    Guide(bool),
 }
 
 struct Entry {
@@ -63,6 +77,8 @@ use Task::*;
 #[path = "find_catalog.rs"]
 mod catalog;
 use catalog::ITEMS;
+#[path = "find_menu.rs"]
+mod menu;
 
 // Build case-folded strings once per app process. Screen redraws examine only
 // a small catalog. Never scan source audio or project filenames to search.
@@ -127,6 +143,17 @@ impl Studio {
         let group = block.is_some_and(|b| matches!(b.kind, Kind::Group { .. }));
         let at_song = self.scope() == 0;
         match task {
+            RestoreMedia if p.offline_count() == 0 => Some("All source audio is available."),
+            SelectAll
+                if self.page != Page::Arrange
+                    || p.tracks_in(self.scope())
+                        .is_none_or(|ts| ts.iter().all(|t| t.clips.is_empty())) =>
+            {
+                Some("Open Arrange and place a block first.")
+            }
+            DeleteClips if self.page != Page::Arrange || self.selected().is_empty() => {
+                Some("Select one or more placements in Arrange.")
+            }
             Equipment if self.active() => Some("Stop playback before choosing devices."),
             Wired if self.active() => Some("Stop playback before checking input timing."),
             Wired | Route | AddBus | Punch | Comp | Drafts | SongTempo if !at_song => {
@@ -184,7 +211,7 @@ impl Studio {
                 };
                 let asset = &p.media[source];
                 if matches!(asset.data, Content::Offline) {
-                    Some("Use File → Restore source to reconnect this recording.")
+                    Some("Use File > Restore source to reconnect this recording.")
                 } else if task == Wave(Tool::Mix)
                     && (asset.channels != 2 || channels.layout.input().is_some())
                 {
@@ -288,12 +315,51 @@ impl Studio {
         }
     }
 
-    fn use_task(&mut self, task: Task, shift: bool) {
+    fn use_task(&mut self, task: Task, shift: bool, ctx: &Context) {
         if !self.can_find() || self.blocked(task).is_some() {
             return;
         }
         self.last_pick = None;
         match task {
+            New => self.request(Intent::New),
+            MidiSession => self.request(Intent::Midi),
+            RestoreMedia => self.restore(),
+            QuickSave => self.save(false, false),
+            FindCommand => self.begin_find(ctx),
+            SelectAll => {
+                self.view.selected = self
+                    .session
+                    .p
+                    .tracks_in(self.scope())
+                    .unwrap_or_default()
+                    .iter()
+                    .flat_map(|t| t.clips.iter().map(|c| c.id))
+                    .collect();
+            }
+            DeleteClips => self.remove_selected(),
+            Repeat => self.change_loop(),
+            TogglePlay => {
+                if self.active() {
+                    self.stop(true)
+                } else {
+                    self.play()
+                }
+            }
+            LoadInstrument => {
+                self.page = Page::Create;
+                self.pick_instrument()
+            }
+            Effects | StripDetails => {
+                self.page = Page::Mixer;
+                self.routing.open = false;
+                if task == Effects {
+                    self.effects_open = true;
+                } else {
+                    self.advanced = true;
+                }
+            }
+            ToolPanel(page) => self.select_panel(page),
+            Guide(keys) => self.open_guide(ctx, keys),
             Vocal => self.prepare_vocal(),
             Pattern => self.new_pattern(),
             Beat => self.new_beat(),
@@ -525,7 +591,7 @@ impl Studio {
             });
             if !close {
                 if let Some((hit, shift)) = choose {
-                    self.use_task(hit.entry.task, shift);
+                    self.use_task(hit.entry.task, shift, ctx);
                 }
             }
             ctx.request_repaint();

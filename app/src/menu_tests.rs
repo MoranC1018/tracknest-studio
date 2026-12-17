@@ -1,0 +1,126 @@
+//! Pointer and keyboard walkthroughs from an empty session without opening devices.
+use super::*;
+use crate::check::{key, Rig};
+use egui::{Key, Modifiers};
+
+fn press(r: &mut Rig, id: &str) {
+    let b = r.hit(id).unwrap();
+    assert!(
+        r.ctx.screen_rect().contains_rect(b),
+        "{id} is outside the viewport: {b:?}"
+    );
+    r.press(id).unwrap();
+    r.frame(vec![]);
+}
+fn select(r: &mut Rig, group: &str, command: &str) {
+    press(r, &format!("menu-{group}"));
+    press(r, &format!("menu-item-{command}"));
+}
+fn capture(r: &mut Rig, title: &str) {
+    if let Some(dir) = std::env::var_os("TRACKNEST_MENU_VIEWS") {
+        r.screenshot(&PathBuf::from(dir).join(format!("{title}.png")))
+            .unwrap();
+    }
+}
+
+#[test]
+fn keyboard_menu_bar_is_one_tab_stop_and_can_open_the_editor() {
+    let mut r = Rig::new(980., 640.);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    for (k, group) in [
+        (Key::F10, "File"),
+        (Key::ArrowRight, "Edit"),
+        (Key::ArrowRight, "Create"),
+    ] {
+        key(&mut r, k, Modifiers::NONE);
+        r.frame(vec![]);
+        r.hit(&format!("menu-focus-{group}")).unwrap();
+    }
+    key(&mut r, Key::Enter, Modifiers::NONE);
+    r.frame(vec![]);
+    r.hit("menu-item-panel-create").unwrap();
+    key(&mut r, Key::Tab, Modifiers::NONE);
+    r.frame(vec![]);
+    r.hit("item-focus-panel-create").unwrap();
+    key(&mut r, Key::Enter, Modifiers::NONE);
+    r.frame(vec![]);
+    assert_eq!(r.app.page, Page::Create);
+    assert!(!r.app.session.dirty() && !r.app.active());
+}
+
+#[test]
+fn visible_menus_walk_from_blank_to_master_without_search_or_devices() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let mut r = Rig::new(w, h);
+        r.frame(vec![]);
+        r.frame(vec![]);
+        for group in [
+            "File", "Edit", "Create", "Arrange", "Audio", "Mixer", "Export", "Window", "Help",
+        ] {
+            assert!(r.hit(&format!("menu-{group}")).unwrap().right() < w);
+        }
+        press(&mut r, "menu-Audio");
+        r.hit("unavailable-repair").unwrap();
+        let id = r.app.session.p.id;
+        key(&mut r, Key::Escape, Modifiers::NONE);
+        r.frame(vec![]);
+        assert_eq!(r.app.session.p.id, id);
+        select(&mut r, "Create", "pattern");
+        assert_eq!(r.app.page, Page::Create);
+        let b = r.app.focus;
+        select(&mut r, "Arrange", "place");
+        assert_eq!(r.app.session.p.uses(b), 1);
+        select(&mut r, "Edit", "undo");
+        assert_eq!(r.app.session.p.uses(b), 0);
+        key(&mut r, Key::Y, Modifiers::COMMAND);
+        assert_eq!(r.app.session.p.uses(b), 1);
+        select(&mut r, "Mixer", "effects");
+        r.hit("room-decay").unwrap();
+        select(&mut r, "Export", "stems");
+        assert_eq!(r.app.render_mode, ExportKind::Audio(Output::Stems));
+        assert_eq!(r.app.page, Page::Export);
+        select(&mut r, "Window", "panel-arrange");
+        assert_eq!(r.app.page, Page::Arrange);
+        press(&mut r, "menu-Create");
+        r.hit("menu-item-panel-create").unwrap();
+        capture(
+            &mut r,
+            if w < 1000. {
+                "Compact menus"
+            } else {
+                "Create menu"
+            },
+        );
+        press(&mut r, "menu-item-panel-create");
+        assert_eq!(r.app.page, Page::Create);
+        assert!(!r.app.active() && r.app.finder.is_none());
+    }
+}
+
+#[test]
+fn feature_guide_handles_keyboard_focus_and_returns_to_the_original_song() {
+    let mut r = Rig::new(980., 640.);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    let id = r.app.session.p.id;
+    select(&mut r, "Help", "guide");
+    press(&mut r, "guide-search");
+    r.frame(vec![egui::Event::Text("newer".into())]);
+    r.frame(vec![]);
+    press(&mut r, "topic-opening-earlier-and-newer-projects");
+    capture(&mut r, "File compatibility");
+    key(&mut r, Key::N, Modifiers::COMMAND);
+    assert_eq!(r.app.session.p.id, id);
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    r.frame(vec![]);
+    assert!(r.hit("guide-close").is_err());
+    key(&mut r, Key::F1, Modifiers::NONE);
+    r.frame(vec![]);
+    press(&mut r, "guide-close");
+    select(&mut r, "Help", "keys");
+    r.hit("topic-selected-shortcuts").unwrap();
+    press(&mut r, "guide-close");
+    assert_eq!(r.app.session.p.id, id);
+    assert!(!r.app.session.dirty() && !r.app.active());
+}

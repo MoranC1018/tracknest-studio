@@ -72,6 +72,8 @@ mod find;
 #[cfg(test)]
 #[path = "find_tests.rs"]
 mod find_tests;
+#[path = "guide.rs"]
+mod guide;
 #[path = "punch_ui.rs"]
 mod punch_ui;
 #[path = "range_panel.rs"]
@@ -338,6 +340,9 @@ enum Outcome {
 #[path = "monitor_controls.rs"]
 mod monitor_controls;
 
+#[cfg(test)]
+#[path = "menu_tests.rs"]
+mod menu_tests;
 #[path = "monitor_ui.rs"]
 mod monitor_ui;
 use monitor_ui::Listening;
@@ -346,6 +351,7 @@ pub struct Studio {
     listen: Listening,
     equipment: Option<equipment_ui::Picker>,
     finder: Option<find::Finder>,
+    guide: Option<guide::GuideState>,
     focus_tempo: bool,
     header_mark: Option<(u32, egui::TextureHandle)>,
     pub page: Page,
@@ -424,6 +430,7 @@ impl Studio {
         Self {
             header_mark: None,
             finder: None,
+            guide: None,
             focus_tempo: false,
             page: Page::Arrange,
             session: Session::new(),
@@ -779,7 +786,7 @@ impl Studio {
     fn describe_group(&mut self, id: Id) {
         self.tell(match self.session.p.uses(id) {
             0 => "This group is in Blocks. Drag it into the song to place it.".to_owned(),
-            1 => "This group is placed once. Blocks marked ↔ have linked placements.".to_owned(),
+            1 => "This group is placed once. Blocks marked linked share their contents.".to_owned(),
             n => format!("Edits to this group update all {n} linked placements."),
         });
     }
