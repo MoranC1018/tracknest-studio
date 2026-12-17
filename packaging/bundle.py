@@ -26,6 +26,18 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_open(exe, project):
+    # GUI binaries have no console. Give the child a real stderr handle and
+    # keep the reason with the exception, even in a shortened CI log.
+    result = subprocess.run([exe, project, "--verify-open"], stderr=subprocess.PIPE, timeout=90)
+    if result.returncode:
+        reason = result.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(
+            f"Native open failed for {project.name} (exit {result.returncode}): "
+            f"{reason[-1600:] or 'no diagnostic from Windows'}"
+        )
+
+
 def generate_notices(path):
     args = ["--manifest-path", "app/Cargo.toml", "--locked", "--offline"]
     meta = json.loads(run("cargo", "metadata", *args, "--format-version", "1",
@@ -1495,7 +1507,7 @@ def package(cli, root, extracted):
         expected_examples[project.name.casefold()] = (project.name, checksum(proof / rel))
         shutil.copy2(proof / rel, project)
         before = checksum(project)
-        subprocess.run([exe, project, "--verify-open"], check=True)
+        verify_open(exe, project)
         if before != checksum(project):
             raise ValueError("The launch check modified a sample")
     data = {"product":"Tracknest Studio","build":cli.tag,"commit":revision,
@@ -1534,7 +1546,7 @@ def package(cli, root, extracted):
         raise ValueError(f"Missing, unexpected or changed extracted examples: {different}")
     for sample in installed_examples:
         before = checksum(sample)
-        subprocess.run([installed, sample, "--verify-open"], check=True)
+        verify_open(installed, sample)
         if checksum(sample) != before or before != checksum(examples/sample.name):
             raise ValueError("The extracted example changed")
     if cli.test_evidence and verify_masters(extracted/"Result", report) != masters:

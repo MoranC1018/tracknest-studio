@@ -6,8 +6,29 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import bundle
 
 CHECK = Path(__file__).with_name("check_source.py").resolve()
+
+
+class LaunchCheck(unittest.TestCase):
+    def test_native_error_survives_the_package_log_tail(self):
+        target = Path("Example.nest")
+        with patch("bundle.subprocess.run") as launch:
+            launch.return_value = subprocess.CompletedProcess(
+                [], 1, stderr=b"Error: AppCreation(loader failed)\n"
+            )
+            with self.assertRaisesRegex(RuntimeError, r"Example\.nest .*AppCreation"):
+                bundle.verify_open(Path("Tracknest.exe"), target)
+        self.assertEqual(launch.call_args.args[0][-1], "--verify-open")
+
+    def test_native_check_does_not_accept_an_unexplained_failure(self):
+        with patch("bundle.subprocess.run") as launch:
+            launch.return_value = subprocess.CompletedProcess([], 3, stderr=b"")
+            with self.assertRaisesRegex(RuntimeError, "exit 3"):
+                bundle.verify_open(Path("Tracknest.exe"), Path("Example.nest"))
 
 
 class SourceCheck(unittest.TestCase):
