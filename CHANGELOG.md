@@ -1,0 +1,109 @@
+# Tracknest Studio changelog
+
+## 0.2.0-rc7 | Private Windows x64 candidate | 16 December 2026
+
+- The top bar shows a light lavender bird and three staggered strokes directly against the bar. The Windows icon keeps the rounded lavender tile.
+- The approved vector paths now produce a transparent coverage mask at each of the 17 display sizes. The 16-pixel version uses a tighter transparent margin to separate the three strokes.
+- No change to the audio path, project format or file association. Use this candidate directly to open projects with RC6 channel edits.
+
+## 0.2.0-rc6 | Private Windows x64 candidate | 16 December 2026
+
+- Create displays separate left and right waveforms and individual input peaks. Change gain, mute, solo and polarity independently. Channel mix sends a percentage of each input to either output. Use Direct, Swap L/R, Crossfeed or Width as a starting point.
+- Select the same range in both inputs or edit one side separately. Enter sample frames or times. Set gain, add a linear fade or silence the selection. The original recording stays intact. Note extraction follows the edited inputs before track effects and at the original speed.
+- Split a stereo source into independently editable contributions, join matching parts, extract a centered mono input or create a mono downmix. Each operation adds reusable blocks. The original placements remain where they were.
+- **Channel repair.nest** is a generated stereo exercise with an editable correction from one to two seconds and a later tempo change. The independent comparison covers a 44.1 kHz source and the actual 48 kHz master, direct stem and block files.
+- Saved channel edits require `TRACKN03`. Unedited version 2 projects retain their layout. A single media payload can back many independent edits. Version 3 opening, old-file backups, cancellation, stale saves, autosave, source hashing, navigation and undo are regression-tested. Joining unrelated sources, restoration and physical device testing remain open.
+
+## 0.2.0-rc5 | Private Windows x64 candidate | 16 December 2026
+
+- Tracknest now uses the approved Takeoff C bird, lavender tile and staggered strokes in the toolbar, window icon and Windows executable. The Windows package also contains Tracknest.ico.
+- The header selects from a 17-size embedded icon as display scale changes. Verification compares every embedded frame with the artwork, checks the small and large Windows Shell file icons, and renders compact and full-size views.
+- Opening this private copy leaves existing installations and file associations alone. An older installation may still show its original icon when a project opens there. Audio and project data are unchanged in this build.
+
+## 0.2.0-rc4 | Private Windows x64 candidate | 16 December 2026
+
+### Record and keep a performance
+
+- The recording view shows the dry take, current level, elapsed time and highest recorded sample. Input overload and invalid samples remain visible. The four-beat count-in stays out of the take. Live input monitoring stays off.
+- Stop + keep, Space and Escape retain the partial performance. Closing the window stops capture before asking about unsaved work. Discard takes two separate actions. A project at capacity refuses to arm.
+- If a take cannot enter the project, save the original mono recording to a new 32-bit float WAV at its input rate. The file worker compares the staged audio with the held take before clearing memory. Cancellation and conflicts leave the take available.
+- Enter trim boundaries in seconds or minutes and seconds. Switch on Frames for exact sample numbers. The waveform worker now includes single-sample peaks.
+
+### Save and import
+
+- Save first continues New, Open or Close only after a verified save. Escape keeps editing. A manual save requested during autosave waits and writes the latest edits.
+- Windows filename suggestions preserve version numbers, punctuation supported by Windows and Unicode. Existing files at a name inferred by adding an extension are protected.
+- Simultaneous new sessions receive separate IDs even in the same Windows clock tick. IDs already in saved projects stay intact.
+- WAV imports use a private, paged PCM cache like the other supported audio formats. Standard WAV files can now extend beyond the old 57.6 million-frame threshold, subject to the two-hour import limit and the container's size limits.
+
+### Evidence
+
+The device-free verifier now follows a 6.75-second partial, synthesized performance from a blank timeline through the input meter, stop, 11-note transcription, two track placements, undo, redo and reopening. It checks that the original samples survive unchanged. Recording through actual Windows hardware and listening still require a separate hands-on pass.
+
+## 0.2.0-rc3 | Private Windows x64 candidate | 16 December 2026
+
+### Make and rehearse a section
+
+- Import MIDI as blocks by dropping a file or using File. Add parts to an existing vocal and keep the song's tempo. Open MIDI as session remains available for a complete arrangement.
+- Play group rehearses the open occurrence through its own channels and the master. Loop now repeats inside the running audio worker, carries the delay across the boundary and retains timing at 44.1 and 48 kHz.
+- Use the clickable song and parent names, Back or Alt+Left to navigate nested timelines. Group previews show child notes and waves. Fit uses the timeline width even with a long group name.
+- Open the original Lantern Steps example to explore an eight-note guide, three contrasting sections and a separately editable ending.
+
+### Check and export a master
+
+- Check master measures the whole mix with the selected release. Review integrated loudness, sample peak and true peak. Click the waveform, Go to peak or First clip to return to the song. Playback and fader positions remain under your control.
+- Export a lossless 24-bit FLAC in addition to WAV. Both integer formats use the same dither. The file worker decodes and verifies the staged FLAC before publishing it to the chosen local path. No external encoder is needed.
+
+### Corrected since RC2
+
+- When clips are grouped again inside a shared section after a tempo change, preserve every occurrence's original dry audio frame.
+- Undo back to a saved project clears the unsaved indicator. Save after undo keeps Redo. A command revision still advances on every history operation.
+- Project shortcuts work after focusing a button. Text fields keep their own undo. Seeking cannot move the cursor while a take is running.
+
+### Review still required
+
+This candidate has a separate directory and no automatic installation step. The Windows association may still open a previous installed copy. Use the executable beside this file during review. Native chooser interaction, real audio timing, listening and the owner's private style exercises with a real vocal remain open. See Validation.md before using a valuable session.
+
+## 0.2.0-rc2 | Private Windows x64 candidate | 16 December 2026
+
+The package contains Tracknest.exe. Build.json identifies the exact local source commit and executable SHA-256. RC1 remains unsuitable for valuable projects.
+
+### Fixed after RC1 review
+
+- Refuse stale saves and autosaves, including after a move, a competing claim on a new name or a protected recovery. Ordinary saves preserve the previous verified project. Indexed audio stays readable during atomic replacement and rejects in-place mutation on Windows.
+- Bring retained unplaced Bass and Chords hums and unused chops across from legacy projects. Keep the original files unchanged.
+- Keep exact vocal samples when copying a group or a nested child in place. Use the selected occurrence for split, bounce and arrangement length. Extend parent arrangements when children grow. Count song occurrences through repeated groups.
+- Pan each source independently. Mixed mono and stereo placements keep stable levels. Child strip meters combine linked occurrences by track ID.
+- Keep dropdown clicks out of the piano roll, require a drag before snapping a note edge, reserve consistent inspector space and reveal new tracks. Keep the scrollbar below the empty arrangement.
+
+### New in this candidate
+
+- Record a line, Draw a pattern and Import audio on the blank canvas. Tab prioritises these actions. Go to start returns the playhead to the beginning. The window and compact header show the active project and unsaved state. The note duration menu shows musical values and custom precision.
+- Direct audio import for MP3, FLAC, AIFF, Ogg Vorbis and standard unprotected M4A alongside WAV. Decoding and source hashing run off the interface thread. Batch import commits as one undoable edit. Version 2 export manifests distinguish source-native frame boundaries from placement trim.
+- Silent input diagnostics and keyboard-focus screenshots from the executable. See Validation.md for exactly what each check covers.
+
+### Open acceptance items
+
+- Review the visible Windows dialogs, shell launch, keyboard navigation, scaling and actual default selection. A hidden graphics preflight alone cannot verify a user's desktop.
+- Check a live take with explicit permission, wired loopback timing, simultaneous playback and input, audible transitions and export listening on a second player. Automated runs use generated material with audio endpoints off.
+- Edit a real vocal and reconstruct contrasting sections from blank by hand. Use original or authorized material for listening tests. A decoder or waveform check alone does not pass these tasks.
+- Automatic latency compensation, tempo ramps, drawn automation, independent bus routing, third-party insert hosting, an external MCP transport and compressed master delivery are outside this candidate. Loop restarts can have a short gap. The native meter shows sample peaks. QA measures true peak externally.
+
+
+## 0.2.0 · Windows review candidate · 16 December 2026
+
+- Replaced the fixed-bar startup view with a native empty multitrack arrangement. Added Create, Mixer and Export workspaces, keyboard shortcuts, a block bin, waveform previews and tempo points.
+- Preserved the original voice-to-note analysis. Added dry takes, adjustable source regions, note editing, instrument audition, explicit harmony choices and the original 28-preset bank.
+- Added nested group editing, Linked Copy, recursive Deep Copy, independent replacement, separate bounce, one-step gesture undo and stable object identities.
+- Added stereo rendering, bounded playback queues, smoothed faders, meters, pan, solo, mute, three-band EQ, compression and a fully wet shared delay.
+- Introduced portable `.nest` files with deduplicated media, checksums, verified replacement, backups, autosave and recovery. Kept `.looproom` and interim `.tracknest` import-only. Added a reversible Windows handler registration script.
+- Added stereo WAV masters, aligned direct and return stems, group or exploded block bundles, placement manifests and metrical MIDI interchange.
+- Added a versioned in-process request layer and reproducible Windows checks. Corrected cross-clip double-clicks, overlapping mixer controls, multi-step fader undo and an early-stop recording crash caught by these tests.
+
+### Known limits
+
+This is a candidate for private evaluation. Native windows, file dialogs, hardware capture and real-time listening require interactive review. Automatic hardware latency compensation is absent. Loop restarts may leave a short gap. This historical entry covers the first candidate. Its audio input was WAV or explicitly recorded PCM.
+
+## 0.1
+
+Preserved the original Windows prototype and its legacy project reader as the compatibility baseline.

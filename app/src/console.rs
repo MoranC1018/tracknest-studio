@@ -1,0 +1,502 @@
+use super::ui::*;
+use super::*;
+use crate::{project::Id, render::db};
+use egui::{
+    self, pos2, vec2, Align2, Button, DragValue, FontId, RichText, Sense, Slider, Stroke, Ui,
+};
+fn level_name(v: f32) -> String {
+    if v < 0.00001 {
+        "−∞".to_owned()
+    } else {
+        format!("{:.1}", db(v))
+    }
+}
+fn meter(ui: &mut Ui, level: device::Level, h: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(63., h), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let position = |db: f32| rect.bottom() - h * ((db + 60.) / 66.).clamp(0., 1.);
+    for mark in [-48, -36, -24, -18, -12, -6, 0] {
+        let y = position(mark as f32);
+        painter.hline(rect.x_range(), y, Stroke::new(0.75_f32, EDGE));
+        painter.text(
+            pos2(rect.right(), y),
+            Align2::RIGHT_CENTER,
+            mark.to_string(),
+            FontId::monospace(10.),
+            MUTED,
+        );
+    }
+    for i in 0..2 {
+        let x = rect.left() + i as f32 * 16.;
+        painter.rect_filled(
+            Rect::from_min_size(pos2(x, rect.top()), vec2(12., h)),
+            2.,
+            BASE,
+        );
+        for (value, width, c) in [
+            (level.peak[i], 12., MINT.gamma_multiply(0.6)),
+            (level.rms[i], 7., MINT),
+        ] {
+            let hh = position(db(value));
+            for (a, b, color) in [(-60., -6., c), (-6., 0., GOLD), (0., 6., CORAL)] {
+                let top = hh.max(position(b));
+                let bottom = position(a);
+                if top < bottom {
+                    painter.rect_filled(
+                        Rect::from_min_size(
+                            pos2(x + (12. - width) / 2., top),
+                            vec2(width, bottom - top),
+                        ),
+                        0.,
+                        color,
+                    );
+                }
+            }
+        }
+    }
+}
+fn fader(ui: &mut Ui, db: &mut f32, level: device::Level, h: f32) {
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        ui.spacing_mut().slider_width = h;
+        ui.add(
+            Slider::new(db, -90.0..=12.0)
+                .vertical()
+                .step_by(0.1)
+                .show_value(false),
+        );
+        meter(ui, level, h);
+    });
+    ui.horizontal(|ui| {
+        ui.add(
+            DragValue::new(db)
+                .range(-90.0..=12.)
+                .speed(0.1)
+                .fixed_decimals(1)
+                .suffix(" dB"),
+        );
+        if ui.small_button("0").on_hover_text("Unity gain").clicked() {
+            *db = 0.
+        }
+    });
+}
+impl Studio {
+    fn show_peak(&mut self, ui: &mut Ui, id: Id) {
+        let v = self.held.get(&id).copied().unwrap_or(0.);
+        let clipped = self.clipping.contains(&id);
+        let label = if clipped {
+            format!("CLIP   {}", level_name(v))
+        } else {
+            format!("Peak   {}", level_name(v))
+        };
+        if ui
+            .add(
+                Button::new(
+                    RichText::new(label)
+                        .monospace()
+                        .size(12.)
+                        .color(if clipped { CORAL } else { MUTED }),
+                )
+                .frame(false),
+            )
+            .on_hover_text("Reset peak hold")
+            .clicked()
+        {
+            self.clipping.remove(&id);
+            self.held.remove(&id);
+        }
+    }
+    fn mix_strip(&mut self, ui: &mut Ui, id: Id, index: usize, h: f32) {
+        let t = self.session.p.track(id).unwrap();
+        let mut m = t.mix;
+        let original = m;
+        let mut name = t.name.clone();
+        let col = t
+            .clips
+            .first()
+            .map_or(MUTED, |c| tint(&self.session.p.blocks[&c.block]));
+        let level = self
+            .levels
+            .tracks
+            .iter()
+            .find(|v| v.0 == id)
+            .map(|v| v.1)
+            .unwrap_or_default();
+        ui.set_width(138.);
+        ui.colored_label(col, format!("TRACK   {:02}", index + 1));
+        if ui
+            .add(egui::TextEdit::singleline(&mut name).desired_width(132.))
+            .changed()
+        {
+            self.apply(Command::TrackName { track: id, name });
+        }
+        ui.horizontal(|ui| {
+            let b = pill(ui, "M", m.mute, CORAL);
+            self.mark(format!("mute-{id}"), b.rect);
+            if b.on_hover_text("Mute direct audio and sends").clicked() {
+                m.mute = !m.mute
+            }
+            if pill(ui, "S", m.solo, GOLD).on_hover_text("Solo").clicked() {
+                m.solo = !m.solo
+            }
+            if pill(ui, "Ø", m.polarity, BLUE)
+                .on_hover_text("Invert polarity")
+                .clicked()
+            {
+                m.polarity = !m.polarity
+            }
+        });
+        ui.spacing_mut().slider_width = 83.;
+        ui.horizontal(|ui| {
+            hint(ui, "Pan");
+            if ui
+                .add(Slider::new(&mut m.pan, -1.0..=1.).show_value(false))
+                .on_hover_text(format!("{:+.2} · Double-click to center", m.pan))
+                .double_clicked()
+            {
+                m.pan = 0.
+            }
+        });
+        self.show_peak(ui, id);
+        let fader_area = ui.scope(|ui| fader(ui, &mut m.db, level, h)).response.rect;
+        self.mark(format!("level-{id}"), fader_area);
+        ui.add(
+            DragValue::new(&mut m.send)
+                .range(0.0..=1.)
+                .speed(0.01)
+                .fixed_decimals(2)
+                .prefix("Delay send "),
+        );
+        if self.advanced {
+            ui.separator();
+            overline(ui, "CHANNEL EQ");
+            for (v, title) in m.eq.iter_mut().zip(["Low ", "Mid ", "High "]) {
+                ui.add(
+                    DragValue::new(v)
+                        .speed(0.2)
+                        .range(-18.0..=18.)
+                        .prefix(title)
+                        .suffix(" dB"),
+                );
+            }
+            ui.checkbox(&mut m.compression, "Compress");
+            ui.add_enabled(
+                m.compression,
+                DragValue::new(&mut m.threshold)
+                    .range(-60.0..=0.)
+                    .speed(0.2)
+                    .prefix("At ")
+                    .suffix(" dB"),
+            );
+            hint(ui, "3:1  /  10 ms  /  140 ms");
+            if ui.button("Reset strip").clicked() {
+                m = Mix::default()
+            }
+            if self.session.p.track(id).is_some_and(|t| t.clips.is_empty())
+                && ui.button("Remove empty").clicked()
+            {
+                self.apply(Command::RemoveTrack(id));
+                return;
+            }
+        }
+        if m != original {
+            self.apply(Command::Mix {
+                track: id,
+                value: m,
+            });
+        }
+    }
+    fn master(&mut self, ui: &mut Ui, h: f32) {
+        let mut db = self.session.p.master_db;
+        let mut ret = self.session.p.return_db;
+        ui.set_width(144.);
+        ui.colored_label(MINT, "MASTER");
+        ui.label(RichText::new("Stereo out").strong().size(17.));
+        ui.add_space(6.);
+        if ui.button("Reset peaks").clicked() {
+            self.held.clear();
+            self.clipping.clear()
+        }
+        ui.add_space(2.);
+        hint(ui, "Post fader · dBFS");
+        ui.add_space(3.);
+        self.show_peak(ui, 0);
+        fader(ui, &mut db, self.levels.main, h);
+        ui.add(
+            DragValue::new(&mut ret)
+                .range(-90.0..=12.)
+                .speed(0.1)
+                .prefix("Return ")
+                .suffix(" dB"),
+        );
+        if self.advanced {
+            ui.separator();
+            overline(ui, "SHARED RETURN");
+            hint(ui, "250 ms stereo delay. Wet only, post-fader sends.");
+            hint(
+                ui,
+                "Stems include one separate return. Master gain is excluded.",
+            );
+            if ui.button("Mute return").clicked() {
+                ret = -90.
+            }
+        }
+        if db != self.session.p.master_db || ret != self.session.p.return_db {
+            self.apply(Command::Master { db, return_db: ret });
+        }
+    }
+    pub(super) fn mixer(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Mixer");
+            if self.scope() != 0 {
+                ui.colored_label(LILAC, "Group channels");
+                if ui.button("Back to song").clicked() {
+                    self.back();
+                    self.page = Page::Mixer
+                }
+            }
+            if pill(ui, "Details", self.advanced, MINT).clicked() {
+                self.advanced = !self.advanced
+            }
+            hint(ui, "Fader, pan, mute and solo update during playback.");
+        });
+        ui.add_space(5.);
+        let height = (ui.available_height() - 301.).clamp(124., 315.);
+        let ids = self
+            .session
+            .p
+            .tracks_in(self.scope())
+            .unwrap_or_default()
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>();
+        egui::ScrollArea::vertical()
+            .id_salt("strips-height")
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    card().show(ui, |ui| ui.vertical(|ui| self.master(ui, height)));
+                    if ids.is_empty() {
+                        ui.vertical(|ui| {
+                            ui.add_space(48.);
+                            ui.heading("No channels yet");
+                            hint(
+                                ui,
+                                "Add a track to the arrangement. Its mixer channel appears here.",
+                            );
+                            if ui.button("Go to Arrange").clicked() {
+                                self.page = Page::Arrange
+                            }
+                        });
+                        return;
+                    }
+                    egui::ScrollArea::horizontal()
+                        .id_salt("channels")
+                        .show(ui, |ui| {
+                            ui.horizontal_top(|ui| {
+                                for (index, id) in ids.iter().copied().enumerate() {
+                                    ui.push_id(id, |ui| {
+                                        card().show(ui, |ui| {
+                                            ui.vertical(|ui| self.mix_strip(ui, id, index, height))
+                                        });
+                                    });
+                                }
+                            });
+                        });
+                });
+            });
+    }
+    fn go_to_measurement(&mut self, frame: u64) {
+        if self.recording() {
+            return;
+        }
+        self.stop(false);
+        while !self.parents.is_empty() {
+            self.back();
+        }
+        self.page = Page::Arrange;
+        let tick = self.session.p.tick(frame);
+        let end = self.session.p.length(0);
+        self.seek_to(tick.min(end));
+        self.view.first = self.view.cursor.saturating_sub(PPQ * 2);
+        if tick > end {
+            self.tell("The marker is in the effect tail. The playhead is at the song end.");
+        }
+    }
+    fn master_waveform(&mut self, ui: &mut Ui, m: &formats::MasterCheck) {
+        let h = (46. + (ui.ctx().screen_rect().height() - 640.) * 0.48).clamp(46., 156.);
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+        self.mark("master-waveform", rect);
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 3., BASE);
+        let y = rect.center().y;
+        let height = (rect.height() / 2. - 3.).max(1.);
+        painter.hline(rect.x_range(), y, Stroke::new(1_f32, EDGE));
+        let count = m.overview.len();
+        let step = rect.width() / count.max(1) as f32;
+        // Retain extrema for every interval even on narrow panels.
+        for (i, &[lo, hi]) in m.overview.iter().enumerate() {
+            let x = rect.left() + (i as f32 + 0.5) * step;
+            let color = if hi >= 1. || lo <= -1. { CORAL } else { MINT };
+            let top = y - hi.min(1.) * height;
+            let bottom = y - lo.max(-1.) * height;
+            if bottom > top {
+                painter.vline(x, top..=bottom, Stroke::new(step.max(1.), color));
+            }
+        }
+        if let Some(at) = m.peak_frame {
+            let x = rect.left() + rect.width() * at as f32 / m.frames as f32;
+            painter.vline(x, rect.y_range(), Stroke::new(1.5_f32, GOLD));
+        }
+        if let Some(pos) = response.hover_pos() {
+            let t = ((pos.x - rect.left()) / rect.width()).clamp(0., 1.);
+            let at = (m.frames.saturating_sub(1) as f64 * t as f64).round() as u64;
+            painter.vline(pos.x, rect.y_range(), Stroke::new(1_f32, TEXT));
+            if response.clicked() {
+                self.go_to_measurement(at);
+            }
+            response.on_hover_text(format!("{}   Click to go to Arrange", time(at)));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(peak) = m.peak_frame {
+                let button = ui
+                    .button(format!("Go to peak   {}", time(peak)))
+                    .on_hover_text("Find the loudest sample on the song timeline.");
+                self.mark("master-peak", button.rect);
+                if button.clicked() {
+                    self.go_to_measurement(peak);
+                }
+            }
+            if let Some(first) = m.first_clip {
+                let button =
+                    ui.button(RichText::new(format!("First clip   {}", time(first))).color(CORAL));
+                self.mark("master-first-clip", button.rect);
+                if button.clicked() {
+                    self.go_to_measurement(first);
+                }
+            }
+        });
+    }
+    fn master_panel(&mut self, ui: &mut Ui, enabled: bool) {
+        ui.separator();
+        ui.horizontal_wrapped(|ui|{
+            let button=ui.add_enabled(enabled,Button::new("Check master"))
+                .on_hover_text("Measure the full song before dither and include your release setting. No speaker playback or level changes.");
+            self.mark("check-master",button.rect);
+            if button.clicked(){self.check_master();}
+            if let Some(reading)=self.current_check(){
+                hint(ui,format!("{} measured",time(reading.frames)));
+            }else{
+                hint(ui,"Measure loudness and peaks without playback.");
+            }
+        });
+        let Some(m) = self.current_check() else {
+            return;
+        };
+        let fmt = |v: Option<f64>| v.map_or_else(|| "—".into(), |x| format!("{x:.1}"));
+        ui.columns(3, |cols| {
+            for (ui, (label, v, unit)) in cols.iter_mut().zip([
+                ("INTEGRATED", m.lufs, "LUFS"),
+                ("SAMPLE PEAK", m.sample_dbfs, "dBFS"),
+                ("TRUE PEAK", m.true_dbtp, "dBTP"),
+            ]) {
+                overline(ui, label);
+                ui.label(RichText::new(format!("{} {unit}", fmt(v))).strong().color(
+                    if v.is_some_and(|x| x >= 0.) && unit != "LUFS" {
+                        CORAL
+                    } else {
+                        MINT
+                    },
+                ));
+            }
+        });
+        self.master_waveform(ui, &m);
+        if m.sample_dbfs.is_none() {
+            ui.colored_label(GOLD, "The mix is silent. Check mute, solo and routing.");
+        } else if m.sample_dbfs.is_some_and(|x| x >= 0.) {
+            ui.colored_label(CORAL, "Lower the master level before 24-bit export.");
+        } else if m.true_dbtp.is_some_and(|x| x >= 0.) {
+            ui.colored_label(
+                GOLD,
+                "Peaks between samples may clip. Lower the master to leave headroom.",
+            );
+        } else if m.lufs.is_none() {
+            hint(
+                ui,
+                "The mix is too short or quiet for an integrated reading.",
+            );
+        }
+    }
+    pub(super) fn export_panel(&mut self, ui: &mut Ui) {
+        let populated = self.session.p.tracks.iter().any(|t| !t.clips.is_empty());
+        let offline = self.session.p.offline_count();
+        let duration = self.session.p.frame(self.session.p.length(0));
+        egui::ScrollArea::vertical().id_salt("export").show(ui, |ui| {
+            ui.heading("Export");
+            hint(ui,format!("{}   /   {} tracks   /   {}   /   48 kHz",self.session.p.name,self.session.p.tracks.len(),time(duration)));
+            ui.add_space(8.);
+            ui.columns(2,|cols|{
+                cols[0].vertical(|ui|{
+                    ui.spacing_mut().item_spacing.y=if ui.available_height() < 510. { 3. } else { 5. };
+                    overline(ui,"STEREO MASTER");
+                    for (key,mode,label,help,folder) in [
+                        ("wav",ExportKind::Audio(Output::Master),"WAV · 24-bit","Dithered stereo mix. Clipping stops export.",""),
+                        ("flac",ExportKind::Audio(Output::Flac),"FLAC · 24-bit","The same samples as 24-bit WAV, compressed losslessly.",""),
+                        ("float",ExportKind::Audio(Output::Float),"WAV · 32-bit float","Full precision for further mastering.",""),
+                        ("stems",ExportKind::Audio(Output::Stems),"Aligned stems","One post-fader file per track plus one shared return.","Stems"),
+                        ("blocks",ExportKind::Audio(Output::Blocks),"Blocks and groups","Trim each placement. Keep groups together.","Blocks"),
+                        ("parts",ExportKind::Audio(Output::Explode),"Constituent blocks","Expand groups into individual clips.","Constituents"),
+                        ("midi",ExportKind::Midi,"MIDI","Instrument notes, velocities and song tempo.","")
+                    ] {
+                        if key=="stems" || key=="midi" {
+                            ui.add_space(2.);
+                            ui.separator();
+                            overline(ui,if key=="stems" {"SEPARATE AUDIO"} else {"NOTES"});
+                        }
+                        let choice=ui.radio_value(&mut self.render_mode,mode,RichText::new(label).strong());
+                        self.mark(format!("export-{key}"),choice.rect);
+                        if choice.changed()&&!folder.is_empty(){self.folder_name=folder.to_string();}
+                        hint(ui,help);
+                    }
+                });
+                let bundle=self.render_mode.extension().is_none();
+                card().show(&mut cols[1],|ui|{
+                    ui.set_min_width(ui.available_width());
+                    overline(ui,"SETTINGS");
+                    if let ExportKind::Audio(mode)=self.render_mode{
+                        let tail=ui.checkbox(&mut self.tail,"Include two seconds of release and delay");
+                        self.mark("export-tail",tail.rect);
+                        if bundle {
+                            ui.label("New folder");
+                            ui.text_edit_singleline(&mut self.folder_name);
+                            hint(ui,"The JSON manifest lists IDs, start times and tempo points.");
+                        }
+                        ui.separator();
+                        hint(ui,match mode{
+                            Output::Master|Output::Float=>"Includes the shared delay and master fader.",
+                            Output::Flac=>"Includes the shared delay and master fader. Tracknest checks the full file before saving. Clipping stops export.",
+                            Output::Stems=>"Sum all tracks and the wet return once. Apply the master gain after summing.",
+                            Output::Blocks=>"Each group includes its internal mix. The parent track is bypassed.",
+                            Output::Explode=>"Each clip plays before parent channels and shared group effects."
+                        });
+                    }else{
+                        hint(ui,"Audio, effects and instrument sounds stay in your .nest project.");
+                    }
+                    if !bundle && self.render_mode!=ExportKind::Midi {
+                        self.master_panel(ui,populated&&offline==0);
+                    }
+                    ui.add_space(10.);
+                    let name=if bundle{"Choose parent folder"}else{"Choose destination"};
+                    let button=ui.add_enabled(populated&&offline==0,Button::new(RichText::new(name).strong().color(BASE)).fill(MINT).min_size(vec2(ui.available_width().min(202.),36.)));
+                    self.mark("export-destination",button.rect);
+                    if button.clicked(){self.export()}
+                    if !populated{hint(ui,"Drag a block onto the timeline to enable export.")}
+                    if offline>0{ui.colored_label(CORAL,"Restore missing media before exporting.");}
+                    if self.clipping.contains(&0){ui.colored_label(CORAL,"The master clipped during playback.");}
+                    ui.separator();
+                    hint(ui,"Exports stay on this computer. Save the project separately to keep every take and edit.");
+                });
+            });
+        });
+    }
+}

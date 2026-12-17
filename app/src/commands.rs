@@ -1,0 +1,514 @@
+//! Single in-process edit surface. Untrusted callers never choose their grant.
+use crate::project::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Command {
+    Track {
+        scope: Id,
+        name: String,
+    },
+    TrackName {
+        track: Id,
+        name: String,
+    },
+    Name(String),
+    Tempo {
+        at: u64,
+        bpm: u32,
+    },
+    RemoveTempo(u64),
+    Key {
+        tonic: u8,
+        minor: bool,
+    },
+    Create(Block),
+    Edit(Block),
+    Channels {
+        block: Id,
+        action: crate::channels::Action,
+    },
+    Place {
+        track: Id,
+        block: Id,
+        at: u64,
+    },
+    Move {
+        clip: Id,
+        track: Id,
+        at: u64,
+    },
+    Copy {
+        clip: Id,
+        deep: bool,
+        at: u64,
+    },
+    Adjust(Placement),
+    Delete(Id),
+    Replace {
+        clip: Id,
+        block: Id,
+    },
+    Group {
+        clips: Vec<Id>,
+        name: String,
+    },
+    Mix {
+        track: Id,
+        value: Mix,
+    },
+    Master {
+        db: f32,
+        return_db: f32,
+    },
+    RemoveTrack(Id),
+    Batch(Vec<Command>),
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Request {
+    pub version: u32,
+    pub project: Id,
+    pub revision: u64,
+    pub request: Id,
+    pub command: Command,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Grant {
+    View,
+    Edit,
+}
+
+pub struct Session {
+    pub p: Project,
+    pub rev: u64,
+    pub saved: Option<u64>,
+    // Undo restores a content state, not an old command revision. A stale
+    // automation call remains stale even when the title becomes clean again.
+    pub(crate) state: u64,
+    undo: VecDeque<(Project, u64)>,
+    gesture: Option<bool>,
+    redo: Vec<(Project, u64)>,
+    receipts: VecDeque<(Id, Vec<u8>, Id)>,
+}
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Session {
+    pub fn new() -> Self {
+        Self::from_project(Project::new())
+    }
+    pub fn from_project(p: Project) -> Self {
+        Self {
+            p,
+            rev: 0,
+            saved: Some(0),
+            state: 0,
+            undo: VecDeque::new(),
+            gesture: None,
+            redo: vec![],
+            receipts: VecDeque::new(),
+        }
+    }
+    pub fn dirty(&self) -> bool {
+        self.saved != Some(self.state)
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+    pub(crate) fn begin_gesture(&mut self) {
+        self.gesture = Some(false)
+    }
+    pub(crate) fn end_gesture(&mut self) {
+        self.gesture = None
+    }
+    pub fn undo(&mut self) -> bool {
+        self.end_gesture();
+        let Some((mut old, state)) = self.undo.pop_back() else {
+            return false;
+        };
+        old.next = old.next.max(self.p.next);
+        self.redo.push((
+            std::mem::replace(&mut self.p, old),
+            std::mem::replace(&mut self.state, state),
+        ));
+        self.rev += 1;
+        true
+    }
+    pub fn redo(&mut self) -> bool {
+        self.end_gesture();
+        let Some((mut future, state)) = self.redo.pop() else {
+            return false;
+        };
+        future.next = future.next.max(self.p.next);
+        self.undo.push_back((
+            std::mem::replace(&mut self.p, future),
+            std::mem::replace(&mut self.state, state),
+        ));
+        self.rev += 1;
+        true
+    }
+    pub fn dispatch(&mut self, r: &Request, grant: Grant) -> Result<Id> {
+        if r.version != 1 || r.project != self.p.id || grant != Grant::Edit {
+            return Err("Unsupported command, wrong project or insufficient grant".into());
+        }
+        let bytes = serde_json::to_vec(&r).map_err(err)?;
+        if bytes.len() > 1024 * 1024 {
+            return Err("Command too large".into());
+        }
+        if let Some((_, prior, id)) = self.receipts.iter().find(|x| x.0 == r.request) {
+            return if *prior == bytes {
+                Ok(*id)
+            } else {
+                Err("Request ID conflict".into())
+            };
+        }
+        if r.revision != self.rev {
+            return Err(format!("Revision conflict, current {}", self.rev));
+        }
+        let id = self.apply(r.command.clone())?;
+        if self.receipts.len() >= 64 {
+            self.receipts.pop_front();
+        }
+        self.receipts.push_back((r.request, bytes, id));
+        Ok(id)
+    }
+    pub fn apply(&mut self, cmd: Command) -> Result<Id> {
+        self.transaction(|p| execute(p, cmd, 0))
+    }
+    pub fn transaction(&mut self, edit: impl FnOnce(&mut Project) -> Result<Id>) -> Result<Id> {
+        let mut draft = self.p.clone();
+        let selected = edit(&mut draft)?;
+        draft.validate()?;
+        draft.refresh_locks(&self.p);
+        if self.gesture == Some(true) {
+            self.p = draft;
+        } else {
+            if self.undo.len() >= 64 {
+                self.undo.pop_front();
+            }
+            self.undo
+                .push_back((std::mem::replace(&mut self.p, draft), self.state));
+            if let Some(changed) = self.gesture.as_mut() {
+                *changed = true
+            }
+        }
+        self.redo.clear();
+        self.rev += 1;
+        self.state = self.rev;
+        Ok(selected)
+    }
+}
+
+impl Project {
+    pub fn add_track(&mut self, scope: Id, name: impl Into<String>) -> Result<Id> {
+        let id = self.alloc();
+        self.tracks_in_mut(scope)?.push(Track::new(id, name));
+        Ok(id)
+    }
+    pub fn add(&mut self, mut b: Block) -> Id {
+        self.stamp(&mut b);
+        let id = b.id;
+        self.blocks.insert(id, b);
+        id
+    }
+    pub fn place(&mut self, track: Id, block: Id, at: u64) -> Result<Id> {
+        if !self.blocks.contains_key(&block) {
+            return Err("Unknown block".into());
+        }
+        let id = self.alloc();
+        self.track_mut(track)?
+            .clips
+            .push(Placement::new(id, block, at));
+        Ok(id)
+    }
+    pub fn take_clip(&mut self, id: Id) -> Result<(Id, Placement)> {
+        let t = self.owner(id).ok_or("Unknown clip")?.id;
+        let track = self.track_mut(t)?;
+        let index = track
+            .clips
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or("Unknown clip")?;
+        Ok((t, track.clips.remove(index)))
+    }
+}
+fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
+    use Command::*;
+    match cmd {
+        Track { scope, name } => p.add_track(scope, name),
+        TrackName { track, name } => {
+            p.track_mut(track)?.name = name;
+            Ok(track)
+        }
+        Name(name) => {
+            p.name = name;
+            Ok(0)
+        }
+        Key { tonic, minor } => {
+            p.tonic = tonic;
+            p.minor = minor;
+            Ok(0)
+        }
+        Tempo { at, bpm } => {
+            if !(20_000..=400_000).contains(&bpm) {
+                return Err("Tempo must be 20 to 400 BPM".into());
+            }
+            match p.tempos.binary_search_by_key(&at, |v| v.at) {
+                Ok(i) => p.tempos[i].bpm = bpm,
+                Err(i) => p.tempos.insert(i, crate::project::Tempo { at, bpm }),
+            }
+            Ok(0)
+        }
+        RemoveTempo(at) => {
+            if at == 0 {
+                return Err("The initial tempo is required".into());
+            }
+            p.tempos.retain(|t| t.at != at);
+            Ok(0)
+        }
+        Create(b) => Ok(p.add(b)),
+        Channels { block, action } => crate::channels::derive(p, block, action),
+        Edit(mut b) => {
+            let id = b.id;
+            let orig = p.blocks.get(&id).ok_or("Unknown block")?;
+            if std::mem::discriminant(&orig.kind) != std::mem::discriminant(&b.kind) {
+                return Err("Use Replace to change the block type".into());
+            }
+            if let Kind::Group { tracks } = &b.kind {
+                if Some(tracks.as_slice()) != p.tracks_in(id) {
+                    return Err("Edit group contents with track commands".into());
+                }
+            }
+            if let Some(notes) = b.notes_mut() {
+                for n in notes {
+                    if n.id == 0 {
+                        n.id = p.alloc()
+                    }
+                }
+            }
+            p.blocks.insert(id, b);
+            Ok(id)
+        }
+        Place { track, block, at } => p.place(track, block, at),
+        Delete(id) => {
+            p.take_clip(id)?;
+            Ok(0)
+        }
+        Replace { clip, block } => {
+            let (track, old) = p.take_clip(clip)?;
+            let mut c = Placement::new(clip, block, old.at);
+            c.gain = old.gain;
+            c.pan = old.pan;
+            c.mute = old.mute;
+            p.track_mut(track)?.clips.push(c);
+            Ok(clip)
+        }
+        Adjust(mut c) => {
+            let (track, prior) = p.take_clip(c.id)?;
+            if c.block != prior.block {
+                return Err("Use Replace to change source".into());
+            }
+            c.locks = prior.locks;
+            let id = c.id;
+            p.track_mut(track)?.clips.push(c);
+            Ok(id)
+        }
+        Move { clip, track, at } => {
+            let (prev, mut c) = p.take_clip(clip)?;
+            if p.scope_of(prev) != p.scope_of(track) {
+                return Err("Move within the same arrangement".into());
+            }
+            c.at = at;
+            p.track_mut(track)?.clips.push(c);
+            Ok(clip)
+        }
+        Copy { clip, at, deep } => {
+            let mut c = p.clip(clip).ok_or("Select a clip first")?.clone();
+            let original = p.owner(clip).ok_or("Missing track")?.id;
+            let mut ids = BTreeMap::new();
+            let dest = if deep {
+                let scope = p.scope_of(original).ok_or("Unknown track")?;
+                let mix = p.track(original).ok_or("Missing track")?.mix;
+                c.block = p.fork(c.block, &mut ids)?;
+                let b = p.blocks.get_mut(&c.block).ok_or("Missing copy")?;
+                b.name.push_str(" copy");
+                let name = b.name.clone();
+                let dst = p.add_track(scope, name)?;
+                p.track_mut(dst)?.mix = mix;
+                dst
+            } else {
+                original
+            };
+            c.id = p.alloc();
+            ids.insert(clip, c.id);
+            if c.at == at {
+                copy_anchors(p, &mut c, clip, &ids)
+            } else {
+                c.locks.clear();
+            }
+            c.at = at;
+            let id = c.id;
+            p.track_mut(dest)?.clips.push(c);
+            Ok(id)
+        }
+        Mix { track, value } => {
+            p.track_mut(track)?.mix = value;
+            Ok(track)
+        }
+        Master { db, return_db } => {
+            p.master_db = db;
+            p.return_db = return_db;
+            Ok(0)
+        }
+        RemoveTrack(id) => {
+            let scope = p.scope_of(id).ok_or("Unknown track")?;
+            p.tracks_in_mut(scope)?.retain(|t| t.id != id);
+            Ok(0)
+        }
+        Batch(commands) => {
+            if depth > 0 || commands.is_empty() || commands.len() > 1024 {
+                return Err("Provide 1 to 1024 non-nested edits".into());
+            }
+            let mut id = 0;
+            for c in commands {
+                id = execute(p, c, depth + 1)?;
+                p.validate()?
+            }
+            Ok(id)
+        }
+        Group { clips, name } => group(p, clips, name),
+    }
+}
+/// Copy only the occurrence paths rooted at the placement being forked.
+/// Repeated groups carry different frame anchors for the same shared child.
+fn copy_anchors(p: &mut Project, c: &mut Placement, original: Id, ids: &BTreeMap<Id, Id>) {
+    let remap = |path: &str, require_original: bool| -> Option<String> {
+        let mut seen = !require_original;
+        let mut mapped = String::new();
+        for segment in path.split('/').skip(1) {
+            let id = segment.parse::<Id>().ok()?;
+            seen |= id == original;
+            mapped.push('/');
+            mapped.push_str(&ids.get(&id).copied().unwrap_or(id).to_string());
+        }
+        seen.then_some(mapped)
+    };
+    c.locks = c
+        .locks
+        .iter()
+        .filter_map(|(path, &frame)| Some((remap(path, false)?, frame)))
+        .collect();
+    for root in p.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+        let extra = root
+            .locks
+            .iter()
+            .filter_map(|(path, &frame)| Some((remap(path, true)?, frame)))
+            .collect::<Vec<_>>();
+        root.locks.extend(extra);
+    }
+}
+fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
+    let ids: BTreeSet<_> = clips.into_iter().collect();
+    let first = ids
+        .first()
+        .and_then(|&id| p.owner(id))
+        .ok_or("Select one or more clips")?
+        .id;
+    let scope = p.scope_of(first).ok_or("Missing parent")?;
+    let mut start = u64::MAX;
+    let mut end = 0;
+    let mut rows = vec![];
+    let mut chosen = 0usize;
+    let mut locks = BTreeMap::new();
+    for t in p.tracks_in(scope).ok_or("Unknown group")? {
+        let mut row = Track::new(0, t.name.clone());
+        row.mix = t.mix;
+        for c in t.clips.iter().filter(|c| ids.contains(&c.id)) {
+            chosen += 1;
+            let (a, b) = p.visible_ticks(c);
+            start = start.min(a);
+            end = end.max(b);
+            let mut child = c.clone();
+            child.at = a;
+            for (path, frame) in &c.locks {
+                locks.insert(format!("/{}{path}", c.id), *frame);
+            }
+            child.locks.clear();
+            row.clips.push(child);
+        }
+        if !row.clips.is_empty() {
+            rows.push(row)
+        }
+    }
+    if chosen != ids.len() {
+        return Err("Select clips from the same arrangement".into());
+    }
+    for row in &mut rows {
+        row.id = p.alloc();
+        for c in &mut row.clips {
+            c.at -= start;
+        }
+    }
+    for t in p.tracks_in_mut(scope)? {
+        t.clips.retain(|c| !ids.contains(&c.id))
+    }
+    let block = p.add(Block {
+        id: 0,
+        name: name.clone(),
+        length: end - start,
+        kind: Kind::Group { tracks: rows },
+    });
+    let track = p.add_track(scope, name)?;
+    let id = p.place(track, block, start)?;
+    if scope == 0 {
+        p.track_mut(track)?.clips[0].locks = locks;
+    } else {
+        // Child IDs are unique, but each occurrence of their containing
+        // definition has its own absolute sample positions on a song root.
+        // Insert the wrapper into every affected path before refreshing locks.
+        for root in p.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+            root.locks = std::mem::take(&mut root.locks)
+                .into_iter()
+                .map(|(mut path, frame)| {
+                    let mut offset = 0;
+                    for part in path.split('/').skip(1) {
+                        if part.parse::<Id>().is_ok_and(|k| ids.contains(&k)) {
+                            path.insert_str(offset, &format!("/{id}"));
+                            break;
+                        }
+                        offset += part.len() + 1;
+                    }
+                    (path, frame)
+                })
+                .collect();
+        }
+    }
+    Ok(id)
+}
+
+/// Compose Deep Copy and removal of the previous placement atomically.
+/// The source definition and every other shared placement are retained.
+impl Session {
+    pub fn isolate(&mut self, clip: Id) -> Result<Id> {
+        self.transaction(|p| {
+            let at = p.clip(clip).ok_or("Unknown placement")?.at;
+            let fork = execute(
+                p,
+                Command::Copy {
+                    clip,
+                    at,
+                    deep: true,
+                },
+                0,
+            )?;
+            execute(p, Command::Delete(clip), 0)?;
+            Ok(fork)
+        })
+    }
+}

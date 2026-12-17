@@ -1,0 +1,1379 @@
+//! Desktop controller. Files, dialogs and devices live outside the edit API.
+use crate::{
+    capture,
+    commands::*,
+    device::{self, Change, Device, Endpoints, Levels},
+    formats::{self, Output},
+    project::*,
+    storage,
+};
+use eframe::egui::{self, Pos2, Rect};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+#[path = "arrange.rs"]
+mod arrange;
+#[path = "channel_ui.rs"]
+mod channel_ui;
+#[path = "console.rs"]
+mod console;
+#[path = "editor.rs"]
+mod editor;
+#[path = "files.rs"]
+mod files;
+#[path = "recording.rs"]
+mod recording;
+#[path = "ui.rs"]
+mod ui;
+pub use ui::theme;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Arrange,
+    Create,
+    Mixer,
+    Export,
+}
+#[derive(Default, Clone)]
+struct View {
+    scope: Id,
+    trail: Vec<Id>,
+    selected: Vec<Id>,
+    cursor: u64,
+    first: u64,
+    row: usize,
+    reveal: Option<Id>,
+    at: u64,
+    track: Id,
+}
+impl View {
+    fn resolve(&self, p: &Project, c: &Placement) -> Placement {
+        p.resolve(c, self.at, &self.trail)
+    }
+    fn ticks(&self, p: &Project, c: &Placement) -> (u64, u64) {
+        let (a, b) = p.visible_ticks(&self.resolve(p, c));
+        let start = a.saturating_sub(self.at);
+        (start, b.saturating_sub(self.at).max(start + 1))
+    }
+    fn length(&self, p: &Project) -> u64 {
+        p.length_in(self.scope, self.at, &self.trail)
+    }
+}
+#[derive(Clone, Copy)]
+enum Drag {
+    Block(Id),
+    Clip(Id, u64),
+}
+#[derive(Clone, Copy)]
+enum Intent {
+    New,
+    Open,
+    Midi,
+    Close,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Transport {
+    Song,
+    Preview,
+    Recording,
+}
+#[derive(Clone, Copy)]
+enum Stroke {
+    Draw,
+    Erase,
+    Move(usize, u64),
+    Left(usize),
+    Right(usize),
+}
+struct Gesture {
+    mode: Stroke,
+    block: Block,
+    old: Option<(u8, u64)>,
+}
+struct Grid {
+    top: u8,
+    first: u64,
+    zoom: f32,
+    step: u64,
+    duration: u64,
+    selected: Option<usize>,
+    gesture: Option<Gesture>,
+    snap_pitch: bool,
+    strength: f32,
+}
+impl Default for Grid {
+    fn default() -> Self {
+        Self {
+            top: 76,
+            first: 0,
+            zoom: 1.,
+            step: 240,
+            duration: 240,
+            selected: None,
+            gesture: None,
+            snap_pitch: false,
+            strength: 1.,
+        }
+    }
+}
+type PeakBins = Vec<[f32; 4]>;
+#[derive(Default)]
+struct Peaks {
+    values: BTreeMap<String, PeakBins>,
+    pending: BTreeSet<String>,
+    work: Option<JoinHandle<(String, PeakBins)>>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExportKind {
+    Audio(Output),
+    Midi,
+}
+impl ExportKind {
+    fn extension(self) -> Option<&'static str> {
+        match self {
+            Self::Midi => Some("mid"),
+            Self::Audio(Output::Master | Output::Float) => Some("wav"),
+            Self::Audio(Output::Flac) => Some("flac"),
+            Self::Audio(Output::Stems | Output::Blocks | Output::Explode) => None,
+        }
+    }
+}
+struct Job {
+    title: String,
+    abort: Arc<AtomicBool>,
+    task: JoinHandle<Result<Outcome>>,
+    background: bool,
+    cancellable: bool,
+}
+#[derive(Clone, Copy)]
+enum SavePurpose {
+    Recovery,
+    Manual(Option<Intent>),
+}
+struct HeldTake {
+    audio: Asset,
+    reason: String,
+}
+enum Outcome {
+    Loaded(Project, Option<PathBuf>, String),
+    Saved(PathBuf, u64, SavePurpose),
+    Imported(Vec<(String, Asset)>),
+    Decoded(Project, u64, Id, usize),
+    Pattern(Block),
+    Finished(String),
+    Rescued(PathBuf),
+    Measured(u64, bool, formats::MasterCheck),
+    Relink(String, Asset),
+}
+pub struct Studio {
+    header_mark: Option<(u32, egui::TextureHandle)>,
+    pub page: Page,
+    pub session: Session,
+    /// Geometry is collected only during a device-free interaction check.
+    pub hits: BTreeMap<String, Rect>,
+    silent: bool,
+    view: View,
+    parents: Vec<View>,
+    focus: Id,
+    drag: Option<Drag>,
+    zoom: f32,
+    snap: u64,
+    grid: Grid,
+    trim_frames: bool,
+    wave: channel_ui::WaveView,
+    peaks: Peaks,
+    search: String,
+    alert: String,
+    warning: bool,
+    path: Option<PathBuf>,
+    last_title: String,
+    had_keyboard_focus: bool,
+    intent: Option<Intent>,
+    closing: bool,
+    job: Option<Job>,
+    // A foreground request may join a running recovery write, but it always
+    // performs its own verified commit, including edits since the snapshot.
+    waiting_save: Option<(PathBuf, SavePurpose)>,
+    autosave_at: Instant,
+    auto_revision: Option<u64>,
+    device: Option<Device>,
+    held_take: Option<HeldTake>,
+    discard_pending: bool,
+    transport: Transport,
+    endpoint: Option<Endpoints>,
+    bars: u64,
+    started: Instant,
+    looping: bool,
+    levels: Levels,
+    clipping: BTreeSet<Id>,
+    held: BTreeMap<Id, f32>,
+    sound: String,
+    render_mode: ExportKind,
+    master_check: Option<(u64, bool, formats::MasterCheck)>,
+    tail: bool,
+    folder_name: String,
+    advanced: bool,
+    group_name: String,
+    last_pick: Option<(Id, f64)>,
+    reset_at: u64,
+}
+impl Default for Studio {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Studio {
+    pub fn new() -> Self {
+        Self {
+            header_mark: None,
+            page: Page::Arrange,
+            session: Session::new(),
+            hits: BTreeMap::new(),
+            silent: false,
+            view: View::default(),
+            parents: vec![],
+            focus: 0,
+            drag: None,
+            zoom: 42.,
+            snap: 240,
+            grid: Grid::default(),
+            trim_frames: false,
+            wave: Default::default(),
+            peaks: Peaks::default(),
+            search: String::new(),
+            alert: "Create a block or drop an audio file here.".into(),
+            warning: false,
+            path: None,
+            last_title: String::new(),
+            had_keyboard_focus: false,
+            intent: None,
+            closing: false,
+            job: None,
+            waiting_save: None,
+            autosave_at: Instant::now(),
+            auto_revision: None,
+            device: None,
+            held_take: None,
+            discard_pending: false,
+            transport: Transport::Song,
+            endpoint: None,
+            bars: 4,
+            started: Instant::now(),
+            looping: false,
+            levels: Levels::default(),
+            clipping: BTreeSet::new(),
+            held: BTreeMap::new(),
+            sound: "soft-keys".into(),
+            render_mode: ExportKind::Audio(Output::Master),
+            master_check: None,
+            tail: true,
+            folder_name: "Tracks".into(),
+            advanced: false,
+            group_name: "Section".into(),
+            last_pick: None,
+            reset_at: 0,
+        }
+    }
+    pub fn silent() -> Self {
+        Self {
+            silent: true,
+            ..Self::new()
+        }
+    }
+    pub(crate) fn inject_dry_fixture(&mut self, samples: &[f32]) -> Result<()> {
+        if !self.silent
+            || self.active()
+            || self.page != Page::Create
+            || !self.session.p.blocks.is_empty()
+        {
+            return Err("Only a blank, device-free verification session accepts a guide.".into());
+        }
+        let (lead, length) = device::record_range(&self.session.p, 0, self.bars)?;
+        let device = Device::fixture_take(lead, length, samples)?;
+        self.start_audio(Ok(device), Transport::Recording);
+        self.tell("Rehearsing a generated guide. The count-in will be excluded.");
+        Ok(())
+    }
+    pub fn saved_path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+    pub fn working(&self) -> bool {
+        self.job.is_some() || self.peaks.work.is_some() || !self.peaks.pending.is_empty()
+    }
+    pub fn launch_file(&mut self, path: PathBuf) {
+        if path.extension().is_some_and(|x| {
+            x.eq_ignore_ascii_case("nest")
+                || x.eq_ignore_ascii_case("tracknest")
+                || x.eq_ignore_ascii_case("looproom")
+        }) {
+            self.load_path(path, false)
+        } else {
+            self.warn("Choose a Tracknest project (.nest) or a legacy session.")
+        }
+    }
+    pub fn notice(&self) -> &str {
+        &self.alert
+    }
+    pub fn active(&self) -> bool {
+        self.device.is_some()
+    }
+    pub fn selected(&self) -> &[Id] {
+        &self.view.selected
+    }
+    pub fn scope(&self) -> Id {
+        self.view.scope
+    }
+    pub fn focus(&self) -> Id {
+        self.focus
+    }
+    pub fn cursor(&self) -> u64 {
+        self.view.cursor
+    }
+    pub fn show(&mut self, ctx: &egui::Context) {
+        self.frame(ctx)
+    }
+    fn mark(&mut self, name: impl Into<String>, rect: Rect) {
+        if self.silent {
+            self.hits.insert(name.into(), rect);
+        }
+    }
+    fn tell(&mut self, message: impl Into<String>) {
+        self.alert = message.into();
+        self.warning = false
+    }
+    fn warn(&mut self, message: impl Into<String>) {
+        self.alert = message.into();
+        self.warning = true
+    }
+    fn recording(&self) -> bool {
+        self.active() && self.transport == Transport::Recording
+    }
+    fn clean_selection(&mut self) {
+        while self.session.p.tracks_in(self.scope()).is_none() {
+            self.view = self.parents.pop().unwrap_or_default();
+        }
+        let p = &self.session.p;
+        self.view
+            .selected
+            .retain(|id| p.owner(*id).and_then(|t| p.scope_of(t.id)) == Some(self.view.scope));
+        if !p.blocks.contains_key(&self.focus) {
+            self.focus = 0
+        }
+        if p.track(self.view.track).is_none() {
+            self.view.track = 0
+        }
+        if self.grid.selected.is_some_and(|i| {
+            p.blocks
+                .get(&self.focus)
+                .is_none_or(|b| i >= b.notes_ref().len())
+        }) {
+            self.grid.selected = None
+        }
+    }
+    fn result(&mut self, r: Result<Id>) -> Option<Id> {
+        match r {
+            Ok(id) => {
+                self.clean_selection();
+                Some(id)
+            }
+            Err(e) => {
+                self.warn(e);
+                None
+            }
+        }
+    }
+    fn apply(&mut self, cmd: Command) -> Option<Id> {
+        let live = match &cmd {
+            Command::Mix { track, value } => Some(Change::Strip(*track, *value)),
+            Command::Master { db, return_db } => Some(Change::Output(*db, *return_db)),
+            _ => None,
+        };
+        if self.recording() && live.is_none() {
+            self.warn("Finish recording before changing the arrangement.");
+            return None;
+        }
+        let result = self.session.apply(cmd);
+        let id = self.result(result)?;
+        if let Some(d) = &self.device {
+            if let Some(v) = live {
+                if let Err(e) = d.set(v) {
+                    self.warn(e)
+                }
+            } else {
+                self.stop(false);
+                self.tell("Edit applied. Play to hear the updated arrangement.")
+            }
+        }
+        Some(id)
+    }
+    fn history(&mut self, redo: bool) {
+        if self.recording() {
+            return;
+        }
+        self.stop(false);
+        self.drag = None;
+        self.grid.gesture = None;
+        if redo {
+            self.session.redo();
+        } else {
+            self.session.undo();
+        }
+        self.clean_selection()
+    }
+    fn same_target(&mut self, id: Id, now: f64) -> bool {
+        let again = self
+            .last_pick
+            .is_some_and(|(prior, when)| prior == id && now - when <= 0.33);
+        self.last_pick = if again { None } else { Some((id, now)) };
+        again
+    }
+    fn replace_with_fork(&mut self) {
+        if self.recording() {
+            return;
+        }
+        let Some(&clip) = self.selected().first() else {
+            return;
+        };
+        let r = self.session.isolate(clip);
+        if let Some(id) = self.result(r) {
+            self.stop(false);
+            self.select_clip(id, false);
+            self.tell(
+                "Deep Copy replaced that placement on a new track. Other links are unchanged.",
+            );
+        }
+    }
+    fn select_clip(&mut self, id: Id, add: bool) {
+        if !add {
+            self.view.selected.clear()
+        }
+        if let Some(i) = self.view.selected.iter().position(|&v| v == id) {
+            self.view.selected.remove(i);
+        } else {
+            self.view.selected.push(id);
+            if let Some(c) = self.session.p.clip(id) {
+                self.focus = c.block;
+            }
+            if let Some(t) = self.session.p.owner(id) {
+                self.view.track = t.id;
+                self.view.reveal = Some(t.id);
+            }
+        }
+    }
+    fn select_block(&mut self, id: Id) {
+        self.focus = id;
+        self.grid = Grid::default();
+        if let Some(Block {
+            kind: Kind::Notes { preset, notes, .. },
+            ..
+        }) = self.session.p.blocks.get(&id)
+        {
+            self.sound = preset.clone();
+            let mut keys = notes.iter().map(|n| n.key).collect::<Vec<_>>();
+            keys.sort_unstable();
+            self.grid.top = keys
+                .get(keys.len() / 2)
+                .copied()
+                .unwrap_or(64)
+                .saturating_add(8)
+                .clamp(24, 127);
+        }
+    }
+    pub fn edit(&mut self, id: Id) {
+        let Some(b) = self.session.p.blocks.get(&id) else {
+            return;
+        };
+        if matches!(&b.kind, Kind::Group { .. }) {
+            if self.scope() == id || self.recording() {
+                return;
+            }
+            self.stop(false);
+            let selected = self
+                .view
+                .selected
+                .iter()
+                .find_map(|x| self.session.p.clip(*x).filter(|c| c.block == id));
+            let local_at = selected.map_or(self.view.cursor, |c| c.at);
+            let mut trail = vec![];
+            if let Some(c) = selected {
+                if self.scope() == 0 || !self.view.trail.is_empty() {
+                    trail = self.view.trail.clone();
+                    trail.push(c.id);
+                }
+            }
+            let next = View {
+                scope: id,
+                trail,
+                at: self.view.at + local_at,
+                ..View::default()
+            };
+            self.parents.push(std::mem::replace(&mut self.view, next));
+            self.focus = 0;
+            self.page = Page::Arrange;
+            self.describe_group(id);
+        } else {
+            self.select_block(id);
+            self.page = Page::Create;
+            self.tell(match self.session.p.uses(id) {
+                0 => "This block is in the library. Place it on a track to hear it in your song."
+                    .to_string(),
+                1 => "Edits update the placed block. Original recordings stay intact.".to_string(),
+                n => format!(
+                    "Edits update all {n} linked placements. Source recordings stay intact."
+                ),
+            });
+        }
+    }
+    fn describe_group(&mut self, id: Id) {
+        self.tell(match self.session.p.uses(id) {
+            0 => "This group is in Blocks. Drag it into the song to place it.".to_owned(),
+            1 => "This group is placed once. Blocks marked ↔ have linked placements.".to_owned(),
+            n => format!("Edits to this group update all {n} linked placements."),
+        });
+    }
+    fn back(&mut self) {
+        if self.recording() {
+            return;
+        }
+        self.stop(false);
+        if let Some(v) = self.parents.pop() {
+            self.focus = self.scope();
+            self.view = v;
+            self.clean_selection()
+        }
+        self.page = Page::Arrange;
+        if self.scope() == 0 {
+            self.tell("Back in the song. Double-click a group to edit its tracks.");
+        } else {
+            self.describe_group(self.scope());
+        }
+    }
+    fn new_pattern(&mut self) {
+        let b = Block::notes(
+            format!("Pattern {:02}", self.session.p.blocks.len() + 1),
+            self.sound.clone(),
+            BAR,
+            vec![],
+        );
+        if let Some(id) = self.apply(Command::Create(b)) {
+            self.edit(id);
+            self.tell("Paint notes here. Return to Arrange and drag this pattern from Blocks.")
+        }
+    }
+    fn put(&mut self, drag: Drag, track: Id, at: u64) {
+        if self.recording() {
+            return;
+        }
+        let scope = self.scope();
+        let res = match drag {
+            Drag::Block(block) => self.session.transaction(|p| {
+                let name = p.blocks.get(&block).ok_or("Missing block")?.name.clone();
+                let t = if track == 0 {
+                    p.add_track(scope, name)?
+                } else {
+                    track
+                };
+                p.place(t, block, at)
+            }),
+            Drag::Clip(clip, _) if track != 0 => {
+                self.session.apply(Command::Move { clip, track, at })
+            }
+            Drag::Clip(clip, _) => self.session.transaction(|p| {
+                let (_, mut c) = p.take_clip(clip)?;
+                let id = p.add_track(scope, p.blocks[&c.block].name.clone())?;
+                c.at = at;
+                p.track_mut(id)?.clips.push(c);
+                Ok(clip)
+            }),
+        };
+        if let Some(id) = self.result(res) {
+            self.stop(false);
+            self.select_clip(id, false);
+            self.view.cursor = at;
+            self.tell("Placed. Double-click to edit or drag to move.")
+        }
+    }
+    fn add_at_cursor(&mut self) {
+        if self.focus == 0 {
+            return;
+        }
+        let dest = if self.session.p.scope_of(self.view.track) == Some(self.scope()) {
+            self.view.track
+        } else {
+            0
+        };
+        self.put(Drag::Block(self.focus), dest, self.view.cursor);
+        self.page = Page::Arrange;
+    }
+    fn copy_selected(&mut self, deep: bool) {
+        let Some(&clip) = self.selected().first() else {
+            return;
+        };
+        let Some(c) = self.session.p.clip(clip) else {
+            return;
+        };
+        let at = if deep {
+            c.at
+        } else {
+            self.view.ticks(&self.session.p, c).1
+        };
+        let count = self.session.p.blocks.len();
+        if let Some(id) = self.apply(Command::Copy { clip, at, deep }) {
+            self.select_clip(id, false);
+            if deep {
+                self.tell(format!("Independent copy on a new track. {} editable definitions forked. Only source audio is shared.",self.session.p.blocks.len()-count))
+            } else {
+                self.tell("Linked Copy placed after the original. Content edits affect both.")
+            }
+        }
+    }
+    fn group_selected(&mut self) {
+        if let Some(id) = self.apply(Command::Group {
+            clips: self.view.selected.clone(),
+            name: self.group_name.clone(),
+        }) {
+            self.select_clip(id, false);
+            self.tell("Group created. Double-click it to edit the nested tracks.")
+        }
+    }
+    fn remove_selected(&mut self) {
+        let commands = self
+            .selected()
+            .iter()
+            .copied()
+            .map(Command::Delete)
+            .collect::<Vec<_>>();
+        if !commands.is_empty() && self.apply(Command::Batch(commands)).is_some() {
+            self.tell("Placements removed. Their source blocks remain in the bin.")
+        }
+    }
+
+    fn split(&mut self) {
+        let Some(&id) = self.selected().first() else {
+            return;
+        };
+        let tick = self.view.cursor;
+        let at_root = self.scope() == 0;
+        let view = &self.view;
+        let result = self.session.transaction(|p| {
+            let original = p.clip(id).ok_or("Select a clip")?.clone();
+            let block = &p.blocks[&original.block];
+            if matches!(block.kind, Kind::Group { .. }) {
+                return Err("Open the group to split its children.".into());
+            }
+            let total = original
+                .span
+                .unwrap_or_else(|| block.audio_frames(p).unwrap_or(block.length) - original.offset);
+            let block_is_audio = block.is_audio();
+            let offset = if block_is_audio {
+                let occurrence = view.resolve(p, &original);
+                p.frame(view.at + tick).saturating_sub(p.start(&occurrence))
+            } else {
+                tick.saturating_sub(original.at)
+            };
+            if offset == 0 || offset >= total {
+                return Err("Put the playhead inside a clip to split it.".into());
+            }
+            let (t, mut left) = p.take_clip(id)?;
+            let mut right = left.clone();
+            right.id = p.alloc();
+            right.offset += offset;
+            right.span = Some(total - offset);
+            right.at = tick;
+            right.fade_in = 0;
+            right.locks.clear();
+            if block_is_audio {
+                // A shared edit slices source samples identically in every
+                // occurrence. Each new right half follows its own left half.
+                if at_root {
+                    right.locks.insert(String::new(), p.start(&left) + offset);
+                } else {
+                    let suffix = format!("/{id}");
+                    for root in p.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+                        let additions = root
+                            .locks
+                            .iter()
+                            .filter_map(|(path, &frame)| {
+                                let prefix = path.strip_suffix(&suffix)?;
+                                Some((format!("{prefix}/{}", right.id), frame + offset))
+                            })
+                            .collect::<Vec<_>>();
+                        root.locks.extend(additions);
+                    }
+                }
+            }
+            left.span = Some(offset);
+            left.fade_out = 0;
+            let clip = right.id;
+            p.track_mut(t)?.clips.extend([left, right]);
+            Ok(clip)
+        });
+        if let Some(id) = self.result(result) {
+            self.stop(false);
+            self.select_clip(id, false);
+            self.tell("Split into two linked placements.")
+        }
+    }
+    fn monitor_score(&self) -> Result<std::borrow::Cow<'_, Project>> {
+        let song = &self.session.p;
+        if self.scope() == 0 {
+            return Ok(std::borrow::Cow::Borrowed(song));
+        }
+        let mut item = Placement::new(0, self.scope(), self.view.at);
+        if let Some((&root, children)) = self.view.trail.split_first() {
+            let root = song
+                .clip(root)
+                .ok_or("This placement changed. Go back and reopen the group.")?;
+            let path = children
+                .iter()
+                .map(|id| format!("/{id}"))
+                .collect::<String>();
+            item.locks = root.child_locks(&path);
+        }
+        // Monitor the open definition, even if the group is only in Blocks.
+        // Keep the selected occurrence's tempo and audio timing. Bypass the
+        // parent strip, but retain inner strips, master and effects return.
+        let mut score = formats::isolated_project(song, &item)?;
+        score.master_db = song.master_db;
+        Ok(std::borrow::Cow::Owned(score))
+    }
+    fn seek_to(&mut self, at: u64) {
+        if self.recording() {
+            return;
+        }
+        let resume = self.active() && self.transport == Transport::Song;
+        self.stop(false);
+        self.view.cursor = at.min(END);
+        if resume && self.view.cursor < self.view.length(&self.session.p) {
+            self.play();
+        }
+    }
+    fn play(&mut self) {
+        if self.silent || self.recording() {
+            return;
+        }
+        if self.active() {
+            self.stop(true);
+            return;
+        }
+        let at = self.view.at + self.view.cursor;
+        let result = self.monitor_score().and_then(|score| {
+            let mut from = score.frame(at);
+            if self.scope() != 0 && self.view.cursor == 0 {
+                if let Some(frame) = score.tracks[0].clips[0].locks.values().min() {
+                    from = from.min(*frame);
+                }
+            }
+            Device::play_from_frame(&score, from, self.looping)
+        });
+        self.reset_at = self.view.cursor;
+        self.start_audio(result, Transport::Song);
+    }
+    fn start_audio(&mut self, result: Result<Device>, mode: Transport) {
+        match result {
+            Ok(device) => {
+                self.discard_pending = false;
+                self.started = Instant::now();
+                self.device = Some(device);
+                self.transport = mode;
+                self.tell(match mode {
+                    Transport::Song if self.scope() != 0 => {
+                        "Playing the open group. Back returns to the song."
+                    }
+                    Transport::Song => "Playing the arrangement",
+                    Transport::Recording => {
+                        "Recording will start after four beats. Headphones recommended."
+                    }
+                    Transport::Preview => "Preview only. The song is unchanged.",
+                })
+            }
+            Err(e) => self.warn(e),
+        }
+    }
+    fn record(&mut self) {
+        if self.silent || self.active() {
+            return;
+        }
+        let Some(endpoints) = &self.endpoint else {
+            self.warn("Check devices before recording.");
+            return;
+        };
+        let at = self.view.at + self.view.cursor;
+        let res = self
+            .monitor_score()
+            .and_then(|score| Device::record(&score, at, self.bars, endpoints));
+        self.reset_at = self.view.cursor;
+        self.start_audio(res, Transport::Recording);
+    }
+    fn preview(&mut self, block: Block, harmony: Option<Block>) {
+        if self.silent || self.recording() {
+            return;
+        }
+        self.stop(false);
+        let result = (|| {
+            let mut p = self.session.p.clone();
+            let tick = self.view.at + self.view.cursor;
+            let id = if block.id != 0 && p.blocks.contains_key(&block.id) {
+                let id = block.id;
+                p.blocks.insert(id, block);
+                id
+            } else {
+                p.add(block)
+            };
+            p.tracks.clear();
+            p.master_db = -6.;
+            p.legacy = false;
+            let t = p.add_track(0, "Preview")?;
+            p.place(t, id, tick)?;
+            if let Some(chord) = harmony {
+                let id = p.add(chord);
+                let t = p.add_track(0, "Harmony")?;
+                p.track_mut(t)?.mix.db = -6.;
+                p.place(t, id, tick)?;
+            }
+            p.refresh_locks(&Project::new());
+            Device::play(&p, tick)
+        })();
+        self.start_audio(result, Transport::Preview)
+    }
+    fn stop(&mut self, keep_take: bool) {
+        let Some(d) = self.device.take() else { return };
+        let issue = d.error();
+        let drops = d.underruns();
+        let take = d.stop_measured();
+        self.discard_pending = false;
+        self.levels = Levels::default();
+        if self.transport == Transport::Recording {
+            self.view.cursor = self.reset_at
+        }
+        match take {
+            Ok(Some((audio, level))) if keep_take => {
+                let name = format!("Take {:02}", self.session.p.media.len() + 1);
+                let inserted = self
+                    .session
+                    .transaction(|p| p.add_audio(name, audio.clone()));
+                match inserted {
+                    Ok(id) => {
+                        self.clean_selection();
+                        self.edit(id);
+                        if level.invalid {
+                            self.warn("Take kept. The input supplied invalid samples. Check the recording and device.");
+                        } else if level.clipped {
+                            self.warn("Take kept. Input reached full scale. Check for distortion and reduce the input gain before another take.");
+                        } else if level.peak < 0.001 {
+                            self.warn("Take kept. Little or no signal reached the recording. Check the microphone and input level.");
+                        } else {
+                            self.tell(format!("Dry take kept in Blocks. Peak {:.1} dBFS. Drag it onto a track or extract a melody.",crate::render::db(level.peak)));
+                        }
+                    }
+                    Err(reason) => {
+                        self.held_take = Some(HeldTake { audio, reason });
+                        self.warn(
+                            "The take is still in memory. Save a separate WAV before leaving.",
+                        );
+                        return;
+                    }
+                }
+            }
+            Ok(Some(_)) => self.tell("Take discarded."),
+            Ok(None) => self.tell("Stopped."),
+            Err(e) if keep_take => self.warn(e),
+            Err(_) => self.tell("Capture cancelled."),
+        }
+        if let Some(e) = issue {
+            self.warn(e)
+        } else if drops > 0 {
+            self.warn(format!(
+                "Audio missed {drops} buffers. Check the take against the backing."
+            ))
+        }
+    }
+    fn poll_audio(&mut self) {
+        let Some(d) = &self.device else { return };
+        if self.transport != Transport::Preview {
+            let cursor = self.session.p.tick(d.frame()).saturating_sub(self.view.at);
+            if self.looping && cursor < self.view.cursor && cursor < self.view.first {
+                self.view.first = cursor.saturating_sub(PPQ);
+            }
+            self.view.cursor = cursor;
+        }
+        if let Some(levels) = d.levels() {
+            for (id, level) in levels.tracks.iter().copied().chain([(0, levels.main)]) {
+                if level.clip {
+                    self.clipping.insert(id);
+                }
+                let v = self.held.entry(id).or_default();
+                *v = v.max(level.peak[0].max(level.peak[1]))
+            }
+            self.levels = levels;
+        }
+        let timeout = if self.recording() {
+            let (a, b) =
+                device::record_range(&self.session.p, self.view.at + self.reset_at, self.bars)
+                    .unwrap_or((0, RATE as u64 * 120));
+            Duration::from_secs(6 + (a + b) / RATE as u64)
+        } else {
+            Duration::MAX
+        };
+        if d.done() || self.started.elapsed() > timeout {
+            let was_song = self.transport == Transport::Song;
+            let timed = self.started.elapsed() > timeout;
+            self.stop(true);
+            if was_song {
+                self.view.cursor = self.reset_at;
+            }
+            if timed && self.held_take.is_none() {
+                self.warn("Recording timed out. Check Blocks for a partial take and review the input device.")
+            }
+        }
+    }
+    fn poll_peaks(&mut self) {
+        if self.peaks.work.as_ref().is_some_and(|w| w.is_finished()) {
+            if let Ok((hash, v)) = self.peaks.work.take().unwrap().join() {
+                self.peaks.values.insert(hash, v);
+            }
+        }
+        if self.peaks.work.is_none() {
+            if let Some(hash) = self.peaks.pending.pop_first() {
+                if self.peaks.values.contains_key(&hash) {
+                    return;
+                }
+                let Some(a) = self.session.p.media.get(&hash).cloned() else {
+                    return;
+                };
+                self.peaks.work = Some(thread::spawn(move || {
+                    let mut out = vec![];
+                    if let Ok(mut r) = a.reader() {
+                        let stride = a.frames.div_ceil(4096);
+                        for j in (0..a.frames).step_by(stride as usize) {
+                            let mut range = [0f32; 4];
+                            // Account for every sample, including sparse clicks.
+                            // A failed read must not be shown as a silent region.
+                            for i in j..(j + stride).min(a.frames) {
+                                let Ok(s) = r.get(i) else {
+                                    return (hash, Vec::new());
+                                };
+                                for ch in 0..2 {
+                                    range[ch * 2] = range[ch * 2].min(s[ch]);
+                                    range[ch * 2 + 1] = range[ch * 2 + 1].max(s[ch]);
+                                }
+                            }
+                            out.push(range)
+                        }
+                    }
+                    (hash, out)
+                }))
+            }
+        }
+    }
+}
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.show(ctx)
+    }
+}
+
+#[cfg(test)]
+mod record_controls {
+    use super::*;
+    use crate::check::Rig;
+    #[test]
+    fn stop_button_keeps_the_partial_take_exactly_once() {
+        let mut rig = Rig::new(1250., 800.);
+        rig.app.page = Page::Create;
+        rig.app.device = Some(Device::synthetic_recording());
+        rig.app.transport = Transport::Recording;
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        rig.press("transport-play").unwrap();
+        assert!(!rig.app.active());
+        assert_eq!(rig.app.session.p.media.len(), 1);
+        assert_eq!(rig.app.session.p.blocks.len(), 1);
+        let asset = rig.app.session.p.media.values().next().unwrap();
+        assert_eq!(asset.frames, 4800);
+        assert!(rig.app.session.p.tracks.is_empty());
+        assert!(rig.app.session.dirty());
+        assert!(rig.app.session.undo());
+        assert!(rig.app.session.p.media.is_empty());
+        assert!(rig.app.session.redo());
+        assert_eq!(rig.app.session.p.media.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod vocal_flow {
+    use super::*;
+    use crate::{check::Rig, fixture};
+    #[test]
+    fn wav_import_to_notes_to_arrange_keeps_the_dry_performance() {
+        let a = fixture::take().unwrap();
+        let dir = std::env::temp_dir().join(format!("Tracknest-vocal-{}", Project::new().id));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Guide vocal.wav");
+        let mut writer = hound::WavWriter::create(
+            &file,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: RATE,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        let mut reader = a.reader().unwrap();
+        for i in 0..a.frames {
+            writer.write_sample(reader.get(i).unwrap()[0]).unwrap()
+        }
+        writer.finalize().unwrap();
+        let mut r = Rig::new(1366., 808.);
+        r.app
+            .session
+            .apply(Command::Tempo {
+                at: 4 * BAR,
+                bpm: 120000,
+            })
+            .unwrap();
+        r.app.import_files(vec![file]);
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        let dry = r.app.focus();
+        assert!(r.app.session.p.blocks[&dry].is_audio());
+        assert!(r.app.session.p.tracks.is_empty());
+        r.press("extract").unwrap();
+        r.await_job().unwrap();
+        r.frame(vec![]);
+        let melody = r.app.focus();
+        assert_ne!(dry, melody);
+        let b = &r.app.session.p.blocks[&melody];
+        assert_eq!(b.notes_ref().len(), 30);
+        assert!(b.notes_ref().iter().all(|n| n.performance.is_some()));
+        assert_eq!(b.source(), r.app.session.p.blocks[&dry].source());
+        assert_eq!(r.app.session.p.media.len(), 1);
+        r.press("put").unwrap();
+        assert_eq!(r.app.page, Page::Arrange);
+        assert_eq!(r.app.session.p.tracks[0].clips[0].block, melody);
+        r.frame(vec![]);
+        let point = r.hit(&format!("bin-{dry}")).unwrap().center();
+        let lane = r.hit("drop-0").unwrap();
+        r.drag(point, lane.left_center() + egui::vec2(3., 0.));
+        assert_eq!(r.app.session.p.tracks.len(), 2);
+        assert_eq!(r.app.session.p.tracks[1].clips[0].block, dry);
+        assert!(!r.app.active());
+    }
+}
+
+#[cfg(test)]
+mod occurrence_tests {
+    use super::*;
+    fn grouped(audio: bool, change: u64) -> (Studio, Id, Id, Id) {
+        let mut s = Studio::new();
+        s.silent = true;
+        s.tail = false;
+        let c = s
+            .session
+            .transaction(|p| {
+                let b = if audio {
+                    p.add_audio("Vocal", Asset::mono(vec![0.21; 48000], 48000)?)?
+                } else {
+                    p.add(Block::notes(
+                        "Keys",
+                        "soft-keys",
+                        BAR,
+                        vec![Note::new(64, 0, PPQ)],
+                    ))
+                };
+                let t = p.add_track(0, "Verse")?;
+                p.place(t, b, 0)
+            })
+            .unwrap();
+        s.session
+            .apply(Command::Tempo {
+                at: change,
+                bpm: 120000,
+            })
+            .unwrap();
+        let a = s
+            .session
+            .apply(Command::Group {
+                clips: vec![c],
+                name: "Verse".into(),
+            })
+            .unwrap();
+        let b = s
+            .session
+            .apply(Command::Copy {
+                clip: a,
+                at: BAR,
+                deep: false,
+            })
+            .unwrap();
+        s.select_clip(b, false);
+        s.edit(s.session.p.clip(b).unwrap().block);
+        s.select_clip(c, false);
+        (s, a, b, c)
+    }
+    #[test]
+    fn split_at_beat_two_in_b_preserves_audio_in_a_and_b() {
+        let (mut s, a, b, c) = grouped(true, BAR);
+        s.view.cursor = PPQ;
+        s.split();
+        let right = s.selected()[0];
+        let p = &s.session.p;
+        assert_eq!(p.clip(c).unwrap().span, Some(24000));
+        assert_eq!(p.clip(right).unwrap().offset, 24000);
+        for root in [a, b] {
+            let locks = &p.clip(root).unwrap().locks;
+            assert_eq!(locks[&format!("/{right}")], locks[&format!("/{c}")] + 24000);
+        }
+        assert!(s.session.undo());
+        assert_eq!(s.session.p.clip(c).unwrap().span, None);
+        assert!(s.session.redo());
+        assert_eq!(s.session.p.clip(right).unwrap().offset, 24000);
+    }
+
+    #[test]
+    fn group_monitor_excludes_other_sections_but_keeps_the_occurrences_locks() {
+        let (mut s, _, b, c) = grouped(true, BAR);
+        s.session
+            .apply(Command::Tempo { at: 0, bpm: 120000 })
+            .unwrap();
+        let expected = s.session.p.clip(b).unwrap().locks[&format!("/{c}")];
+        assert_eq!(expected, 120000);
+        let score = s.monitor_score().unwrap();
+        assert_eq!(score.tracks.len(), 1);
+        assert_eq!(score.tracks[0].clips.len(), 1);
+        assert_eq!(score.master_db, s.session.p.master_db);
+        let mut render = crate::render::Renderer::new(&score, 0).unwrap();
+        let mut pcm = vec![[0.; 2]; 168000];
+        render.fill(&mut pcm).unwrap();
+        assert!(pcm[..120000].iter().all(|sample| *sample == [0.; 2]));
+        assert!(pcm[120000][0] > 0.03);
+        drop(score);
+        s.back();
+        assert_eq!(s.monitor_score().unwrap().tracks, s.session.p.tracks);
+        s.view.selected.clear();
+        s.view.cursor = 4 * BAR;
+        s.edit(s.session.p.clip(b).unwrap().block);
+        let detached = s.monitor_score().unwrap();
+        assert_eq!(detached.tracks[0].clips[0].at, 4 * BAR);
+        assert!(detached.tracks[0].clips[0].locks.is_empty());
+    }
+    #[test]
+    fn seek_cannot_displace_an_armed_recording_or_get_overwritten_by_old_playback() {
+        let mut s = Studio::silent();
+        s.view.cursor = PPQ;
+        s.transport = Transport::Recording;
+        s.device = Some(Device::synthetic_recording());
+        s.seek_to(2 * PPQ);
+        assert_eq!(s.view.cursor, PPQ);
+        assert!(s.recording());
+        s.stop(true);
+        s.device = Some(Device::synthetic_playing());
+        s.transport = Transport::Song;
+        s.seek_to(BAR);
+        s.poll_audio();
+        assert_eq!(s.view.cursor, BAR);
+        assert!(!s.active());
+        assert_eq!(s.session.p.media.len(), 1);
+    }
+    #[test]
+    fn grouped_bounce_is_aligned_to_the_open_occurrence() {
+        let (mut s, _, _, _) = grouped(false, BAR + 2 * PPQ);
+        s.bounce();
+        let start = Instant::now();
+        while s.job.is_some() {
+            s.poll_job();
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::yield_now();
+        }
+        let a = s
+            .session
+            .p
+            .media
+            .values()
+            .next()
+            .expect("bounce should have been added");
+        assert_eq!(a.frames, 108000);
+    }
+}
+
+#[cfg(test)]
+mod take_safety {
+    use super::*;
+    use crate::check::Rig;
+
+    fn recording() -> Rig {
+        let mut r = Rig::new(980., 640.);
+        r.app.page = Page::Create;
+        r.app.device = Some(Device::synthetic_recording());
+        r.app.transport = Transport::Recording;
+        r.frame(vec![]);
+        r.frame(vec![]);
+        r
+    }
+    #[test]
+    fn close_request_stops_the_input_before_asking_to_save_the_partial_line() {
+        let mut r = recording();
+        r.app.request(Intent::Close);
+        assert!(!r.app.active(), "close request left capture active");
+        assert!(matches!(r.app.intent, Some(Intent::Close)));
+        assert!(!r.app.closing && r.app.session.dirty());
+        assert_eq!(r.app.session.p.media.values().next().unwrap().frames, 4800);
+        for _ in 0..4 {
+            r.frame(vec![]);
+        }
+        r.press("keep-editing").unwrap();
+        assert!(!r.app.active() && r.app.intent.is_none());
+        assert_eq!(r.app.session.p.blocks.len(), 1);
+    }
+
+    #[test]
+    fn escape_and_space_stop_a_take_even_when_a_button_has_keyboard_focus() {
+        for key in [egui::Key::Escape, egui::Key::Space] {
+            let mut r = recording();
+            r.ctx
+                .memory_mut(|m| m.request_focus(egui::Id::new("focused action")));
+            r.frame(vec![egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            assert!(!r.app.active(), "{key:?} left capture active");
+            assert_eq!(r.app.session.p.blocks.len(), 1);
+        }
+    }
+    #[test]
+    fn first_discard_click_cannot_destroy_the_performance() {
+        let mut r = recording();
+        r.press("discard-take").unwrap();
+        assert!(r.app.recording());
+        r.press("transport-play").unwrap();
+        assert_eq!(r.app.session.p.blocks.len(), 1);
+        let mut r = recording();
+        r.press("discard-take").unwrap();
+        r.press("confirm-discard").unwrap();
+        assert!(!r.app.recording() && r.app.session.p.blocks.is_empty());
+    }
+
+    #[test]
+    fn full_project_fails_before_arming_and_a_failed_insert_is_not_a_success() {
+        let mut r = recording();
+        for _ in 0..20_000 {
+            r.app
+                .session
+                .p
+                .add(Block::notes("Part", "soft-keys", BAR, vec![]));
+        }
+        r.app.session.p.validate().unwrap();
+        let refused = device::record_range(&r.app.session.p, 0, 1).is_err();
+        r.app.stop(true);
+        assert!(
+            r.app.warning && !r.app.notice().contains("Dry take kept"),
+            "{}",
+            r.app.notice()
+        );
+        assert!(refused, "a full project must refuse to arm");
+        assert!(r.app.session.p.media.is_empty() && !r.app.active());
+        r.frame(vec![]);
+        r.frame(vec![]);
+        assert!(
+            r.hit("rescue-wave").is_ok(),
+            "failed takes need an explicit save option"
+        );
+        r.app.request(Intent::Close);
+        assert!(!r.app.closing);
+    }
+
+    #[test]
+    fn a_held_take_survives_cancel_and_conflict_until_verified_float_wav() {
+        let mut r = recording();
+        // Simulate an insertion limit reached after recording was armed.
+        r.app.session.p.next = u64::MAX / 2;
+        r.app.stop(true);
+        let dir = std::env::temp_dir().join(format!("Tracknest-rescue-{}", r.app.session.p.id));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("Dry vocal.wav");
+        let expected = r.app.held_take.as_ref().unwrap().audio.hash().unwrap();
+        r.app.rescue_to(Ok(None));
+        assert!(r.app.held_take.is_some() && !r.app.working());
+        let occupied = dir.join("Occupied.wav");
+        std::fs::write(&occupied, b"Earlier file").unwrap();
+        r.app.rescue_to(Ok(Some(occupied.clone())));
+        r.await_job().unwrap();
+        assert!(r.app.warning && r.app.held_take.is_some() && !r.app.closing);
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"Earlier file");
+        r.app.rescue_to(Ok(Some(target.clone())));
+        r.await_job().unwrap();
+        assert!(
+            r.app.held_take.is_none() && !r.app.active() && !r.app.warning,
+            "{}",
+            r.app.notice()
+        );
+        let saved = Asset::wav(&target).unwrap();
+        assert_eq!((saved.rate, saved.channels, saved.frames), (RATE, 1, 4800));
+        assert_eq!(saved.hash().unwrap(), expected);
+        assert!(r.app.session.p.media.is_empty());
+    }
+    #[test]
+    fn double_clicking_the_initial_recovery_discard_does_not_confirm() {
+        let mut r = recording();
+        r.app.session.p.next = u64::MAX / 2;
+        r.app.stop(true);
+        for _ in 0..6 {
+            r.frame(vec![]);
+        }
+        let point = r.hit("rescue-discard").unwrap().center();
+        r.click(point);
+        r.click(point);
+        assert!(
+            r.app.held_take.is_some(),
+            "first and final discard controls must not overlap"
+        );
+    }
+
+    #[test]
+    fn a_held_take_requires_explicit_confirmation_to_discard() {
+        let mut r = recording();
+        r.app.session.p.next = u64::MAX / 2;
+        r.app.stop(true);
+        for _ in 0..4 {
+            r.frame(vec![]);
+        }
+        r.press("rescue-discard").unwrap();
+        assert!(r.app.held_take.is_some());
+        r.press("rescue-keep").unwrap();
+        assert!(r.app.held_take.is_some());
+        r.press("rescue-discard").unwrap();
+        r.press("rescue-confirm").unwrap();
+        assert!(r.app.held_take.is_none() && !r.app.active() && !r.app.closing);
+    }
+    #[test]
+    fn input_status_is_visible_only_during_an_intentional_take() {
+        let mut r = recording();
+        for label in ["take-wave", "input-level", "input-peak", "simulated-input"] {
+            let rect = r.hit(label).unwrap();
+            assert!(
+                rect.left() >= 0.
+                    && rect.right() <= 980.
+                    && if label == "simulated-input" {
+                        rect.top() >= 610. && rect.bottom() <= 640.
+                    } else {
+                        rect.top() >= 100. && rect.bottom() <= 610.
+                    },
+                "{label} {rect:?}"
+            );
+        }
+        r.press("transport-play").unwrap();
+        r.frame(vec![]);
+        assert!(r.hit("take-wave").is_err() && !r.app.active());
+        assert_eq!(r.app.session.p.media.values().next().unwrap().frames, 4800);
+    }
+}

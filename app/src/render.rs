@@ -1,0 +1,550 @@
+//! Frame-accurate stereo scheduling. Render on a worker, never on a device callback.
+use crate::{media::Reader, project::*};
+use looproom_instruments::{preset, Voice};
+use looproom_mixer::{polarity, Compressor, Delay, Eq, Fader, Meter, Pan, Stereo};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+pub fn amp(db: f32) -> f32 {
+    if db <= -90. {
+        0.
+    } else {
+        10_f32.powf(db / 20.)
+    }
+}
+pub fn db(peak: f32) -> f32 {
+    20. * peak.max(0.000001).log10()
+}
+fn add(dest: &mut Stereo, s: Stereo) {
+    dest[0] += s[0];
+    dest[1] += s[1]
+}
+struct Channel {
+    id: Id,
+    parent: Option<usize>,
+    value: Mix,
+    pan: Pan,
+    eq: Eq,
+    comp: Compressor,
+    fade: Fader,
+    meter: usize,
+    gated: bool,
+    muted_by_parent: bool,
+    input: Stereo,
+}
+impl Channel {
+    fn new(t: &Track, parent: Option<usize>) -> Self {
+        let mut ch = Self {
+            id: t.id,
+            parent,
+            value: t.mix,
+            pan: Pan::new(0.),
+            eq: Eq::new(RATE),
+            comp: Compressor::new(RATE),
+            fade: Fader::default(),
+            meter: 0,
+            gated: false,
+            muted_by_parent: false,
+            input: [0.; 2],
+        };
+        ch.configure(t.mix);
+        ch
+    }
+    fn configure(&mut self, m: Mix) {
+        self.value = m;
+        self.pan = Pan::new(m.pan);
+        self.eq.set_db(m.eq);
+        self.comp.set(m.threshold, 3., 10., 140.);
+        self.comp.set_bypass(!m.compression);
+    }
+    fn process(&mut self) -> Stereo {
+        let old = std::mem::replace(&mut self.input, [0.; 2]);
+        let mut x = polarity(old, self.value.polarity);
+        if self.value.eq != [0.; 3] {
+            x = self.eq.apply(x)
+        }
+        if self.value.compression {
+            x = self.comp.apply(x)
+        }
+        self.fade.apply(x)
+    }
+}
+#[derive(Clone)]
+enum Sound {
+    Synth(Voice),
+    Classic {
+        kind: usize,
+        key: u8,
+        level: f32,
+        pcm: Vec<f32>,
+    },
+    Audio {
+        reader: Reader,
+        processor: crate::channels::Processor,
+        from: f64,
+        until: u64,
+        step: f64,
+    },
+}
+#[derive(Clone, Copy)]
+struct Envelope {
+    start: u64,
+    end: u64,
+    i: u32,
+    o: u32,
+    gain: f32,
+    pan: f32,
+}
+impl Envelope {
+    fn apply(&self, frame: u64, s: Stereo) -> Stereo {
+        let mut g = self.gain;
+        if self.i > 0 {
+            g *= ((frame.saturating_sub(self.start)) as f32 / self.i as f32).min(1.);
+        }
+        if self.o > 0 {
+            g *= (self.end.saturating_sub(frame + 1) as f32 / self.o as f32).min(1.);
+        }
+        let v = [s[0] * g, s[1] * g];
+        if self.pan != 0. {
+            Pan::new(self.pan).stereo(v)
+        } else {
+            v
+        }
+    }
+}
+#[derive(Clone)]
+struct Event {
+    channel: usize,
+    start: u64,
+    off: u64,
+    until: u64,
+    sound: Sound,
+    env: Arc<[Envelope]>,
+    // Mono sources use equal-power positioning. The stereo bus is invariant
+    // when another clip changes format, mute or pan.
+    mono_pan: Option<(f32, f32, Stereo)>,
+}
+impl Event {
+    fn frame(&mut self, frame: u64, strip: &Channel) -> Result<Stereo> {
+        let age = frame - self.start;
+        let mut out = match &mut self.sound {
+            Sound::Synth(v) => {
+                if frame == self.off {
+                    v.release()
+                }
+                let x = v.next_sample();
+                if v.finished() {
+                    self.until = frame + 1
+                }
+                [x, x]
+            }
+            Sound::Classic {
+                kind,
+                key,
+                level,
+                pcm,
+            } => {
+                if pcm.is_empty() {
+                    let len = (self.until - self.start).min(RATE as u64 * 8) as usize;
+                    pcm.resize(len, 0.);
+                    if *kind == 4 {
+                        crate::song::drum(pcm, RATE, *key, *level)
+                    } else {
+                        crate::song::tone(pcm, RATE, *key, *kind, *level)
+                    }
+                }
+                let x = pcm.get(age as usize).copied().unwrap_or(0.);
+                [x, x]
+            }
+            Sound::Audio {
+                reader,
+                processor,
+                from,
+                until,
+                step,
+            } => processor.read(reader, *from + age as f64 * *step, *until)?,
+        };
+        for e in self.env.iter().rev() {
+            out = e.apply(frame, out)
+        }
+        if let Some((clip, previous, gains)) = &mut self.mono_pan {
+            if *previous != strip.value.pan {
+                *previous = strip.value.pan;
+                *gains = Pan::new(*clip + *previous).mono(1.);
+            }
+            Ok([out[0] * gains[0], out[1] * gains[1]])
+        } else {
+            Ok(strip.pan.stereo(out))
+        }
+    }
+}
+/// Only playback position and live voices rewind. The mixer, fader ramps,
+/// meters and delay line stay live across the downbeat.
+pub(crate) struct LoopOrigin {
+    pub(crate) at: u64,
+    next: usize,
+    voices: Vec<Event>,
+}
+pub struct Renderer {
+    pub end: u64,
+    pub cursor: u64,
+    pub direct: Vec<Stereo>,
+    pub wet: Stereo,
+    pub meters: Vec<Meter>,
+    pub(crate) meter_ids: Vec<Id>,
+    meter_frame: Vec<Stereo>,
+    pub master_meter: Meter,
+    channels: Vec<Channel>,
+    events: Vec<Event>,
+    next: usize,
+    active: Vec<Event>,
+    delay: Delay,
+    master: Fader,
+    return_gain: Fader,
+    legacy_bar: Option<u64>,
+}
+impl Renderer {
+    pub fn new(p: &Project, tail: u64) -> Result<Self> {
+        Self::build(p, tail, false)
+    }
+    /// Isolated block renders start at the item's audible boundary without song-length pre-roll.
+    pub fn isolated(p: &Project, tail: u64) -> Result<Self> {
+        Self::build(p, tail, true)
+    }
+    fn build(p: &Project, tail: u64, isolated: bool) -> Result<Self> {
+        p.validate()?;
+        let classic = p.legacy;
+        let mut plan = Plan {
+            p,
+            channels: vec![],
+            events: vec![],
+            first: u64::MAX,
+            end: 0,
+        };
+        for t in &p.tracks {
+            plan.channels.push(Channel::new(t, None));
+        }
+        for (index, t) in p.tracks.iter().enumerate() {
+            for c in &t.clips {
+                plan.clip(index, c, c.at, &c.locks, "", &[])?;
+            }
+        }
+        plan.events.sort_by_key(|e| e.start);
+        let count = p.tracks.len();
+        let mut meter_ids = Vec::new();
+        let mut slots = BTreeMap::new();
+        for ch in &mut plan.channels {
+            ch.meter = *slots.entry(ch.id).or_insert_with(|| {
+                meter_ids.push(ch.id);
+                meter_ids.len() - 1
+            });
+        }
+        let mut r = Self {
+            end: plan.end.saturating_add(tail),
+            cursor: if isolated {
+                plan.first.min(plan.end)
+            } else {
+                0
+            },
+            direct: vec![[0.; 2]; count],
+            wet: [0.; 2],
+            meters: (0..meter_ids.len()).map(|_| Meter::default()).collect(),
+            meter_frame: vec![[0.; 2]; meter_ids.len()],
+            meter_ids,
+            master_meter: Meter::default(),
+            channels: plan.channels,
+            events: plan.events,
+            next: 0,
+            active: Vec::with_capacity(256),
+            delay: Delay::new(RATE, 250., 0.25),
+            master: Fader::default(),
+            return_gain: Fader::default(),
+            legacy_bar: classic.then(|| p.frame(BAR)),
+        };
+        r.route(0);
+        r.set_master(p.master_db, p.return_db, 0);
+        Ok(r)
+    }
+    fn route(&mut self, ramp: u32) {
+        let solo: HashSet<_> = self
+            .channels
+            .iter()
+            .filter(|c| c.value.solo)
+            .map(|c| c.parent)
+            .collect();
+        for i in 0..self.channels.len() {
+            let parent_muted = self.channels[i]
+                .parent
+                .is_some_and(|x| self.channels[x].gated || self.channels[x].muted_by_parent);
+            let c = &mut self.channels[i];
+            c.muted_by_parent = parent_muted;
+            let gated = c.value.mute || (solo.contains(&c.parent) && !c.value.solo);
+            c.gated = gated;
+            c.fade.set_db(
+                if gated || c.value.db <= -90. {
+                    f32::NEG_INFINITY
+                } else {
+                    c.value.db
+                },
+                ramp,
+            )
+        }
+    }
+    pub fn set_mix(&mut self, id: Id, val: Mix) {
+        for ch in &mut self.channels {
+            if ch.id == id {
+                ch.configure(val)
+            }
+        }
+        self.route(240);
+    }
+    pub fn set_master(&mut self, main: f32, ret: f32, ramp: u32) {
+        self.master.set_db(
+            if main <= -90. {
+                f32::NEG_INFINITY
+            } else {
+                main
+            },
+            ramp,
+        );
+        self.return_gain
+            .set_db(if ret <= -90. { f32::NEG_INFINITY } else { ret }, ramp);
+    }
+    pub fn next_frame(&mut self) -> Result<Stereo> {
+        if self.cursor >= self.end {
+            return Ok([0.; 2]);
+        }
+        let frame = self.cursor;
+        self.cursor += 1;
+        while let Some(event) = self.events.get(self.next).filter(|e| e.start <= frame) {
+            self.active.push(event.clone());
+            self.next += 1;
+        }
+        self.active.retain(|e| e.until > frame);
+        for e in &mut self.active {
+            let v = e.frame(frame, &self.channels[e.channel])?;
+            add(&mut self.channels[e.channel].input, v);
+        }
+        let mut sends = [0.; 2];
+        let mut sum = [0.; 2];
+        for i in (0..self.channels.len()).rev() {
+            let ch = &mut self.channels[i];
+            let signal = ch.process();
+            if ch.value.send > 0. && !ch.muted_by_parent {
+                add(&mut sends, signal.map(|x| x * ch.value.send));
+            }
+            add(&mut self.meter_frame[ch.meter], signal);
+            if let Some(parent) = ch.parent {
+                let target = &mut self.channels[parent];
+                let balanced = target.pan.stereo(signal);
+                add(&mut target.input, balanced);
+            } else {
+                self.direct[i] = signal;
+                add(&mut sum, signal)
+            }
+        }
+        for (meter, signal) in self.meters.iter_mut().zip(&mut self.meter_frame) {
+            meter.push(std::mem::take(signal));
+        }
+        self.wet = self.return_gain.apply(self.delay.wet(sends));
+        add(&mut sum, self.wet);
+        if let Some(bar) = self.legacy_bar {
+            let fade = ((bar - frame % bar - 1) as f32 / (RATE as f32 * 0.004)).min(1.);
+            sum = sum.map(|s| s.tanh() * fade);
+        }
+        let out = self.master.apply(sum);
+        self.master_meter.push(out);
+        Ok(out)
+    }
+    pub fn fill(&mut self, out: &mut [Stereo]) -> Result<()> {
+        for sample in out {
+            *sample = self.next_frame()?;
+        }
+        Ok(())
+    }
+    pub(crate) fn loop_origin(&self) -> LoopOrigin {
+        LoopOrigin {
+            at: self.cursor,
+            next: self.next,
+            voices: self.active.clone(),
+        }
+    }
+    pub(crate) fn rewind(&mut self, origin: &LoopOrigin) {
+        self.cursor = origin.at;
+        self.next = origin.next;
+        self.active.clone_from(&origin.voices);
+    }
+    pub fn seek_forward(&mut self, to: u64) -> Result<()> {
+        while self.cursor < to.min(self.end) {
+            self.next_frame()?;
+        }
+        Ok(())
+    }
+}
+struct Plan<'a> {
+    p: &'a Project,
+    channels: Vec<Channel>,
+    events: Vec<Event>,
+    first: u64,
+    end: u64,
+}
+impl Plan<'_> {
+    fn clip(
+        &mut self,
+        channel: usize,
+        c: &Placement,
+        at: u64,
+        locks: &BTreeMap<String, u64>,
+        path: &str,
+        parents: &[Envelope],
+    ) -> Result<()> {
+        let p = self.p;
+        let b = &p.blocks[&c.block];
+        let start = locks.get(path).copied().unwrap_or_else(|| p.frame(at));
+        let length = c.span.unwrap_or_else(|| {
+            b.audio_frames(p)
+                .unwrap_or(b.length)
+                .saturating_sub(c.offset)
+        });
+        let end = p.end_frame(c, at, locks, path);
+        self.first = self.first.min(start);
+        self.end = self.end.max(end);
+        if c.mute {
+            return Ok(());
+        }
+        let mono = !p.legacy
+            && match &b.kind {
+                Kind::Audio {
+                    source, channels, ..
+                } => channels.output_mono(p.media[source].channels),
+                Kind::Notes { .. } => true,
+                Kind::Group { .. } => false,
+            };
+        let mono_pan = mono.then_some((c.pan, f32::NAN, [0.; 2]));
+        let mut env = parents.to_vec();
+        if c.gain != 0. || c.pan != 0. || c.fade_in > 0 || c.fade_out > 0 {
+            env.push(Envelope {
+                start,
+                end,
+                i: c.fade_in,
+                o: c.fade_out,
+                gain: amp(c.gain),
+                pan: if mono { 0. } else { c.pan },
+            });
+        }
+        let env: Arc<[Envelope]> = env.into();
+        match &b.kind {
+            Kind::Group { tracks } => {
+                if c.offset != 0 || c.span.is_some() {
+                    return Err("Use the group editor to change its arrangement length".into());
+                }
+                for track in tracks {
+                    if self.channels.len() >= 4096 {
+                        return Err("Too many simultaneous routing strips".into());
+                    }
+                    let child_id = self.channels.len();
+                    self.channels.push(Channel::new(track, Some(channel)));
+                    for child in &track.clips {
+                        self.clip(
+                            child_id,
+                            child,
+                            at + child.at,
+                            locks,
+                            &format!("{path}/{}", child.id),
+                            &env,
+                        )?;
+                    }
+                }
+            }
+            Kind::Audio {
+                source,
+                from,
+                to,
+                speed,
+                channels,
+            } => {
+                let a = &p.media[source];
+                let step = a.rate as f64 / RATE as f64 * (*speed as f64);
+                let reader = a.reader()?;
+                let sound = Sound::Audio {
+                    reader,
+                    processor: channels.processor(a)?,
+                    from: *from as f64 + c.offset as f64 * step,
+                    until: *to,
+                    step,
+                };
+                self.events.push(Event {
+                    channel,
+                    start,
+                    off: end,
+                    until: end,
+                    sound,
+                    mono_pan,
+                    env,
+                })
+            }
+            Kind::Notes {
+                preset: id, notes, ..
+            } => {
+                let instrument = preset(id);
+                for n in notes {
+                    let on = n.at.max(c.offset);
+                    let off = (n.at + n.len).min(c.offset + length);
+                    if off <= on {
+                        continue;
+                    }
+                    let pos = p.frame(at + on - c.offset);
+                    let release = p.frame(at + off - c.offset);
+                    let (sound, until) = if let Some(inst) = instrument {
+                        let voice = Voice::new(
+                            inst,
+                            n.key,
+                            n.velocity,
+                            RATE,
+                            (pos as u32)
+                                .wrapping_add(n.key as u32 * 197)
+                                .wrapping_add(1),
+                        )
+                        .ok_or("Unable to start voice")?;
+                        (Sound::Synth(voice), release + RATE as u64 * 4)
+                    } else {
+                        let kind = match id.as_str() {
+                            "classic-lead" => 0,
+                            "classic-bass" => 1,
+                            "classic-keys" => 2,
+                            "classic-pluck" => 3,
+                            "classic-kit" => 4,
+                            _ => return Err("Unsupported sound".into()),
+                        };
+                        let stop = if kind == 4 {
+                            end.min(pos + RATE as u64 / 2)
+                        } else {
+                            release
+                        };
+                        (
+                            Sound::Classic {
+                                kind,
+                                key: n.key,
+                                level: n.velocity,
+                                pcm: vec![],
+                            },
+                            stop,
+                        )
+                    };
+                    if self.events.len() >= 500_000 {
+                        return Err("Too many simultaneous arrangement events".into());
+                    }
+                    self.events.push(Event {
+                        channel,
+                        start: pos,
+                        off: release,
+                        until,
+                        sound,
+                        mono_pan,
+                        env: env.clone(),
+                    })
+                }
+            }
+        }
+        Ok(())
+    }
+}

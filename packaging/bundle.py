@@ -1,0 +1,314 @@
+"""Build a private Tracknest Studio review package from a tested, clean checkout."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import zipfile
+from check_icon import audit as audit_icon
+
+ROOT = Path(__file__).resolve().parents[1]
+PROOF = ROOT / ".build/proof"
+TARGET = ROOT / ".build/target/release/Tracknest.exe"
+TARGET_TRIPLE = "x86_64-pc-windows-msvc"
+
+
+def run(*args):
+    return subprocess.check_output(args, cwd=ROOT, encoding="utf-8").strip()
+
+
+def checksum(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def generate_notices(path):
+    args = ["--manifest-path", "app/Cargo.toml", "--locked", "--offline"]
+    meta = json.loads(run("cargo", "metadata", *args, "--format-version", "1",
+                          "--filter-platform", TARGET_TRIPLE))
+    tree = run("cargo", "tree", *args, "--target", TARGET_TRIPLE,
+               "--prefix", "none", "--format", "{p}")
+    ids = set(tuple(line.split()[:2]) for line in tree.splitlines())
+    active = [p for p in meta["packages"] if (p["name"], "v"+p["version"]) in ids]
+    if len(active) != len(ids):
+        raise ValueError("Dependency graph does not match Cargo metadata")
+    external = [p for p in active if p["source"]]
+    bases = {p["name"]: Path(p["manifest_path"]).parent for p in external}
+    fallback = {
+        "MPL-2.0": ROOT / "packaging" / "MPL-2.0.txt",
+        "Apache-2.0": bases["sha2"] / "LICENSE-APACHE",
+        "BSL-1.0": bases["error-code"] / "LICENSE",
+        "Unlicense": bases["byteorder-lite"] / "UNLICENSE",
+    }
+    texts = {}
+    lines = [
+        "Tracknest Studio | Windows dependency notices",
+        "",
+        "Private Windows candidate. The list includes build dependencies.",
+        "The license expressions below come from the locked crate manifests.",
+        "Identical legal texts are printed once and cross-referenced by number.",
+        "Where a dual-licensed archive omits its own license text, the Apache",
+        "option is used when available. See the listed upstream repositories.",
+        "",
+    ]
+    font_files = set()
+    for p in sorted(external, key=lambda item: (item["name"],item["version"])):
+        base = Path(p["manifest_path"]).parent
+        candidates = []
+        for item in sorted(base.rglob("*")):
+            if item.is_file() and re.match(
+                r"^(?:licen[cs]e|copying|copyright|notice|ofl|ufl|unlicense|hack-regular.txt|emoji-icon-font-mit-license)",
+                item.name, re.I
+            ) and item.suffix.lower() not in {".rs", ".ttf", ".png"}:
+                candidates.append((item.relative_to(base).as_posix(), item))
+        if p["name"] == "epaint_default_fonts":
+            font_files.update(dest for dest, _ in candidates)
+        if not candidates or p["name"] == "epaint_default_fonts":
+            selected = next((name for name in fallback if name in p["license"]), None)
+            if selected is None:
+                raise ValueError(f"Review missing notices for {p['name']}")
+            candidates.append((selected+" common text", fallback[selected]))
+        lines.extend([p["name"]+" "+p["version"]+"   |   "+p["license"],
+                      p["repository"] or f"https://crates.io/crates/{p['name']}/{p['version']}"])
+        if p["authors"]:
+            lines.append("Contributors   "+" / ".join(p["authors"]))
+        if "MPL-2.0" in p["license"]:
+            lines.append("Unmodified source   https://crates.io/api/v1/crates/"+p["name"]+"/"+p["version"]+"/download")
+        for label, file in candidates:
+            body = file.read_text(encoding="utf-8-sig").strip()
+            if not body:
+                raise ValueError(f"Empty notice {label}")
+            number = texts.setdefault(body, len(texts)+1)
+            lines.append(f"  {label}   [{number}]")
+        lines.append("")
+    required = {"fonts/emoji-icon-font-mit-license.txt", "fonts/Hack-Regular.txt",
+                "fonts/OFL.txt", "fonts/UFL.txt"}
+    if not required <= font_files:
+        raise ValueError("Missing font license")
+    for body, number in texts.items():
+        lines.extend(["", "="*68, f"[{number}]", body, ""])
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return len(external), len(texts)
+
+
+def archive(folder, destination):
+    with zipfile.ZipFile(destination, "x", zipfile.ZIP_DEFLATED, compresslevel=7) as zipped:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                zipped.write(path, path.relative_to(folder.parent))
+    with zipfile.ZipFile(destination) as zipped:
+        if zipped.testzip() is not None:
+            raise ValueError("Corrupt zip")
+
+def verify_masters(proof, report):
+    """Check the packaged executable independently. Never send playback to speakers."""
+    wave = proof / "Ode to Joy.wav"
+    flac = proof / "Ode to Joy.flac"
+    meta = json.loads(run("ffprobe", "-v", "error", "-select_streams", "a:0",
+                          "-show_entries", "stream=sample_rate,channels,bits_per_raw_sample,duration_ts,codec_name",
+                          "-of", "json", str(flac)))["streams"][0]
+    if (meta["codec_name"], meta["sample_rate"], meta["channels"],
+            meta["bits_per_raw_sample"], meta["duration_ts"]) != ("flac", "48000", 2, "24", 864000):
+        raise ValueError("Unexpected FLAC stream format or duration")
+
+    def decode(path):
+        return subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+                                        "-c:a", "pcm_s24le", "-f", "s24le", "pipe:1"])
+
+    stereo_wav=decode(proof / "Stereo/Delivery.wav")
+    if len(stereo_wav) != 6*192000 or stereo_wav != decode(proof / "Stereo/Delivery.flac"):
+        raise ValueError("The repaired stereo WAV and FLAC do not decode to the same samples")
+    pcm = decode(wave)
+    if len(pcm) != 6 * report["frames"] or pcm != decode(flac):
+        raise ValueError("The exported FLAC and 24-bit WAV differ")
+    log = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(wave), "-af", "ebur128=peak=true",
+                          "-f", "null", "-"], check=True, capture_output=True).stderr.decode("utf-8", "replace")
+    summary = log.rsplit("Summary:", 1)[-1]
+    lufs = float(re.search(r"I:\s+(-?[\d.]+) LUFS", summary)[1])
+    dbtp = float(re.search(r"Peak:\s+(-?[\d.]+) dBFS", summary)[1])
+    m = report["master_check"]
+    if (m["frames"] != len(pcm) // 6 or abs(m["lufs"] - lufs) > 0.2
+            or abs(m["true_dbtp"] - dbtp) > 0.3 or dbtp >= 0
+            or abs(m["sample_dbfs"] - report["peak_dbfs"]) > 0.001):
+        raise ValueError(f"Check master disagrees with the independent meter {m} {lufs} {dbtp}")
+    return {"decoder": run("ffmpeg", "-version").splitlines()[0].split(" Copyright")[0],
+            "frames": len(pcm) // 6, "pcm_24bit_identical": True,
+            "pcm_s24le_sha256": hashlib.sha256(pcm).hexdigest(),
+            "repair_pcm_s24le_sha256": hashlib.sha256(stereo_wav).hexdigest(),
+            "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
+            "integrated_lufs": lufs, "true_peak_dbtp": dbtp,
+            "loudness_tolerance_lu": 0.2, "true_peak_tolerance_db": 0.3}
+
+
+def test_inventory(tag, commit, executable, log_directory):
+    records = {}
+    counts = {}
+    for profile in ("debug", "release"):
+        counts[profile] = 0
+        for component in ("core", "bank", "mixer", "app"):
+            log = log_directory / f"{tag}-{profile}-{component}.log"
+            body = log.read_text(encoding="utf-8-sig", errors="replace")
+            tests = re.findall(r"^test (\S+) \.\.\. ok$", body, re.MULTILINE)
+            totals = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored;", body, re.MULTILINE)
+            if not tests or len(tests) != sum(int(t[0]) for t in totals) or "FAILED" in body:
+                raise ValueError(f"Incomplete test record in {log.name}")
+            records[f"{profile}-{component}"] = tests
+            counts[profile] += len(tests)
+    if counts["debug"] != counts["release"]:
+        raise ValueError("The debug and release test counts differ")
+    checks = []
+    for component in ("core", "bank", "mixer", "app"):
+        lint = (log_directory / f"{tag}-clippy-{component}.log").read_text(encoding="utf-8-sig")
+        fmt = (log_directory / f"{tag}-format-{component}.log").read_text(encoding="utf-8-sig")
+        if "Finished" not in lint or "error:" in lint or fmt.strip():
+            raise ValueError("Missing clean formatting or Clippy result for "+component)
+        checks.append(component)
+    audio = (log_directory / f"{tag}-formats.log").read_text(encoding="utf-8-sig")
+    lines = [line for line in audio.splitlines() if line.startswith(("Verified ", "Gapless VBR "))]
+    if len(lines) != 7 or "test result: ok. 2 passed" not in audio:
+        raise ValueError("The synthetic format and transient checks did not both pass")
+    return {"source":commit,"executable_sha256":checksum(executable),
+            "platform":TARGET_TRIPLE, "compiler":run("rustc","--version"),
+            "tested_profiles":counts, "additional_format_tests":2, "formats_and_cues":lines,
+            "fmt_and_clippy_deny_warnings":checks, "tests":records,
+            "limitations":"No microphone, speakers, desktop clicks, native file dialogs or default selection in this run."}
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("tag")
+    parser.add_argument("--test-evidence", action="store_true")
+    parser.add_argument("--log-directory", type=Path, default=PROOF)
+    parser.add_argument("--licenses-only", action="store_true")
+    parser.add_argument("--screenshots", action="store_true", help="Include labelled offscreen images only for a UI change")
+    cli = parser.parse_args()
+    if not re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z.-]*", cli.tag):
+        raise ValueError("Use a short version label")
+    if cli.licenses_only:
+        print(generate_notices(PROOF / "License-inventory.txt"))
+        return
+    if run("git", "status", "--porcelain", "--untracked-files=normal"):
+        raise ValueError("Build from a clean repository")
+    revision = run("git", "rev-parse", "HEAD")
+    root = ROOT / "out" / cli.tag
+    root.mkdir(parents=True, exist_ok=False)
+    app = root / "Tracknest"
+    app.mkdir()
+    proof = root / "Verification"
+    shutil.copy2(TARGET, app / "Tracknest.exe")
+    for rel in ["README.md", "CHANGELOG.md", "docs/Guide.md", "docs/Third-party.md",
+                "docs/Validation.md", "packaging/Tracknest-Association.ps1"]:
+        shutil.copy2(ROOT / rel, app / Path(rel).name)
+    deps, licenses = generate_notices(app / "Licenses.txt")
+    print("External dependencies",deps,"Distinct legal texts",licenses)
+    exe = app / "Tracknest.exe"
+    subprocess.run([exe, "--verify", proof], check=True)
+    icons = audit_icon(exe)
+    shutil.copy2(ROOT / "app/assets/Tracknest.ico",app / "Tracknest.ico")
+    (proof / "Icon.json").write_text(json.dumps(icons,indent=2),encoding="utf-8")
+    report = json.loads((proof / "report.json").read_text(encoding="utf-8"))
+    if report["frames"] != 864000 or report["gestures"] != "pass" or not report["monitor_matches"]:
+        raise ValueError("Incomplete validation")
+    take = report["partial_take"]
+    if (take["frames"] != 324000 or take["rate"] != 48000 or take["hardware"]
+            or take["tracks"] != 2 or take["source_count"] != 1 or len(take["notes"]) != 11
+            or take["velocity_spread"] <= 0.04 or not take["single_discard_kept"]
+            or not take["undo_redo"] or not take["reopened"]):
+        raise ValueError("The prepared partial take did not survive arrangement and reopening")
+    sections = report["sections"]
+    if (sections["tempo"] != [96, 120, 100] or sections["take_anchors"] != [0, 240000, 0]
+            or sections["theme_uses"] != 3 or sections["song_frames"] != 892800
+            or sections["groups"] != 3 or sections["individual"] != 16 or sections["stems"] != 4
+            or not sections["original_preserved"] or not sections["common_audio_identical"]
+            or sections["tail_frames"] != 96000 or sections["tail_peak"] <= 0.0005
+            or sections["late_gain_db"] <= 1.0 or sections["stem_error"] >= 2e-6):
+        raise ValueError("Incomplete three-section arrangement check")
+    pair = report["channel_repair"]
+    if (pair["frames"] != 192000 or pair["source_frames"] != 176400 or pair["hardware"]
+            or pair["source_rate"] != 44100 or pair["muted_left"] != [44100,88200]
+            or pair["definitions"] != 4 or pair["sources"] != 1 or pair["tempo"] != [96, 120]
+            or pair["sample_error"] > 2e-6 or pair["stem_error"] > 2e-6
+            or (proof / "Stereo/Channel repair.nest").read_bytes()[:8] != b"TRACKN03"):
+        raise ValueError("Stereo channel edits did not survive the rehearsal")
+    for view in ["Channel mix", "Left range", "Split parts"]:
+        shutil.copy2(proof / "Stereo" / (view+".png"),proof / (view+".png"))
+    if report["version"] != cli.tag:
+        raise ValueError("Executable and package version disagree")
+    if cli.test_evidence:
+        (proof / "Tests.json").write_text(json.dumps(test_inventory(cli.tag, revision, exe, cli.log_directory),indent=2),encoding="utf-8")
+        masters = verify_masters(proof, report)
+        (proof / "Master.json").write_text(json.dumps(masters, indent=2), encoding="utf-8")
+    if cli.screenshots:
+        shots = root / "Screenshots"
+        shots.mkdir()
+        checklist = {
+            "Compact": "Check the lavender bird and all three strokes against the dark bar alongside the title and start actions.",
+            "Arrange": "Compare the mark at full width in the populated timeline. Only the Windows icon should keep the tile.",
+        }
+        record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
+                  "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
+                  "views":[]}
+        for screen, review in checklist.items():
+            name = "Tracknest-" + cli.tag + "-" + screen.replace(" ", "-") + "-offscreen.png"
+            shutil.copy2(proof / (screen + ".png"), shots / name)
+            record["views"].append({"file":name,"proof_source":screen+".png","review":review,"sha256":checksum(shots / name)})
+        (shots / "Review.json").write_text(json.dumps(record,indent=2),encoding="utf-8")
+        shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
+    examples = app / "Examples"
+    examples.mkdir()
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest"]:
+        project = examples / Path(rel).name
+        shutil.copy2(proof / rel, project)
+        before = checksum(project)
+        subprocess.run([exe, project, "--verify-open"], check=True)
+        if before != checksum(project):
+            raise ValueError("The launch check modified a sample")
+    data = {"product":"Tracknest Studio","build":cli.tag,"commit":revision,
+            "target":TARGET_TRIPLE,"compiler":run("rustc","--version"),
+            "executable_sha256":checksum(exe), "packages":deps, "license_texts":licenses,
+            "verification":report}
+    (app / "Build.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    binary = root / f"Tracknest-Windows-x64-{cli.tag}.zip"
+    source = root / f"Tracknest-source-{cli.tag}.zip"
+    evidence = root / f"Tracknest-validation-{cli.tag}.zip"
+    archive(app, binary)
+    archive(proof, evidence)
+    run("git", "archive", "--format=zip", "--prefix=Tracknest/", "--output="+str(source),
+        "HEAD", "app", "core", "bank", "mixer", "packaging", "README.md", "CHANGELOG.md",
+        "docs/Guide.md","docs/Third-party.md","docs/Architecture.md","docs/Validation.md","docs/Workflows.md",
+        "dev.ps1",".gitignore")
+    extracted = PROOF / f"unpacked-{cli.tag}"
+    extracted.mkdir()
+    for z in [binary, source, evidence]:
+        with zipfile.ZipFile(z) as handle:
+            if handle.testzip() is not None:
+                raise ValueError("Corrupt zip")
+            if z == binary:
+                handle.extractall(extracted)
+    installed = extracted / "Tracknest/Tracknest.exe"
+    if checksum(installed) != checksum(TARGET):
+        raise ValueError("Extracted executable does not match the build")
+    if audit_icon(installed) != icons or checksum(installed.parent / "Tracknest.ico") != icons["ico_sha256"]:
+        raise ValueError("The extracted executable or Shell icon differs from the staged build")
+    subprocess.run([installed, "--verify", extracted/"Result"], check=True)
+    installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
+    if len(installed_examples) != 4:
+        raise ValueError("Incomplete extracted sample set")
+    for sample in installed_examples:
+        before = checksum(sample)
+        subprocess.run([installed, sample, "--verify-open"], check=True)
+        if checksum(sample) != before or before != checksum(examples/sample.name):
+            raise ValueError("The extracted example changed")
+    if cli.test_evidence and verify_masters(extracted/"Result", report) != masters:
+        raise ValueError("The extracted executable rendered a different master")
+    if json.loads((extracted/"Result/report.json").read_text(encoding="utf-8")) != report:
+        raise ValueError("The extracted application diverged from the staged build")
+    hashes = "\n".join(checksum(f)+"  "+f.name for f in [binary, source, evidence])
+    (root / "SHA256SUMS.txt").write_text(hashes+"\n",encoding="ascii")
+    print("Validated deployed archives from commit",revision)
+    print(hashes)
+
+
+if __name__ == "__main__":
+    main()

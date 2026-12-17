@@ -1,0 +1,88 @@
+# Tracknest Studio validation
+
+This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
+
+## Changes to check in 0.2.0-rc7
+
+Open the compact blank arrangement, then the populated example at full width. In both, check that the top-left bird and all three strokes appear in lavender directly on the dark bar. The launcher, window, taskbar and project file icons should retain the lavender tile. Check actual screen scaling and focus after the header. The automated gate checks the generated masks at 16, 24, 32 and 14 other sizes and a compact egui frame.
+
+## Changes to check in 0.2.0-rc6
+
+1. From blank drop a stereo WAV. Confirm the two waveforms show distinct peaks. Switch **Edit range** to L, drag, silence and undo. Check the untouched input and repeat in a linked copy and then a Deep Copy. Try both keyboard entry and pointer editing.
+2. Feed isolated left and right clicks into the matrix. Test swap, solo, mute, polarity, 15 percent crossfeed, negative coefficients and opposite-phase mono cancellation. Split and rejoin. Ensure the separate parts remain editable. Trim just one and verify that an incompatible rejoin is refused.
+3. Use **Channel repair.nest** for a generated 44.1 kHz input, a sample-accurate range and a 96 to 120 BPM transition. In **Verification/Stereo**, compare **Print.wav**, the direct stem and the individual block to an independent interpolation of the source and matrix. Confirm 192,000 output frames, no time stretch and an unchanged source. Check the 24-bit WAV and FLAC decode to identical samples.
+4. Check an existing version 2 file, a first version 3 channel edit, backup, autosave, cancellation and a conflicting second save. A pre-RC6 application must refuse the new header. The round trip must keep a single embedded source and four definitions in the generated example.
+5. Check a stereo guide with opposite-polarity inputs. One soloed input should produce a monophonic transcription. This test does not establish performance with a singer or input hardware.
+
+## Artwork checks introduced in 0.2.0-rc5
+
+Compare the launcher icon, window and taskbar with the tiled Takeoff C artwork. Starting with RC7 only the in-app header omits the tile. The middle stroke extends farther than the upper and lower strokes. On the compact screen, the name, Save and the three ways to start should still fit. Check 100, 125, 150 and 200 percent scaling on suitable displays. Use the candidate executable directly while an earlier installation remains the active project opener.
+
+**Verification/Icon.json** records the exact master SVG and ICO digests, the PE icon group and the small and large icon results from the Windows Shell. These results do not establish that a particular folder or taskbar has refreshed cached icons. The pictures in **Screenshots** show offscreen renders of the actual app controls.
+
+## Recording and file checks introduced in 0.2.0-rc4
+
+- Open a blank session and choose **Record a line**. The preparation screen must leave the microphone closed. With an informed operator, check the device names before pressing **Start recording**. The input display should respond during the count-in. The take waveform and held peak should start at the downbeat. Check a quiet take and a normal take. Use generated audio for overload checks.
+- Stop a take with Space and then try Escape on a second take, including after giving keyboard focus to a button. Try **Discard take** once and return to recording. Closing the window should stop the input and preserve a partial take before offering a save. The original voice should remain dry.
+- In **Create**, type 0:00.250 for the start of a 48 kHz file. Switch to **Frames** and check for 12,000. Undo the trim and inspect the source. The original sample peak must include isolated transients.
+- Edit a saved song, request a new session and choose **Save first**. Confirm that the next session starts only after a successful save. Try the same flow with Open, Close, a cancelled chooser, an autosave running and a stale project in another window. Verify the actual Windows dialogs separately.
+- Review **Verification/report.json** in the evidence archive. Its partial_take entry records the source hash, two placements, exact pitches and variation in velocity. **Input meter.png**, **Kept take.png**, **Save first.png** and **Partial take.nest** show the same synthetic line. The scripted run uses the desktop controls with a generated input stream and the native storage and launch paths. No physical device, native chooser click or listening judgment is implied.
+- To check longer WAV import, synthesize a 1,201-second mono 48 kHz PCM file with FFmpeg. Run the packaged executable's --verify-import command on that WAV, writing a fresh report. Expect 57,648,000 source and arrangement frames, paged storage and no opened device. Confirm that the input hash is unchanged. A memory reading from a single run is a measurement for that PC.
+
+## Existing controls introduced in 0.2.0-rc3
+
+- Start from blank. Drop a WAV, extract its line and place the resulting pattern. Put the original take on another track. Import MIDI containing a different tempo as blocks and verify the existing tempo map and placements survive. Undo, redo, save and reopen. Then compare with **File > Open MIDI as session** on a separate copy.
+- Open **Lantern Steps.nest**, double-click **Wide return** and then **Lift**. The parent and **Song** links should navigate different distances. **Back** and Alt+Left move up one level. **Fit** should use the timeline width. Check the linked motif against the independent high ending.
+- Enable **Loop** and rehearse one group. Return to the song and check its full arrangement. The silent worker tests compare four repeats at 44.1 and 48 kHz, including a held note and a nonzero offset. Physical output behavior requires listening.
+- On **Export**, select **FLAC**, clear the release checkbox and choose **Check master**. In Ode to Joy the readings should be close to −21.7 LUFS, −9.1 dBFS sample peak and −8.8 dBTP. The peak marker should land near 10.514 seconds. Changing a fader or the tail option should hide the old reading. Check a silent mix and a deliberately overloaded copy separately.
+- **Verification/Master.json** in the validation archive reports an independent FFmpeg decode and meter check. Compare every signed 24-bit stereo sample in FLAC with WAV. The loudness and true peak tolerances are 0.2 LU and 0.3 dB. The packaging check uses FFmpeg and FFprobe locally. The application itself has no such runtime requirement.
+
+## Existing regression checks
+
+The desktop starts with a blank timeline. At 980 by 640, Tab should reach **Draw a pattern** in at most three presses. Enter should create exactly one unplaced, empty pattern without starting an audio stream. The keyboard-focus PNG is drawn from the app's own egui output. Inspect the active window title, dirty marker, focus ring, lower-row double-click, musical duration menu and playback controls.
+
+On Windows with the optional FFmpeg command-line tools, run `packaging\check-audio.ps1` after configuring the local build. It generates original one-second stereo tones, imports WAV, MP3, FLAC, Ogg Vorbis, AIFF and AAC in M4A and reopens a project for each. Both channels must retain their distinct pitches and levels. Each must contain exactly 44,100 frames at 44.1 kHz. The main application has no FFmpeg runtime dependency.
+
+The independent transient test creates a ten-second original WAV and a gapless-tagged variable-bitrate MP3 from it. It places both at bar two, beat three at 96 BPM, changes the tempo at bar two to 120 BPM, then saves, reopens and exports separate stems. Compare short waveform windows at both clicks. The original RC2 measurement gave zero frames of offset at each cue and zero drift. Positive controls delayed the early and late windows by 37 and 48 frames. A separate test moves a musical note from frame 180,000 to 168,000 while the one-second absolute line plays from frame 180,000 to 228,000. This checks file placement only. It cannot establish input hardware latency.
+
+For a supplied recording, `Tracknest.exe --verify-import "source.mp3" "fresh report.json"` runs the file worker, checks a new unplaced block, activates Place at cursor and checks undo and redo. The numeric report includes source and arrangement lengths plus the sample peak of up to twelve seconds of silent rendering. It contains no source names or audio. The command refuses to replace an existing report.
+
+### Save and edit regression cases
+
+1. In a new test location, open the same project in two windows, edit in both and save the first. The stale second window must offer a different name and leave the first save and its backup intact. Repeat with an autosave, an exclusively locked file and a moved source. Verify that an unreviewed recovery stays protected even after a later manual save.
+2. Import a legacy session containing two retained hums on cleared lines and an unused chop. After Save As and reopen, audition each source from Blocks. None should play in the song without explicit placement.
+3. Place a dry line at the second bar at 96 BPM. Group it zero, one or two levels deep, change the first tempo to 120 BPM, and fork it in place. Frame 120,000 must remain the first sample through undo, redo and reopen. A deliberate move to bar three should start at frame 192,000.
+4. Split a held recording at beat two of a 120 BPM occurrence. The offset is 24,000 project frames. Both linked occurrences must stay continuous. A one-bar pattern with two beats at each of 96 and 120 BPM should bounce to 108,000 frames, with tails disabled.
+5. Place a second clip on a centred mono track, change only its pan, and mute it. The first clip's sample level must remain constant. Check active nested meters and make sure the placement manifest's source region and trim use their documented units.
+
+## Automated checks
+
+The Windows test suites cover the transcription core, 28-preset bank, mixer, graph, storage, time anchors, command grants, native interaction tree, recording state and exports. Clippy treats warnings as errors. Test media is synthesized locally.
+
+For a device-free repetition, use a fresh destination beside a known copy of the executable.
+
+```powershell
+Start-Process -FilePath .\Tracknest.exe -ArgumentList '--verify', 'Check01' -Wait -PassThru
+Get-Content .\Check01\report.json
+Start-Process -FilePath .\Tracknest.exe -ArgumentList '"Check01\Ode to Joy.nest"', '--verify-open' -Wait -PassThru
+```
+
+Both processes should exit with code zero. The second command exercises the normal path argument, Windows graphics startup and desktop loader, ending before the first native window presentation. The PNGs render the actual egui draw commands offscreen. They cannot attest to the visible Windows compositor, physical mouse, keyboard, file dialogs or audio devices. The verification command creates only a fresh output folder and never starts an audio stream.
+
+- The eight-bar melody uses a simulated performance through the preallocated input path. The lead-in is excluded. Thirty notes are expected, at 96 BPM before bar five and 120 BPM afterwards. Bar five begins at frame 480,000. The 48 kHz stereo master lasts 864,000 frames without tails. A dry passage and transition cross the marker.
+- The verification compares the silent playback samples to offline rendering, reopens embedded media and checks MIDI notes and tempo. Five direct tracks and a single delay return should reconstruct the master within 0.000002 per sample after master gain. Ten placed blocks are exported separately.
+- A separate two-verse exercise links a group, edits its kick, forks one occurrence and edits it again. The two groups should retain three and four hits respectively after reopening. Bounce should produce 108,000 frames and leave both arrangements editable. The aligned export should last 228,000 frames. Group and exploded exports should contain two and four files.
+- **Lantern Steps** starts with a synthetic dry WAV dropped into blank Arrange. The editor detects eight pitches and places a pattern. A separate lane keeps the guide. The test combines native UI input and the same commands used by the editor. The motif plays through three linked uses plus an independent return. A swapped section order moves the dry take from frame zero to 240,000. Undo restores the take. Reopen must preserve the immutable source and both editable definitions. Three tempo regions use 96, 120 and 100 BPM.
+- The three-section master contains 892,800 frames before tails. The version with release matches the cut through the final common sample and contains 96,000 additional frames. Three direct files plus one wet return must reconstruct the mix within 0.000002. Three grouped files or 16 individual clips should be available as separate exports.
+- Additional Windows tests cover 44.1 kHz playback adaptation, interrupted takes, one-step fader undo, moving a saved project, corrupt headers or media, cancellation, legacy import, unrelated `.nest` files and click handling on adjacent placements.
+
+## Hands-on release gate
+
+1. **Desktop and files.** Open the extracted executable normally. Expect blank Arrange with no device activity. Try all pages at minimum size and at Windows display scaling. Open a sample from a path containing spaces. Save As in a test folder, edit, save again and recover both backup and autosave. Reopen by double-click after choosing the Windows default. Check a foreign file with the same extension for a helpful refusal.
+2. **Creation.** Draw, move, resize, erase and change velocity. Drag a take and a pattern onto separate lanes. Compare the original singing with multiple instruments and audition at least two possible harmonies. Confirm that only explicit placement adds a harmony part.
+3. **Editing.** Repeat a nested verse. Verify shared edits, Shift-click Deep Copy, independent edits, undo, redo, deletion, replacement, bounce and reopen. Verify that a song tempo change does not stretch vocals. Check navigation, keyboard shortcuts and selection when changing workspaces.
+4. **Monitoring.** With the listener aware and headphones connected, start playback explicitly at a safe listening level. Test mute, solo, pan, polarity, faders, meter resets, EQ, compression and the delay return. Check audible tails and loop restarts, especially close to tempo changes. Avoid changes to system volume.
+5. **Recording.** The operator must choose the session, check devices and press Start recording. Use a deliberate wired loopback with live input monitoring off. Record repeated transients, compare their captured sample positions to the intended beat, and record median offset, spread, input rate, output rate and callback underruns across ten takes. Repeat after a device change. Check early stopping and a disconnected input. No latency compensation is claimed before this test.
+6. **Delivery.** Listen to the final master and individual files in a second application. Confirm the manifests, source privacy, actual loudness, true peak, gain structure, export cancellation and stem reconstruction. Keep a copy of the original project throughout.
+
+A failed usability, privacy, save-integrity or audible check blocks a release decision. The candidate has no online publication action.

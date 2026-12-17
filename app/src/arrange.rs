@@ -1,0 +1,1161 @@
+use super::ui::*;
+use super::*;
+use crate::project::Id;
+use egui::{
+    self, pos2, vec2, Align, Align2, Color32, DragValue, FontId, Layout, Pos2, Rect, RichText,
+    Sense, Stroke as Line, StrokeKind, Ui,
+};
+const HEADER: f32 = 144.;
+const RULER: f32 = 45.;
+const HEIGHT: f32 = 77.;
+fn short(text: &str, n: usize) -> String {
+    if text.chars().count() <= n {
+        text.to_string()
+    } else {
+        format!(
+            "{}…",
+            text.chars().take(n.saturating_sub(1)).collect::<String>()
+        )
+    }
+}
+pub(super) fn waveform(
+    painter: &egui::Painter,
+    rect: Rect,
+    peaks: &mut Peaks,
+    hash: &str,
+    start: f64,
+    end: f64,
+    color: Color32,
+) {
+    waveform_channel(painter, rect, peaks, hash, start..end, None, color)
+}
+pub(super) fn waveform_channel(
+    painter: &egui::Painter,
+    rect: Rect,
+    peaks: &mut Peaks,
+    hash: &str,
+    range: std::ops::Range<f64>,
+    channel: Option<usize>,
+    color: Color32,
+) {
+    let (start, end) = (range.start, range.end);
+    if rect.width() <= 0. || rect.height() <= 0. {
+        return;
+    }
+    let Some(cache) = peaks.values.get(hash) else {
+        if peaks.work.is_none() || !peaks.pending.contains(hash) {
+            peaks.pending.insert(hash.to_owned());
+        }
+        painter.hline(rect.x_range(), rect.center().y, Line::new(1.0_f32, color));
+        return;
+    };
+    if cache.is_empty() {
+        return;
+    }
+    let scale = cache.len() as f64;
+    let visible = rect.intersect(painter.clip_rect());
+    for x in visible.left().floor() as i32..visible.right().ceil() as i32 {
+        let t = (x as f32 - rect.left()) / rect.width();
+        let i = (scale * (start + (end - start) * t as f64)) as usize;
+        let j = (scale * (start + (end - start) * (t + 1. / rect.width()) as f64)) as usize;
+        let mut v = [0f32; 2];
+        for pair in &cache[i.min(cache.len() - 1)..(j + 1).min(cache.len())] {
+            if let Some(which) = channel {
+                v[0] = v[0].min(pair[which * 2]);
+                v[1] = v[1].max(pair[which * 2 + 1]);
+            } else {
+                v[0] = v[0].min(pair[0]).min(pair[2]);
+                v[1] = v[1].max(pair[1]).max(pair[3]);
+            }
+        }
+        let h = rect.height() * 0.49;
+        let mid = rect.center().y;
+        painter.vline(
+            x as f32,
+            mid - h * v[1].min(1.) - 0.5..=mid - h * v[0].max(-1.) + 0.5,
+            Line::new(1.0_f32, color),
+        );
+    }
+}
+fn miniature(
+    painter: &egui::Painter,
+    rect: Rect,
+    peaks: &mut Peaks,
+    p: &Project,
+    b: &Block,
+    c: &Placement,
+    col: Color32,
+) {
+    if rect.width() < 5. || rect.height() < 2. {
+        return;
+    }
+    let visible = painter.clip_rect().intersect(rect);
+    if !visible.is_positive() {
+        return;
+    }
+    let painter = painter.with_clip_rect(visible);
+    match &b.kind {
+        Kind::Audio {
+            source, from, to, ..
+        } => {
+            let total = p.media[source].frames as f64;
+            let dur = b.audio_frames(p).unwrap_or(1).max(1);
+            let pos =
+                |f: u64| (*from as f64 + (*to - *from) as f64 * f as f64 / dur as f64) / total;
+            waveform(
+                &painter,
+                rect,
+                peaks,
+                source,
+                pos(c.offset),
+                pos(c.offset + c.span.unwrap_or(dur - c.offset)),
+                col,
+            )
+        }
+        Kind::Notes { notes, .. } => {
+            let low = notes
+                .iter()
+                .map(|n| n.key)
+                .min()
+                .unwrap_or(60)
+                .saturating_sub(2);
+            let high = notes
+                .iter()
+                .map(|n| n.key)
+                .max()
+                .unwrap_or(72)
+                .saturating_add(2);
+            let width = rect.width() / c.span.unwrap_or(b.length - c.offset) as f32;
+            for n in notes {
+                let y = rect.bottom() - rect.height() * (n.key - low) as f32 / (high - low) as f32;
+                let x = rect.left() + width * (n.at as f32 - c.offset as f32);
+                painter.rect_filled(
+                    Rect::from_min_size(pos2(x, y), vec2((width * n.len as f32 - 1.).max(1.), 2.5)),
+                    0.5,
+                    col,
+                );
+            }
+        }
+        Kind::Group { tracks } => {
+            // Show what the group contains. Keep the strips aligned to this
+            // occurrence and stop expanding once individual marks no longer fit.
+            let h = rect.height() / tracks.len().clamp(1, 15) as f32;
+            let width = rect.width() / (p.visible_ticks(c).1.saturating_sub(c.at).max(1)) as f32;
+            for (i, t) in tracks.iter().enumerate().take(15) {
+                for child in &t.clips {
+                    let resolved = c.child(child);
+                    let (a, end) = p.visible_ticks(&resolved);
+                    let x = rect.left() + (a as f64 - c.at as f64) as f32 * width;
+                    let child_rect = Rect::from_min_size(
+                        pos2(x, rect.top() + h * i as f32),
+                        vec2(((end - a) as f32 * width - 1.).max(1.), (h - 1.).max(1.)),
+                    );
+                    if !child_rect.intersects(visible) {
+                        continue;
+                    }
+                    let block = &p.blocks[&child.block];
+                    let color = if child.mute || t.mix.mute || col == MUTED {
+                        MUTED
+                    } else {
+                        tint(block)
+                    };
+                    if h < 6. || child_rect.width() < 9. {
+                        painter.rect_filled(child_rect, 1., color);
+                    } else {
+                        painter.rect_filled(child_rect, 1., color.gamma_multiply(0.14));
+                        miniature(&painter, child_rect, peaks, p, block, &resolved, color);
+                    }
+                }
+            }
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct Lane {
+    id: Id,
+    region: Rect,
+}
+impl Studio {
+    pub(super) fn bin(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Blocks").size(19.).strong());
+            ui.label(RichText::new(self.session.p.blocks.len().to_string()).color(MUTED));
+        });
+        ui.add_space(5.);
+        ui.horizontal(|ui| {
+            let new = primary(ui, "+ Pattern", MINT);
+            self.mark("new-pattern", new.rect);
+            if new.clicked() {
+                self.new_pattern()
+            }
+            if ui
+                .button("Import")
+                .on_hover_text("Import audio without changing the timeline")
+                .clicked()
+            {
+                self.pick_audio()
+            }
+        });
+        if !self.session.p.blocks.is_empty() {
+            let search = ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("Find a block")
+                    .desired_width(f32::INFINITY),
+            );
+            self.mark("block-search", search.rect);
+        }
+        ui.separator();
+        let ids = self
+            .session
+            .p
+            .blocks
+            .values()
+            .filter(|b| b.name.to_lowercase().contains(&self.search.to_lowercase()))
+            .map(|b| b.id)
+            .rev()
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            ui.add_space(11.);
+            overline(ui, "YOUR SOUNDS");
+            hint(
+                ui,
+                if self.session.p.blocks.is_empty() {
+                    "Record a line, draw some notes or import audio."
+                } else {
+                    "No matching blocks."
+                },
+            );
+            ui.add_space(6.);
+            hint(
+                ui,
+                "Drag a block onto the timeline to reuse it. Double-click to edit.",
+            );
+            return;
+        }
+        if self.focus != 0 {
+            ui.horizontal(|ui| {
+                if ui.button("Edit").clicked() {
+                    self.edit(self.focus)
+                }
+                if ui
+                    .button("Place")
+                    .on_hover_text("Place at the cursor on the selected track")
+                    .clicked()
+                {
+                    self.add_at_cursor()
+                }
+                if ui.button("Hear").clicked() {
+                    if let Some(b) = self.session.p.blocks.get(&self.focus).cloned() {
+                        self.preview(b, None)
+                    }
+                }
+            });
+        }
+        let counts = self.session.p.usage();
+        egui::ScrollArea::vertical().id_salt("library").show_rows(
+            ui,
+            56.,
+            ids.len(),
+            |ui, range| {
+                for i in range {
+                    let id = ids[i];
+                    let Some(b) = self.session.p.blocks.get(&id) else {
+                        continue;
+                    };
+                    let (r, response) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), 56.),
+                        Sense::click_and_drag(),
+                    );
+                    let painter = ui.painter_at(r);
+                    let color = tint(b);
+                    let is_selected = self.focus == id;
+                    painter.rect_filled(
+                        r,
+                        6.,
+                        if is_selected {
+                            color.gamma_multiply(0.17)
+                        } else if response.hovered() {
+                            TILE
+                        } else {
+                            ROW
+                        },
+                    );
+                    if is_selected {
+                        painter.rect_stroke(r, 6., Line::new(1.0_f32, color), StrokeKind::Inside);
+                    }
+                    painter.rect_filled(
+                        Rect::from_min_size(r.min + vec2(6., 8.), vec2(3., 40.)),
+                        2.,
+                        color,
+                    );
+                    let origin = r.min + vec2(16., 9.);
+                    painter.text(
+                        origin,
+                        Align2::LEFT_TOP,
+                        short(&b.name, ((r.width() - 23.) / 7.6) as usize),
+                        FontId::proportional(14.5),
+                        TEXT,
+                    );
+                    let kind = match &b.kind {
+                        Kind::Notes { notes, .. } => plural(notes.len(), "note"),
+                        Kind::Audio { source, .. }
+                            if matches!(self.session.p.media[source].data, Content::Offline) =>
+                        {
+                            "Offline audio".into()
+                        }
+                        Kind::Audio {
+                            source, channels, ..
+                        } => {
+                            let kind = if self.session.p.media[source].channels == 1 {
+                                "Mono"
+                            } else {
+                                channels.layout.label()
+                            };
+                            format!(
+                                "{} · {:.1}s",
+                                kind,
+                                b.audio_frames(&self.session.p).unwrap_or(0) as f32 / RATE as f32
+                            )
+                        }
+                        Kind::Group { tracks } => {
+                            format!("Group · {}", plural(tracks.len(), "track"))
+                        }
+                    };
+                    painter.text(
+                        origin + vec2(0., 22.),
+                        Align2::LEFT_TOP,
+                        kind,
+                        FontId::proportional(12.),
+                        color,
+                    );
+                    let count = counts.get(&id).copied().unwrap_or_default();
+                    if count > 0 {
+                        painter.text(
+                            r.right_bottom() - vec2(9., 10.),
+                            Align2::RIGHT_BOTTOM,
+                            format!("×{count}"),
+                            FontId::monospace(11.),
+                            MUTED,
+                        );
+                    }
+                    self.mark(format!("bin-{id}"), r);
+                    if response.drag_started() {
+                        self.drag = Some(Drag::Block(id));
+                        self.select_block(id);
+                    }
+                    if response.clicked() {
+                        if self.same_target(id, ui.input(|i| i.time)) {
+                            self.edit(id)
+                        } else {
+                            self.select_block(id)
+                        }
+                    }
+                    response.on_hover_cursor(egui::CursorIcon::Grab);
+                }
+            },
+        );
+    }
+    fn breadcrumb(&mut self, ui: &mut Ui) {
+        let scope = self.scope();
+        // Use the lane below the toolbar, independent of breadcrumb width.
+        let lane_width = (ui.available_width().max(340.) - HEADER - 12.).max(1.);
+        ui.horizontal(|ui| {
+            if scope == 0 {
+                ui.label(RichText::new("Arrangement").strong().size(19.));
+            } else {
+                let compact = ui.available_width() < 850.;
+                let back = ui
+                    .button("Back")
+                    .on_hover_text("Go up one level (Alt+Left)");
+                self.mark("back", back.rect);
+                if back.clicked() {
+                    self.back();
+                    return;
+                }
+                let song = ui
+                    .link("Song")
+                    .on_hover_text("Return to the main arrangement");
+                self.mark("breadcrumb-song", song.rect);
+                if song.clicked() && !self.recording() {
+                    while !self.parents.is_empty() {
+                        self.back();
+                    }
+                    return;
+                }
+                let names: Vec<_> = self
+                    .parents
+                    .iter()
+                    .filter_map(|v| self.session.p.blocks.get(&v.scope).map(|b| b.name.clone()))
+                    .collect();
+                if let Some(parent) = names.last() {
+                    hint(ui, if names.len() > 1 { "/ … /" } else { "/" });
+                    let b = ui
+                        .link(short(parent, if compact { 11 } else { 19 }))
+                        .on_hover_text(names.join(" / "));
+                    self.mark("breadcrumb-parent", b.rect);
+                    if b.clicked() {
+                        self.back();
+                        return;
+                    }
+                }
+                hint(ui, "/");
+                let name = &self.session.p.blocks[&scope].name;
+                let b = ui
+                    .colored_label(LILAC, short(name, if compact { 12 } else { 22 }))
+                    .on_hover_text(name);
+                self.mark("breadcrumb-current", b.rect);
+                if ui.available_width() > 238. {
+                    hint(ui, usage_label(self.session.p.uses(scope)));
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let new = ui.button("+ Track");
+                self.mark("new-track", new.rect);
+                if new.clicked() {
+                    let n = self.session.p.tracks_in(scope).unwrap_or_default().len();
+                    if let Some(t) = self.apply(Command::Track {
+                        scope,
+                        name: format!("Track {}", n + 1),
+                    }) {
+                        self.view.track = t;
+                        self.view.reveal = Some(t);
+                    }
+                }
+                let fit = ui.button("Fit");
+                self.mark("fit", fit.rect);
+                if fit.on_hover_text("Show the whole arrangement").clicked() {
+                    self.zoom = (lane_width * PPQ as f32
+                        / self.view.length(&self.session.p).max(BAR) as f32)
+                        .clamp(0.05, 220.);
+                    self.view.first = 0;
+                }
+                if ui.available_width() > 256. {
+                    hint(ui, "Drag to place  ·  Double-click to edit")
+                }
+            });
+        });
+    }
+    fn inspector(&mut self, ui: &mut Ui) {
+        let Some(id) = self.selected().first().copied() else {
+            return;
+        };
+        let count = self.selected().len();
+        let Some(mut c) = self.session.p.clip(id).cloned() else {
+            return;
+        };
+        let b = &self.session.p.blocks[&c.block];
+        let name = short(&b.name, 22);
+        let natural = b.audio_frames(&self.session.p).unwrap_or(b.length);
+        let group = matches!(&b.kind, Kind::Group { .. });
+        let audio = b.is_audio();
+        let uses = self.session.p.uses(c.block);
+        let orig = c.clone();
+        let title = if count == 1 {
+            format!("{name}   /   {}", usage_label(uses))
+        } else {
+            format!("{count} selected")
+        };
+        let mut action = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(title).strong().color(MINT));
+            if count == 1 {
+                if ui.button("Edit").clicked() {
+                    self.edit(c.block);
+                    action = true
+                }
+                for (label, deep) in [("Linked Copy", false), ("Deep Copy", true)] {
+                    let button = ui.button(label);
+                    self.mark(label, button.rect);
+                    if button.clicked() {
+                        if deep && ui.input(|i|i.modifiers.shift){self.replace_with_fork()}else{self.copy_selected(deep);}
+                        action = true
+                    }
+                    if deep{button.on_hover_text("Create independent editable content on a new track. Shift-click to replace this placement in the same undo step.");}
+                    else{button.on_hover_text("Another placement sharing this editable block.");}
+                }
+            }
+            let btn = ui.button("Group");
+            self.mark("group", btn.rect);
+            if btn.clicked() {
+                self.group_selected();
+                action = true
+            }
+            if count == 1 {
+                if ui
+                    .button("Bounce")
+                    .on_hover_text("Render to a new audio block without replacing this placement")
+                    .clicked()
+                {
+                    self.bounce();
+                    action = true
+                }
+                if !group && ui.button("Split").clicked() {
+                    self.split();
+                    action = true
+                }
+            }
+            if ui
+                .button("Remove")
+                .on_hover_text("Remove placement. Keep source blocks.")
+                .clicked()
+            {
+                self.remove_selected();
+                action = true
+            }
+        });
+        if action {
+            return;
+        }
+        if count > 1 {
+            ui.horizontal(|ui| {
+                hint(ui, "Group name");
+                ui.text_edit_singleline(&mut self.group_name);
+            });
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            hint(ui, if audio { "Time lock" } else { "Beat lock" });
+            ui.add(
+                DragValue::new(&mut c.at)
+                    .range(0..=END)
+                    .speed(12.)
+                    .prefix("Tick "),
+            );
+            ui.add(
+                DragValue::new(&mut c.gain)
+                    .range(-90.0..=24.)
+                    .speed(0.2)
+                    .suffix(" dB"),
+            );
+            ui.add(
+                DragValue::new(&mut c.pan)
+                    .range(-1.0..=1.)
+                    .speed(0.01)
+                    .max_decimals(2)
+                    .prefix("Pan "),
+            );
+            ui.checkbox(&mut c.mute, "Mute");
+            let mut fi = c.fade_in as f32 / 48.;
+            let mut fo = c.fade_out as f32 / 48.;
+            if ui
+                .add(
+                    DragValue::new(&mut fi)
+                        .range(0.0..=30000.)
+                        .prefix("In ")
+                        .suffix(" ms"),
+                )
+                .changed()
+            {
+                c.fade_in = (fi * 48.).round() as u32
+            }
+            if ui
+                .add(
+                    DragValue::new(&mut fo)
+                        .range(0.0..=30000.)
+                        .prefix("Out ")
+                        .suffix(" ms"),
+                )
+                .changed()
+            {
+                c.fade_out = (fo * 48.).round() as u32
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if !group {
+                hint(ui, if audio { "Frames" } else { "Ticks" });
+                if ui
+                    .add(
+                        DragValue::new(&mut c.offset)
+                            .range(0..=natural - 1)
+                            .speed(if audio { 48. } else { 10. })
+                            .prefix("Trim "),
+                    )
+                    .changed()
+                {
+                    c.span = c.span.map(|s| s.min(natural - c.offset));
+                }
+                let mut span = c.span.unwrap_or(natural - c.offset);
+                if ui
+                    .add(
+                        DragValue::new(&mut span)
+                            .range(1..=natural - c.offset)
+                            .speed(if audio { 48. } else { 10. })
+                            .prefix("Length "),
+                    )
+                    .changed()
+                {
+                    c.span = Some(span)
+                }
+                if ui.button("Full").clicked() {
+                    c.offset = 0;
+                    c.span = None
+                }
+            }
+            if self.focus != 0
+                && self.focus != c.block
+                && ui.button("Replace with selected block").clicked()
+            {
+                self.apply(Command::Replace {
+                    clip: id,
+                    block: self.focus,
+                });
+                action = true;
+            }
+            if audio {
+                let actual = self.view.ticks(&self.session.p, &c).0;
+                if actual != orig.at {
+                    hint(ui, format!("Locked at {}", bars(actual)))
+                }
+            }
+        });
+        if !action && c != orig {
+            self.apply(Command::Adjust(c));
+        }
+    }
+
+    pub(super) fn arrange(&mut self, ui: &mut Ui) {
+        self.breadcrumb(ui);
+        let scope = self.scope();
+        let occupied = !self.selected().is_empty();
+        // Keep the clicked row in place between the two clicks of a double-click.
+        let populated = self
+            .session
+            .p
+            .tracks_in(scope)
+            .is_some_and(|tracks| tracks.iter().any(|t| !t.clips.is_empty()));
+        let reserved = if populated {
+            (ui.available_height() * 0.32).clamp(115., 164.)
+        } else {
+            0.
+        };
+        let width = ui.available_width().max(340.);
+        let height = (ui.available_height() - reserved - 47.).max(145.);
+        let rows = ((height - RULER) / HEIGHT).floor().max(1.) as usize;
+        let (all, response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
+        self.mark("arrange-canvas", all);
+        let x = all.left() + HEADER;
+        let left = self.view.first;
+        let scroll = self.zoom;
+        let pixel = |t: u64| x + (t as f64 - left as f64) as f32 * scroll / PPQ as f32;
+        let snap = self.snap.max(1);
+        let to_tick = |pos: f32| {
+            let raw = left + (((pos - x).max(0.) * PPQ as f32 / scroll).round() as u64);
+            ((raw + snap / 2) / snap * snap).min(END)
+        };
+        let span = ((width - HEADER) * PPQ as f32 / scroll).ceil() as u64;
+        let end = left + span;
+        if let Some(track) = self.view.reveal.take() {
+            if let Some(i) = self
+                .session
+                .p
+                .tracks_in(scope)
+                .and_then(|v| v.iter().position(|t| t.id == track))
+            {
+                self.view.row = self.view.row.clamp((i + 1).saturating_sub(rows), i);
+            }
+        }
+        let first = self.view.row;
+        let canvas = ui.painter_at(all);
+        canvas.rect_filled(all, 6., ROW);
+        let rect = Rect::from_min_max(pos2(x, all.top()), all.max);
+        let painter = canvas.with_clip_rect(rect);
+        let tracks = self.session.p.tracks_in(scope).unwrap_or_default();
+        let count = tracks.len();
+        let mut lanes = vec![];
+        let mut clips = vec![];
+        let mut hits = vec![];
+        let mut markers = vec![];
+        let use_counts = self.session.p.usage();
+        canvas.text(
+            all.min + vec2(11., 8.),
+            Align2::LEFT_TOP,
+            "TRACKS",
+            FontId::proportional(11.),
+            MUTED,
+        );
+        canvas.text(
+            all.min + vec2(11., 25.),
+            Align2::LEFT_TOP,
+            if scope == 0 {
+                "Song tempo"
+            } else if use_counts.get(&scope).copied().unwrap_or_default() > 1 {
+                "Linked group"
+            } else {
+                "Group tracks"
+            },
+            FontId::proportional(12.),
+            if scope == 0 { GOLD } else { LILAC },
+        );
+        for row in 0..rows {
+            let y = all.top() + RULER + row as f32 * HEIGHT;
+            let lane = Rect::from_min_size(pos2(x, y), vec2(width - HEADER, HEIGHT));
+            let header = Rect::from_min_size(pos2(all.left(), y), vec2(HEADER, HEIGHT));
+            let track = tracks.get(first + row);
+            let id = track.map_or(0, |t| t.id);
+            lanes.push(Lane { id, region: lane });
+            hits.push((format!("drop-{id}"), lane));
+            painter.rect_filled(
+                lane,
+                0.,
+                if row % 2 == 0 {
+                    Color32::from_rgb(22, 27, 34)
+                } else {
+                    Color32::from_rgb(26, 32, 40)
+                },
+            );
+            canvas.rect_filled(
+                header,
+                0.,
+                if id == self.view.track && id != 0 {
+                    TILE
+                } else {
+                    PANEL
+                },
+            );
+            canvas.hline(all.x_range(), y, Line::new(1.0_f32, EDGE));
+            if let Some(t) = track {
+                let mix = t.mix;
+                let accent = t
+                    .clips
+                    .first()
+                    .map_or(MUTED, |c| tint(&self.session.p.blocks[&c.block]));
+                canvas.rect_filled(
+                    Rect::from_min_size(header.min + vec2(1., 6.), vec2(3., HEIGHT - 12.)),
+                    1.,
+                    accent,
+                );
+                canvas.text(
+                    header.min + vec2(11., 10.),
+                    Align2::LEFT_TOP,
+                    format!("{:02}   {}", first + row + 1, short(&t.name, 13)),
+                    FontId::proportional(14.),
+                    TEXT,
+                );
+                for (i, (button, on, color)) in [("M", mix.mute, CORAL), ("S", mix.solo, GOLD)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let r = Rect::from_min_size(
+                        header.min + vec2(11. + i as f32 * 32., 38.),
+                        vec2(27., 25.),
+                    );
+                    canvas.rect_filled(r, 4., if on { color } else { TILE });
+                    canvas.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        button,
+                        FontId::proportional(13.),
+                        if on { BASE } else { MUTED },
+                    );
+                }
+                canvas.text(
+                    header.min + vec2(80., 51.),
+                    Align2::LEFT_CENTER,
+                    format!("{:.1} dB", t.mix.db),
+                    FontId::monospace(10.5),
+                    MUTED,
+                );
+            } else {
+                canvas.text(
+                    header.min + vec2(10., HEIGHT / 2.),
+                    Align2::LEFT_CENTER,
+                    if row + first == count {
+                        "+ New track"
+                    } else {
+                        "·"
+                    },
+                    FontId::proportional(13.),
+                    MUTED,
+                );
+            }
+        }
+        let stride = if scroll >= 24. {
+            PPQ
+        } else if scroll >= 6. {
+            BAR
+        } else {
+            BAR * (28. / (scroll * 4.)).ceil() as u64
+        };
+        for tick in (left / stride * stride..=end).step_by(stride as usize) {
+            let pos = pixel(tick);
+            let bar = tick % BAR == 0;
+            painter.vline(
+                pos,
+                rect.top()..=rect.bottom(),
+                Line::new(
+                    1.0_f32,
+                    if bar {
+                        EDGE
+                    } else {
+                        Color32::from_rgb(36, 43, 52)
+                    },
+                ),
+            );
+            if bar {
+                painter.text(
+                    pos2(pos + 5., rect.top() + 5.),
+                    Align2::LEFT_TOP,
+                    format!("{}", tick / BAR + 1),
+                    FontId::monospace(12.),
+                    TEXT,
+                );
+            }
+        }
+        if scope == 0 {
+            for point in &self.session.p.tempos {
+                if point.at < left || point.at > end {
+                    continue;
+                }
+                let px = pixel(point.at);
+                let tag = Rect::from_min_size(pos2(px, all.top() + 23.), vec2(60., 21.));
+                markers.push((point.at, tag));
+                painter.text(
+                    tag.left_center() + vec2(5., 0.),
+                    Align2::LEFT_CENTER,
+                    format!("{:.1}", point.bpm as f32 / 1000.),
+                    FontId::proportional(12.),
+                    GOLD,
+                );
+                painter.vline(
+                    px,
+                    tag.top()..=rect.bottom(),
+                    Line::new(1.0_f32, GOLD.gamma_multiply(0.38)),
+                );
+            }
+        }
+        for (lane, t) in lanes.iter().zip(tracks.iter().skip(first)) {
+            for c in &t.clips {
+                let (a, b) = self.view.ticks(&self.session.p, c);
+                if b <= left || a >= end {
+                    continue;
+                }
+                let block = &self.session.p.blocks[&c.block];
+                let picked = self.selected().contains(&c.id);
+                let col = if c.mute || t.mix.mute {
+                    MUTED
+                } else {
+                    tint(block)
+                };
+                let r = Rect::from_min_max(
+                    pos2(pixel(a) + 1., lane.region.top() + 5.),
+                    pos2(
+                        (pixel(b) - 1.).max(pixel(a) + 5.),
+                        lane.region.bottom() - 5.,
+                    ),
+                );
+                let visible = r.intersect(rect);
+                let art = painter.with_clip_rect(visible);
+                art.rect_filled(r, 5., ROW);
+                art.rect_filled(r, 5., col.gamma_multiply(if picked { 0.31 } else { 0.15 }));
+                art.rect_stroke(
+                    r,
+                    5.,
+                    Line::new(
+                        if picked { 2.0_f32 } else { 1.0_f32 },
+                        if picked {
+                            TEXT
+                        } else {
+                            col.gamma_multiply(0.6)
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+                let name = format!(
+                    "{}{}",
+                    block.name,
+                    if use_counts.get(&block.id).copied().unwrap_or(0) > 1 {
+                        "   ↔"
+                    } else {
+                        ""
+                    }
+                );
+                art.text(
+                    visible.min + vec2(7., 6.),
+                    Align2::LEFT_TOP,
+                    name,
+                    FontId::proportional(13.),
+                    col,
+                );
+                miniature(
+                    &art,
+                    Rect::from_min_max(r.min + vec2(5., 25.), r.max - vec2(5., 7.)),
+                    &mut self.peaks,
+                    &self.session.p,
+                    block,
+                    &self.view.resolve(&self.session.p, c),
+                    col,
+                );
+                clips.push((c.id, visible, a));
+                hits.push((format!("clip-{}", c.id), visible));
+            }
+        }
+        if count == 0 {
+            // Overlay widgets must not move the parent layout cursor.
+            let mut actions = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("first-actions")
+                    .max_rect(rect),
+            );
+            let point = rect.center() + vec2(0., 5.);
+            painter.text(
+                point - vec2(0., 35.),
+                Align2::CENTER_CENTER,
+                if self.session.p.blocks.is_empty() {
+                    "Start with a sound"
+                } else {
+                    "Drag a block here to start a track"
+                },
+                FontId::proportional(if width > 720. { 23. } else { 19. }),
+                TEXT,
+            );
+            let gap = 8.;
+            let size = vec2(((rect.width() - 42.) / 3.).clamp(110., 146.), 36.);
+            for (i, (key, label, accent)) in [
+                ("blank-record", "Record a line", CORAL),
+                ("blank-pattern", "Draw a pattern", MINT),
+                ("blank-import", "Import audio", BLUE),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let center = point + vec2((i as f32 - 1.) * (size.x + gap), 9.);
+                let button = actions.put(
+                    Rect::from_center_size(center, size),
+                    egui::Button::new(RichText::new(label).strong().color(accent))
+                        .fill(TILE)
+                        .stroke(Line::new(1_f32, accent.gamma_multiply(0.62)))
+                        .corner_radius(6.),
+                );
+                self.mark(key, button.rect);
+                if i == 0
+                    && !self.had_keyboard_focus
+                    && self.session.p.blocks.is_empty()
+                    && ui.input(|state| state.key_pressed(egui::Key::Tab) && !state.modifiers.shift)
+                {
+                    button.request_focus();
+                }
+                if button.has_focus() {
+                    self.mark(format!("focus-{key}"), button.rect);
+                    painter.rect_stroke(
+                        button.rect.expand(3.),
+                        8.,
+                        Line::new(2_f32, TEXT),
+                        StrokeKind::Outside,
+                    );
+                }
+                if button.clicked() {
+                    match key {
+                        "blank-record" => {
+                            self.page = Page::Create;
+                            self.focus = 0;
+                            self.grid.gesture = None;
+                            self.tell("Prepare your input. The microphone stays off until Start recording.");
+                        }
+                        "blank-pattern" => self.new_pattern(),
+                        _ => self.pick_audio(),
+                    }
+                }
+            }
+            painter.text(
+                point + vec2(0., 53.),
+                Align2::CENTER_CENTER,
+                "Create a reusable block, then drag it onto a track.",
+                FontId::proportional(13.),
+                MUTED,
+            );
+        }
+        let head = pixel(self.view.cursor);
+        painter.vline(head, rect.y_range(), Line::new(1.5_f32, MINT));
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                pos2(head - 5., rect.top()),
+                pos2(head + 5., rect.top()),
+                pos2(head, rect.top() + 8.),
+            ],
+            MINT,
+            Line::NONE,
+        ));
+        for (key, r) in hits {
+            if self.silent {
+                self.hits.entry(key).or_insert(r);
+            }
+        }
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        let clip_at = |pos: Pos2| {
+            clips
+                .iter()
+                .rev()
+                .find(|(_, r, _)| r.contains(pos))
+                .copied()
+        };
+        if let Some(origin) = ui
+            .input(|i| i.pointer.press_origin())
+            .filter(|_| response.drag_started())
+        {
+            if let Some((id, _, a)) = clip_at(origin) {
+                self.drag = Some(Drag::Clip(id, to_tick(origin.x).saturating_sub(a)));
+                self.select_clip(id, false);
+            }
+        }
+        if let Some(pos) = pointer {
+            if let Some(drag) = self.drag {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some(lane) = lanes.iter().find(|l| l.region.contains(pos)) {
+                    let (block, shift) = match drag {
+                        Drag::Block(id) => (id, 0),
+                        Drag::Clip(id, offset) => {
+                            (self.session.p.clip(id).map_or(0, |c| c.block), offset)
+                        }
+                    };
+                    let at = to_tick(pos.x).saturating_sub(shift);
+                    if let Some(b) = self.session.p.blocks.get(&block) {
+                        let mut preview = match drag {
+                            Drag::Clip(id, _) => self.session.p.clip(id).unwrap().clone(),
+                            _ => Placement::new(0, block, at),
+                        };
+                        preview.at = at + self.view.at;
+                        preview.locks.clear();
+                        let (_, end) = self.session.p.visible_ticks(&preview);
+                        let z = Rect::from_min_size(
+                            pos2(pixel(at), lane.region.top() + 5.),
+                            vec2(
+                                (pixel(end.saturating_sub(self.view.at)) - pixel(at)).max(16.),
+                                HEIGHT - 10.,
+                            ),
+                        );
+                        painter.rect_filled(z, 5., tint(b).gamma_multiply(0.4));
+                        painter.rect_stroke(z, 5., Line::new(2.0_f32, TEXT), StrokeKind::Inside);
+                        painter.text(
+                            z.left_top() + vec2(6., 6.),
+                            Align2::LEFT_TOP,
+                            format!("{} · {}", b.name, bars(at)),
+                            FontId::proportional(13.),
+                            TEXT,
+                        );
+                    }
+                    if ui.input(|i| i.pointer.primary_released()) {
+                        self.put(drag, lane.id, at);
+                        self.drag = None
+                    }
+                }
+            } else if response.clicked() || response.double_clicked() {
+                if let Some((id, _, _)) = clip_at(pos) {
+                    let multi = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+                    self.select_clip(id, multi);
+                    if !multi && self.same_target(id, ui.input(|i| i.time)) {
+                        if let Some(c) = self.session.p.clip(id) {
+                            self.edit(c.block)
+                        }
+                    }
+                } else if pos.x < x {
+                    if let Some(lane) = lanes.iter().find(|l| l.region.y_range().contains(pos.y)) {
+                        self.view.track = lane.id;
+                        let dx = pos.x - all.left();
+                        let dy = pos.y - lane.region.top();
+                        if lane.id != 0 && (38.0..=63.).contains(&dy) && (10.0..=71.).contains(&dx)
+                        {
+                            if let Some(t) = self.session.p.track(lane.id) {
+                                let mut mix = t.mix;
+                                if dx < 41. {
+                                    mix.mute = !mix.mute
+                                } else {
+                                    mix.solo = !mix.solo
+                                }
+                                self.apply(Command::Mix {
+                                    track: lane.id,
+                                    value: mix,
+                                });
+                            }
+                        } else if lane.id == 0 {
+                            if let Some(t) = self.apply(Command::Track {
+                                scope,
+                                name: format!("Track {}", count + 1),
+                            }) {
+                                self.view.track = t
+                            }
+                        }
+                    }
+                } else {
+                    let target = markers
+                        .iter()
+                        .find(|m| m.1.contains(pos))
+                        .map_or_else(|| to_tick(pos.x), |m| m.0);
+                    self.seek_to(target);
+                    if pos.y > all.top() + RULER {
+                        self.view.selected.clear();
+                        self.view.track = lanes
+                            .iter()
+                            .find(|l| l.region.contains(pos))
+                            .map_or(0, |l| l.id)
+                    }
+                }
+            }
+        }
+
+        let max_row = (count + 1).saturating_sub(rows);
+        if response.hovered() {
+            let (wheel, shift, ctrl) =
+                ui.input(|i| (i.raw_scroll_delta, i.modifiers.shift, i.modifiers.command));
+            if ctrl && wheel.y != 0. {
+                self.zoom = (self.zoom * (1. + wheel.y.signum() * 0.12)).clamp(0.05, 240.)
+            } else if shift || wheel.x != 0. {
+                let d = (wheel.x + wheel.y).signum() as i64;
+                self.view.first =
+                    (self.view.first as i64 - d * PPQ as i64).clamp(0, END as i64) as u64;
+            } else if wheel.y != 0. {
+                self.view.row =
+                    (first as i64 - wheel.y.signum() as i64).clamp(0, max_row as i64) as usize;
+            }
+        }
+        if self.active() && self.transport != Transport::Preview && self.view.cursor >= end {
+            self.view.first = self.view.cursor
+        }
+        self.view.row = self.view.row.min(max_row);
+        ui.horizontal(|ui| {
+            if ui.small_button("<").clicked() {
+                self.view.first = left.saturating_sub(BAR)
+            }
+            if ui.small_button(">").clicked() {
+                self.view.first = (left + BAR).min(END)
+            }
+            let max = self
+                .view
+                .length(&self.session.p)
+                .max(32 * BAR)
+                .max(left)
+                .max(self.view.cursor);
+            ui.spacing_mut().slider_width = (width - 304.).max(80.);
+            let bar = ui.add(egui::Slider::new(&mut self.view.first, 0..=max).show_value(false));
+            self.mark("arrange-scroll", bar.rect);
+            if ui.small_button("Up").clicked() {
+                self.view.row = first.saturating_sub(1)
+            }
+            if ui.small_button("Down").clicked() {
+                self.view.row = (first + 1).min(max_row)
+            }
+            hint(ui, format!("Bar {}", self.view.first / BAR + 1));
+        });
+        if populated && !occupied {
+            card().show(ui,|ui|{
+                ui.set_min_width(ui.available_width());
+                ui.label(RichText::new("Clip controls").strong());
+                hint(ui,"Select a clip for trim, fades, gain and copies. Double-click to edit its contents.");
+                ui.horizontal_wrapped(|ui|{
+                    if ui.button("Select all clips").clicked(){
+                        self.view.selected=self.session.p.tracks_in(scope).unwrap_or_default().iter().flat_map(|t|t.clips.iter().map(|c|c.id)).collect();
+                    }
+                    hint(ui,"Shift-click to select clips across tracks for a group.");
+                });
+            });
+        } else if occupied {
+            egui::ScrollArea::vertical()
+                .id_salt("clip-settings")
+                .show(ui, |ui| {
+                    card().show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        self.inspector(ui);
+                    });
+                });
+        }
+    }
+}

@@ -1,0 +1,611 @@
+//! Offline bounces share exactly the renderer used for monitoring. Structural
+//! exports intentionally exclude master processing and the count-in.
+#[path = "lossless.rs"]
+mod lossless;
+pub use crate::midi::{read_midi, write_midi};
+use crate::{
+    project::*,
+    render::Renderer,
+    storage::{self, staged},
+};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, File},
+    io::{BufWriter, Write},
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    Master,
+    Flac,
+    Float,
+    Stems,
+    Blocks,
+    Explode,
+}
+#[derive(Default, Debug, Clone, Copy, serde::Serialize)]
+pub struct Report {
+    pub frames: u64,
+    pub peak: f32,
+    pub files: usize,
+}
+impl Report {
+    fn observe(&mut self, s: [f32; 2]) -> Result<()> {
+        for x in s {
+            if !x.is_finite() {
+                return Err("Render produced a non-finite sample".into());
+            }
+            self.peak = self.peak.max(x.abs())
+        }
+        Ok(())
+    }
+}
+fn check(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        Err("Export cancelled. The destination is unchanged.".into())
+    } else {
+        Ok(())
+    }
+}
+/// Preserve the exact, dry mono signal and original input sample rate when
+/// an editing transaction could not retain it. Never run on an audio thread.
+pub(crate) fn rescue_wave(audio: &Asset, path: &Path, cancel: &AtomicBool) -> Result<()> {
+    if audio.channels != 1
+        || !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+    {
+        return Err("Choose a new WAV filename for this take.".into());
+    }
+    check(cancel)?;
+    storage::stage_new(
+        path,
+        |f| {
+            let mut w = hound::WavWriter::new(
+                BufWriter::new(f),
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: audio.rate,
+                    bits_per_sample: 32,
+                    sample_format: hound::SampleFormat::Float,
+                },
+            )
+            .map_err(err)?;
+            let mut r = audio.reader()?;
+            for frame in 0..audio.frames {
+                if frame.is_multiple_of(4096) {
+                    check(cancel)?;
+                }
+                w.write_sample(r.get(frame)?[0]).map_err(err)?;
+            }
+            w.finalize().map_err(err)
+        },
+        |tmp| {
+            check(cancel)?;
+            // Read the full staged WAV instead of accepting its header alone.
+            let result = Asset::wav_checked(tmp, cancel)?;
+            if result.stream(&mut std::io::sink(), cancel)?
+                != audio.stream(&mut std::io::sink(), cancel)?
+            {
+                return Err(
+                    "Saved samples differ from the original take. Choose another destination."
+                        .into(),
+                );
+            }
+            check(cancel)
+        },
+    )
+}
+type Writer = hound::WavWriter<BufWriter<File>>;
+fn writer(file: File, frames: u64, float: bool) -> Result<Writer> {
+    if frames == 0 || frames >= (u32::MAX as u64 - 128) / if float { 8 } else { 6 } {
+        return Err("Empty or larger than a standard RIFF WAV. Shorten the arrangement.".into());
+    }
+    hound::WavWriter::new(
+        BufWriter::new(file),
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: if float { 32 } else { 24 },
+            sample_format: if float {
+                hound::SampleFormat::Float
+            } else {
+                hound::SampleFormat::Int
+            },
+        },
+    )
+    .map_err(err)
+}
+fn checked_file(path: &Path, frames: u64) -> Result<()> {
+    let w = hound::WavReader::open(path).map_err(err)?;
+    if w.duration() as u64 != frames || w.spec().sample_rate != RATE || w.spec().channels != 2 {
+        return Err("WAV verification failed".to_owned());
+    }
+    Ok(())
+}
+fn put(w: &mut Writer, s: [f32; 2]) -> Result<()> {
+    for x in s {
+        w.write_sample(x).map_err(err)?
+    }
+    Ok(())
+}
+/// The two integer masters share one deterministic TPDF dither pass.
+struct Dither(u32);
+impl Dither {
+    fn new() -> Self {
+        Self(41)
+    }
+    fn random(&mut self) -> f64 {
+        self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
+        (self.0 >> 8) as f64 / 16777216.
+    }
+    fn convert(&mut self, sample: [f32; 2]) -> Result<[i32; 2]> {
+        if sample.iter().any(|x| x.abs() >= 1.) {
+            return Err(
+                "The master reached 0 dBFS. Lower the master fader or export float WAV.".into(),
+            );
+        }
+        Ok(sample.map(|x| {
+            (x as f64 * 8_388_607. + self.random() - self.random())
+                .round()
+                .clamp(-8_388_608., 8_388_607.) as i32
+        }))
+    }
+}
+fn render_wav(mut r: Renderer, file: File, float: bool, cancel: &AtomicBool) -> Result<Report> {
+    let mut report = Report {
+        frames: r.end - r.cursor,
+        files: 1,
+        peak: 0.,
+    };
+    let mut wav = writer(file, report.frames, float)?;
+    let mut dither = Dither::new();
+    while r.cursor < r.end {
+        if r.cursor.is_multiple_of(1024) {
+            check(cancel)?
+        }
+        let sample = r.next_frame()?;
+        report.observe(sample)?;
+        if float {
+            put(&mut wav, sample)?
+        } else {
+            for pcm in dither.convert(sample)? {
+                wav.write_sample(pcm).map_err(err)?;
+            }
+        }
+    }
+    wav.finalize().map_err(err)?;
+    check(cancel)?;
+    Ok(report)
+}
+/// Keep the source timeline coordinates so tempo and percussion seeds survive isolation.
+pub fn isolated_project(p: &Project, clip: &Placement) -> Result<Project> {
+    let mut q = p.clone();
+    q.master_db = 0.;
+    q.legacy = false;
+    q.tracks.clear();
+    let t = q.add_track(0, "Block")?;
+    let mut clip = clip.clone();
+    clip.id = q.alloc();
+    q.track_mut(t)?.clips.push(clip);
+    q.validate()?;
+    Ok(q)
+}
+pub fn bounce(p: &Project, clip: &Placement, tail: u64) -> Result<Asset> {
+    let q = isolated_project(p, clip)?;
+    let mut r = Renderer::isolated(&q, tail)?;
+    if r.end - r.cursor > RATE as u64 * 1200 {
+        return Err("For a bounce longer than 20 minutes use block export".into());
+    }
+    let mut buf = vec![[0.; 2]; (r.end - r.cursor) as usize];
+    r.fill(&mut buf)?;
+    Asset::pcm(buf, RATE, 2)
+}
+fn stems(
+    p: &Project,
+    folder: &Path,
+    tail: u64,
+    cancel: &AtomicBool,
+    entries: &mut Vec<Value>,
+) -> Result<Report> {
+    let mut r = Renderer::new(p, tail)?;
+    let mut report = Report {
+        frames: r.end,
+        files: p.tracks.len() + 1,
+        peak: 0.,
+    };
+    let mut writers = vec![];
+    for (i, t) in p.tracks.iter().enumerate() {
+        let file = format!("track-{:03}-{}.wav", i + 1, t.id);
+        writers.push(writer(
+            File::create_new(folder.join(&file)).map_err(err)?,
+            r.end,
+            true,
+        )?);
+        entries.push(json!({"file":file,"track":t.id,"name":t.name,"start_frame":0,"frames":r.end,"role":"post-fader direct"}));
+    }
+    let file = "return-delay.wav";
+    writers.push(writer(
+        File::create_new(folder.join(file)).map_err(err)?,
+        r.end,
+        true,
+    )?);
+    entries.push(json!({"file":file,"start_frame":0,"frames":r.end,"role":"wet return, add once"}));
+    while r.cursor < r.end {
+        if r.cursor.is_multiple_of(1024) {
+            check(cancel)?
+        }
+        r.next_frame()?;
+        for (w, &sample) in writers.iter_mut().zip(r.direct.iter().chain([&r.wet])) {
+            report.observe(sample)?;
+            put(w, sample)?;
+        }
+    }
+    for (w, entry) in writers.into_iter().zip(entries.iter()) {
+        w.finalize().map_err(err)?;
+        checked_file(&folder.join(entry["file"].as_str().unwrap()), r.end)?;
+    }
+    Ok(report)
+}
+struct Item {
+    clip: Placement,
+    path: Vec<Id>,
+    tracks: Vec<Id>,
+}
+fn items(p: &Project, explode: bool) -> Vec<Item> {
+    fn walk(p: &Project, explode: bool, item: Item, out: &mut Vec<Item>) {
+        if let Kind::Group { tracks } = &p.blocks[&item.clip.block].kind {
+            if explode {
+                for t in tracks {
+                    for child in &t.clips {
+                        let c = item.clip.child(child);
+                        let mut path = item.path.clone();
+                        path.push(c.id);
+                        let mut tracks = item.tracks.clone();
+                        tracks.push(t.id);
+                        walk(
+                            p,
+                            explode,
+                            Item {
+                                clip: c,
+                                path,
+                                tracks,
+                            },
+                            out,
+                        );
+                    }
+                }
+                return;
+            }
+        }
+        out.push(item);
+    }
+    let mut out = vec![];
+    for t in &p.tracks {
+        for c in &t.clips {
+            walk(
+                p,
+                explode,
+                Item {
+                    clip: c.clone(),
+                    path: vec![c.id],
+                    tracks: vec![t.id],
+                },
+                &mut out,
+            )
+        }
+    }
+    out
+}
+
+fn blocks(
+    p: &Project,
+    folder: &Path,
+    explode: bool,
+    tail: u64,
+    cancel: &AtomicBool,
+    entries: &mut Vec<Value>,
+) -> Result<Report> {
+    let mut report = Report::default();
+    for item in items(p, explode) {
+        check(cancel)?;
+        let c = &item.clip;
+        let b = &p.blocks[&c.block];
+        let file = format!(
+            "item-{}-block-{}.wav",
+            item.path
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join("-"),
+            b.id
+        );
+        let q = isolated_project(p, c)?;
+        let r = Renderer::isolated(&q, tail)?;
+        let start = r.cursor;
+        let path = folder.join(&file);
+        let one = render_wav(r, File::create_new(&path).map_err(err)?, true, cancel)?;
+        checked_file(&path, one.frames)?;
+        report.frames += one.frames;
+        report.peak = report.peak.max(one.peak);
+        report.files += 1;
+        let source_region = match &b.kind {
+            Kind::Audio {
+                source,
+                from,
+                to,
+                speed,
+                channels,
+            } => Some(json!({
+                "start_frame":from,"end_frame_exclusive":to,"sample_rate":p.media[source].rate,
+                "speed":speed,"source_channels":p.media[source].channels,"routing":channels
+            })),
+            _ => None,
+        };
+        entries.push(json!({
+            "file":file,"name":b.name,"definition":b.id,"placements":item.path,"tracks":item.tracks,
+            "start_tick":p.tick(start),"start_frame":start,"frames":one.frames,"tempo_bpm":p.bpm(p.tick(start)),
+            "source_region":source_region,
+            "placement_trim":{"offset":c.offset,"span":c.span,"unit":if b.is_audio(){"project_frames"}else{"ticks"}},
+            "muted":c.mute,"gain_db":c.gain,"pan":c.pan
+        }));
+    }
+    if entries.is_empty() {
+        return Err("No placed blocks to export".into());
+    }
+    Ok(report)
+}
+fn validate_output(p: &Project, tail: u64, cancel: &AtomicBool) -> Result<()> {
+    p.validate()?;
+    check(cancel)?;
+    if p.offline_count() > 0 {
+        return Err("Restore offline media before exporting".into());
+    }
+    if p.tracks.iter().all(|t| t.clips.is_empty()) {
+        return Err("Drag a block onto a track before exporting".into());
+    }
+    if tail > RATE as u64 * 60 {
+        return Err("Tail exceeds one minute".into());
+    }
+    Ok(())
+}
+/// Device-free, pre-dither master reading. None means silence or no complete
+/// gated loudness window. A measured peak is never replaced by a target.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct MasterCheck {
+    pub frames: u64,
+    pub peak_frame: Option<u64>,
+    pub first_clip: Option<u64>,
+    #[serde(skip)]
+    pub overview: std::sync::Arc<[[f32; 2]]>,
+    pub lufs: Option<f64>,
+    pub sample_dbfs: Option<f64>,
+    pub true_dbtp: Option<f64>,
+}
+
+pub fn measure_master(p: &Project, tail: u64, cancel: &AtomicBool) -> Result<MasterCheck> {
+    use ebur128::{EbuR128, Mode};
+    validate_output(p, tail, cancel)?;
+    let mut render = Renderer::new(p, tail)?;
+    let mut meter =
+        EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM).map_err(err)?;
+    let points = render.end.clamp(1, 1536);
+    let mut waveform = vec![[0f32; 2]; points as usize];
+    let mut maximum = 0f32;
+    let mut peak_frame = None;
+    let mut first_clip = None;
+    let mut buf = [[0.; 2]; 2048];
+    while render.cursor < render.end {
+        check(cancel)?;
+        let len = buf.len().min((render.end - render.cursor) as usize);
+        render.fill(&mut buf[..len])?;
+        let stereo = buf[..len].as_flattened();
+        if stereo.iter().any(|x| !x.is_finite()) {
+            return Err("Cannot measure a non-finite sample".into());
+        }
+        let start = render.cursor - len as u64;
+        for (i, frame) in buf[..len].iter().enumerate() {
+            let pos = start + i as u64;
+            let bin = &mut waveform[(pos * points / render.end) as usize];
+            bin[0] = bin[0].min(frame[0]).min(frame[1]);
+            bin[1] = bin[1].max(frame[0]).max(frame[1]);
+            let value = frame[0].abs().max(frame[1].abs());
+            if value > maximum {
+                maximum = value;
+                peak_frame = Some(pos);
+                if value >= 1. && first_clip.is_none() {
+                    first_clip = Some(pos);
+                }
+            }
+        }
+        meter.add_frames_f32(stereo).map_err(err)?;
+    }
+    let loud = meter.loudness_global().map_err(err)?;
+    // Finish the interpolation filter at a hard cut. These samples do not
+    // contribute to integrated loudness or the measured frame count.
+    meter.add_frames_f32(&[0.; 256]).map_err(err)?;
+    let peak = |v: f64| (v > 0. && v.is_finite()).then(|| 20. * v.log10());
+    let sample = meter
+        .sample_peak(0)
+        .map_err(err)?
+        .max(meter.sample_peak(1).map_err(err)?);
+    let tp = meter
+        .true_peak(0)
+        .map_err(err)?
+        .max(meter.true_peak(1).map_err(err)?);
+    check(cancel)?;
+    Ok(MasterCheck {
+        frames: render.end,
+        peak_frame,
+        first_clip,
+        overview: waveform.into(),
+        lufs: loud.is_finite().then_some(loud),
+        sample_dbfs: peak(sample),
+        true_dbtp: peak(tp),
+    })
+}
+
+pub fn export(
+    p: &Project,
+    dest: &Path,
+    mode: Output,
+    tail: u64,
+    cancel: &AtomicBool,
+) -> Result<Report> {
+    validate_output(p, tail, cancel)?;
+    if matches!(mode, Output::Master | Output::Float | Output::Flac) {
+        let r = Renderer::new(p, tail)?;
+        let frames = r.end;
+        let mut result = Report::default();
+        staged(
+            dest,
+            |file| {
+                result = if mode == Output::Flac {
+                    lossless::render(r, file, cancel)?
+                } else {
+                    render_wav(r, file, mode == Output::Float, cancel)?
+                };
+                Ok(())
+            },
+            |tmp| {
+                if mode == Output::Flac {
+                    lossless::verify(tmp, frames, cancel)?
+                } else {
+                    checked_file(tmp, frames)?;
+                }
+                check(cancel)
+            },
+        )?;
+        return Ok(result);
+    }
+    if dest.try_exists().map_err(err)? {
+        return Err("Choose a new folder name to preserve earlier exports".into());
+    }
+    let folder = storage::stage_path(dest);
+    fs::create_dir(&folder).map_err(err)?;
+    let done = (|| -> Result<Report> {
+        let mut entries = vec![];
+        let report = if mode == Output::Stems {
+            stems(p, &folder, tail, cancel, &mut entries)?
+        } else {
+            blocks(
+                p,
+                &folder,
+                mode == Output::Explode,
+                tail,
+                cancel,
+                &mut entries,
+            )?
+        };
+        let policy=match mode{
+    Output::Stems=>"Sum the aligned direct tracks and one wet return, then apply the master gain. Legacy session saturation and fades are excluded.",
+    Output::Explode=>"Individual placements before track processing. Parent group processing is excluded.",
+    _=>"Individual placements before track processing. Groups include their own child mix and wet send."
+  };
+        let manifest = json!({"version":2,"session":p.name,"session_id":p.id.to_string(),"sample_rate":RATE,"ppq":PPQ,"tempo_millibpm":p.tempos,"master_db":p.master_db,"policy":policy,"tail_frames":tail,"format":"stereo WAV 32-bit float","files":entries});
+        let mut m = File::create_new(folder.join("manifest.json")).map_err(err)?;
+        m.write_all(&serde_json::to_vec_pretty(&manifest).map_err(err)?)
+            .map_err(err)?;
+        m.sync_all().map_err(err)?;
+        drop(m);
+        check(cancel)?;
+        fs::rename(&folder, dest).map_err(err)?;
+        Ok(report)
+    })();
+    if done.is_err() {
+        let _ = fs::remove_dir_all(&folder);
+    }
+    done
+}
+
+#[cfg(test)]
+mod lossless_tests {
+    use super::*;
+    use crate::decode;
+
+    fn short_mix(n: usize) -> Project {
+        let mut p = Project::new();
+        let track = p.add_track(0, "Take").unwrap();
+        let audio = Asset::pcm(
+            (0..n)
+                .map(|i| {
+                    let x = i as f32;
+                    [(x * 0.017).sin() * 0.4, (x * 0.029).cos() * 0.326]
+                })
+                .collect(),
+            RATE,
+            2,
+        )
+        .unwrap();
+        let take = p.add_audio("Stereo guide", audio).unwrap();
+        p.place(track, take, 0).unwrap();
+        p.refresh_locks(&Project::new());
+        p
+    }
+
+    #[test]
+    fn lossless_export_matches_wav_to_the_last_dithered_sample() {
+        let cancel = AtomicBool::new(false);
+        // One short block, one full block, a one-sample final block and frame number 128.
+        for (len, tail) in [(13, 0), (4096, 0), (4097, 0), (4096 * 128 + 137, 73)] {
+            let p = short_mix(len);
+            let folder = std::env::temp_dir().join(format!("Tracknest-lossless-{}", p.id));
+            fs::create_dir_all(&folder).unwrap();
+            let wav = folder.join("Mix.wav");
+            let flac = folder.join("Mix.flac");
+            let a = export(&p, &wav, Output::Master, tail, &cancel).unwrap();
+            let b = export(&p, &flac, Output::Flac, tail, &cancel).unwrap();
+            assert_eq!(a.frames, len as u64 + tail);
+            assert_eq!((a.frames, a.peak, a.files), (b.frames, b.peak, b.files));
+            let raw = fs::read(&flac).unwrap();
+            assert_eq!(&raw[..4], b"fLaC");
+            assert_ne!(&raw[26..42], &[0u8; 16]);
+            if len > 500000 {
+                assert!((raw.len() as u64) < fs::metadata(&wav).unwrap().len());
+            }
+            let decoded = decode::read(&flac, &cancel).unwrap();
+            assert_eq!(
+                (decoded.rate, decoded.channels, decoded.frames),
+                (RATE, 2, a.frames)
+            );
+            let mut reader = decoded.reader().unwrap();
+            let mut expected = hound::WavReader::open(&wav).unwrap();
+            let mut samples = expected.samples::<i32>();
+            for i in 0..a.frames {
+                for x in reader.get(i).unwrap() {
+                    assert_eq!(
+                        (x * 8388608.) as i32,
+                        samples.next().unwrap().unwrap(),
+                        "frame {i} of {len}"
+                    );
+                }
+            }
+            assert!(samples.next().is_none());
+            let mut broken = raw;
+            broken[28] ^= 0x80;
+            let damaged = folder.join("Damaged.flac");
+            fs::write(&damaged, broken).unwrap();
+            assert!(decode::read(&damaged, &cancel).is_err());
+            assert!(lossless::verify(&damaged, a.frames, &cancel).is_err());
+        }
+    }
+
+    #[test]
+    fn cancelled_and_overloaded_flac_leave_the_destination_alone() {
+        let mut p = short_mix(32769);
+        let folder = std::env::temp_dir().join(format!("Tracknest-keep-master-{}", p.id));
+        fs::create_dir_all(&folder).unwrap();
+        let dest = folder.join("Preserved.flac");
+        fs::write(&dest, b"previous version").unwrap();
+        assert!(export(&p, &dest, Output::Flac, 0, &AtomicBool::new(true))
+            .unwrap_err()
+            .contains("cancelled"));
+        p.master_db = 12.;
+        p.tracks[0].mix.db = 12.;
+        let reason = export(&p, &dest, Output::Flac, 0, &AtomicBool::new(false)).unwrap_err();
+        assert!(reason.contains("0 dBFS"), "{reason}");
+        assert_eq!(fs::read(&dest).unwrap(), b"previous version");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    }
+}

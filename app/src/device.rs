@@ -1,0 +1,739 @@
+//! Production audio transport. The CPAL data callbacks only transfer samples
+//! and update atomics. Disk reads, conversion and DSP happen on the worker.
+use crate::{capture::Capture, project::*, render::Renderer};
+use cpal::{
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+    FromSample, SampleFormat, SizedSample, Stream,
+};
+use crossbeam_queue::ArrayQueue;
+use looproom_mixer::{Meter, Stereo};
+use std::{
+    f32::consts::TAU,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering::*},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Level {
+    pub peak: Stereo,
+    pub rms: Stereo,
+    pub clip: bool,
+}
+impl Level {
+    fn read(meter: &mut Meter) -> Self {
+        let v = Self {
+            peak: meter.peak,
+            rms: meter.rms(),
+            clip: meter.clipped.iter().any(|&x| x),
+        };
+        meter.reset();
+        v
+    }
+}
+#[derive(Default, Clone)]
+pub struct Levels {
+    pub tracks: Vec<(Id, Level)>,
+    pub main: Level,
+}
+#[derive(Clone, Copy)]
+pub enum Change {
+    Strip(Id, Mix),
+    Output(f32, f32),
+}
+const PLAY_TAIL: u64 = RATE as u64;
+struct Pipe {
+    repeat: AtomicBool,
+    period: AtomicU64,
+    wrapped: AtomicU64,
+    queue: ArrayQueue<Stereo>,
+    changes: ArrayQueue<Change>,
+    ready: AtomicBool,
+    eof: AtomicBool,
+    stop: AtomicBool,
+    failed: AtomicBool,
+    elapsed: AtomicU64,
+    starved: AtomicU64,
+    levels: Mutex<Levels>,
+    error: Mutex<Option<String>>,
+}
+impl Pipe {
+    fn new(hz: u32) -> Self {
+        Self {
+            repeat: false.into(),
+            period: 0.into(),
+            wrapped: 0.into(),
+            queue: ArrayQueue::new((hz as usize / 16).max(2048)),
+            changes: ArrayQueue::new(256),
+            ready: false.into(),
+            eof: false.into(),
+            stop: false.into(),
+            failed: false.into(),
+            elapsed: 0.into(),
+            starved: 0.into(),
+            levels: Mutex::default(),
+            error: Mutex::default(),
+        }
+    }
+    /// The producer can be up to a queue ahead of the sound card. Wrap
+    /// only after the callback has actually consumed the downbeat.
+    fn playhead(&self, elapsed: u64) -> u64 {
+        let wrapped = self.wrapped.load(Acquire);
+        let period = self.period.load(Acquire);
+        match elapsed.checked_div(period) {
+            Some(cycles) => elapsed - (cycles * period).min(wrapped),
+            None => elapsed,
+        }
+    }
+    /// Called from the device, or directly by the device-free rehearsal.
+    fn output<T: SizedSample + FromSample<f32>>(
+        &self,
+        out: &mut [T],
+        channels: usize,
+        arm: &mut Option<Arc<Capture>>,
+    ) {
+        if !self.ready.load(Acquire) || self.stop.load(Acquire) {
+            out.fill(T::from_sample(0.));
+            return;
+        }
+        if let Some(input) = arm.as_ref() {
+            if !self.queue.is_empty() && self.elapsed.load(Acquire) == 0 {
+                input.arm()
+            }
+        }
+        let mut n = 0;
+        let mut starved = false;
+        for frame in out.chunks_exact_mut(channels) {
+            let [l, r] = if let Some(v) = self.queue.pop() {
+                n += 1;
+                v
+            } else {
+                starved |= !self.eof.load(Acquire);
+                [0.; 2]
+            };
+            if channels == 1 {
+                frame[0] = T::from_sample(((l + r) * 0.5).clamp(-1., 1.))
+            } else {
+                frame[0] = T::from_sample(l.clamp(-1., 1.));
+                frame[1] = T::from_sample(r.clamp(-1., 1.));
+                frame[2..].fill(T::from_sample(0.))
+            }
+        }
+        self.elapsed.fetch_add(n, Release);
+        if starved {
+            self.starved.fetch_add(1, Relaxed);
+        }
+    }
+}
+pub fn record_range(p: &Project, at: u64, bars: u64) -> Result<(u64, u64)> {
+    if p.blocks.len() >= MAX_BLOCKS || p.next >= u64::MAX / 2 {
+        return Err(
+            "The project is full. Save it and start a new session before recording.".into(),
+        );
+    }
+    if !(1..=32).contains(&bars) || at > END {
+        return Err("Choose 1 to 32 bars within the timeline".into());
+    }
+    let lead = (RATE as f64 * 240. / p.bpm(at) as f64).round() as u64;
+    let length = p.frame(at + bars * BAR) - p.frame(at);
+    if length > RATE as u64 * 120 {
+        return Err("Choose fewer bars. The take limit is two minutes.".into());
+    }
+    Ok((lead, length))
+}
+/// Integer phase prevents accumulated sample-rate drift. During the count-in
+/// only a dedicated cue is rendered. It is absent from Renderer and exports.
+struct Adapter {
+    render: Renderer,
+    origin: Option<crate::render::LoopOrigin>,
+    lead: u64,
+    rate: u64,
+    n: u64,
+    count: u64,
+    read: u64,
+    a: Stereo,
+    b: Stereo,
+}
+impl Adapter {
+    fn song(render: Renderer, rate: u32) -> Result<Self> {
+        let length = render.end.saturating_sub(render.cursor);
+        if length <= PLAY_TAIL {
+            return Err("Put the playhead before the end of the arrangement".into());
+        }
+        let mut adapter = Self::new(render, rate, 0, length)?;
+        adapter.origin = Some(adapter.render.loop_origin());
+        Ok(adapter)
+    }
+    fn new(render: Renderer, rate: u32, lead: u64, length: u64) -> Result<Self> {
+        if !(8000..=192000).contains(&rate) || length == 0 {
+            return Err("Empty playback range or unsupported sample rate".into());
+        }
+        let count = ((lead + length) * u64::from(rate)).div_ceil(u64::from(RATE));
+        Ok(Self {
+            render,
+            origin: None,
+            lead,
+            rate: rate as u64,
+            n: 0,
+            count,
+            read: 0,
+            a: [0.; 2],
+            b: [0.; 2],
+        })
+    }
+    fn source(&mut self, pipe: &Pipe) -> Result<Stereo> {
+        let i = self.read;
+        if let Some(origin) = &self.origin {
+            let end = self.render.end - PLAY_TAIL;
+            if self.render.cursor == end && pipe.repeat.load(Acquire) {
+                // One continuous phase accumulator. Rounding the device-frame
+                // length of every pass would drift when rates differ.
+                let period = end - origin.at;
+                self.render.rewind(origin);
+                pipe.period.store(period, Release);
+                pipe.wrapped.store(i, Release);
+                self.count = ((i + period + PLAY_TAIL) * self.rate).div_ceil(u64::from(RATE));
+            }
+        }
+        self.read += 1;
+        if i >= self.lead {
+            return self.render.next_frame();
+        }
+        let beat = (self.lead / 4).max(1);
+        let within = i % beat;
+        let t = within as f32 / RATE as f32;
+        let hz = if i < beat { 1210. } else { 880. };
+        let x = if t < 0.04 {
+            0.15 * (TAU * hz * t).sin() * (-115. * t).exp()
+        } else {
+            0.
+        };
+        Ok([x; 2])
+    }
+    fn pump(&mut self, pipe: &Pipe) -> Result<()> {
+        while let Some(cmd) = pipe.changes.pop() {
+            match cmd {
+                Change::Strip(id, value) => self.render.set_mix(id, value),
+                Change::Output(db, ret) => self.render.set_master(db, ret, 240),
+            }
+        }
+        let space = pipe.queue.capacity() - pipe.queue.len();
+        for _ in 0..space.min(512) {
+            if self.n == self.count {
+                break;
+            }
+            let pos = self.n * u64::from(RATE);
+            let i = pos / self.rate;
+            let f = (pos % self.rate) as f32 / self.rate as f32;
+            while self.read < i + 2 {
+                self.a = self.b;
+                self.b = self.source(pipe)?
+            }
+            let pair = if f == 0. {
+                self.a
+            } else {
+                std::array::from_fn(|c| self.a[c] + (self.b[c] - self.a[c]) * f)
+            };
+            pipe.queue
+                .push(pair)
+                .map_err(|_| "Unexpected audio queue overflow")?;
+            self.n += 1;
+        }
+        if self.n == self.count {
+            pipe.eof.store(true, Release)
+        }
+        if self.n == self.count || pipe.queue.len() >= pipe.queue.capacity() * 3 / 4 {
+            pipe.ready.store(true, Release)
+        }
+        Ok(())
+    }
+}
+pub fn rehearse(p: &Project, hz: u32, buffer: usize) -> Result<Vec<Stereo>> {
+    if buffer == 0 || buffer > 2048 {
+        return Err("Invalid rehearsal buffer".into());
+    }
+    let r = Renderer::new(p, 0)?;
+    let len = r.end;
+    if len > RATE as u64 * 180 {
+        return Err("Rehearsal limited to three minutes".into());
+    }
+    let adapter = Adapter::new(r, hz, 0, len)?;
+    let count = adapter.count;
+    drain(adapter, hz, buffer, count, false)
+}
+/// Run the same rate converter, producer and callback as playback, without
+/// opening a device. Collect only complete passes, omitting the final tail.
+pub fn rehearse_loop(
+    p: &Project,
+    hz: u32,
+    buffer: usize,
+    at: u64,
+    passes: u64,
+) -> Result<Vec<Stereo>> {
+    let mut render = Renderer::new(p, PLAY_TAIL)?;
+    let start = p.frame(at);
+    let span = render.end.saturating_sub(PLAY_TAIL).saturating_sub(start);
+    let total = span.checked_mul(passes).ok_or("Rehearsal too long")?;
+    if total == 0 || start.saturating_add(total) > RATE as u64 * 180 {
+        return Err("Choose a nonempty rehearsal of at most three minutes".into());
+    }
+    render.seek_forward(start)?;
+    let adapter = Adapter::song(render, hz)?;
+    let frames = (total * u64::from(hz)).div_ceil(u64::from(RATE));
+    drain(adapter, hz, buffer, frames, true)
+}
+
+fn drain(
+    mut adapter: Adapter,
+    hz: u32,
+    buffer: usize,
+    frames: u64,
+    repeat: bool,
+) -> Result<Vec<Stereo>> {
+    if buffer == 0 || buffer > 2048 {
+        return Err("Invalid rehearsal buffer".into());
+    }
+    let pipe = Pipe::new(hz);
+    pipe.repeat.store(repeat, Release);
+    let mut out = Vec::with_capacity(frames as usize);
+    let mut buf = vec![0.; buffer * 2];
+    while (out.len() as u64) < frames {
+        while !pipe.eof.load(Acquire) && (!pipe.ready.load(Acquire) || pipe.queue.len() < buffer) {
+            adapter.pump(&pipe)?;
+        }
+        let n = buffer
+            .min(pipe.queue.len())
+            .min(frames as usize - out.len());
+        if n == 0 {
+            return Err("Playback stopped before the requested pass".into());
+        }
+        pipe.output::<f32>(&mut buf[..2 * n], 2, &mut None);
+        out.extend_from_slice(buf[..2 * n].as_chunks::<2>().0);
+    }
+    Ok(out)
+}
+fn produce(
+    p: Project,
+    hz: u32,
+    start: u64,
+    lead: u64,
+    duration: Option<u64>,
+    pipe: &Pipe,
+) -> Result<()> {
+    let mut r = Renderer::isolated(&p, if duration.is_none() { PLAY_TAIL } else { 0 })?;
+    // Seeking late into an isolated phrase can skip genuinely empty pre-roll.
+    r.cursor = r.cursor.min(start);
+    while r.cursor < start.min(r.end) {
+        if pipe.stop.load(Acquire) {
+            return Ok(());
+        }
+        r.seek_forward(start.min(r.cursor + 1024))?;
+    }
+    let mut source = match duration {
+        Some(length) => Adapter::new(r, hz, lead, length)?,
+        None => Adapter::song(r, hz)?,
+    };
+    let mut snapshot = 0;
+    while source.n < source.count && !pipe.stop.load(Acquire) {
+        if pipe.queue.is_full() {
+            thread::sleep(Duration::from_millis(2));
+            continue;
+        }
+        source.pump(pipe)?;
+        if source.n - snapshot >= hz as u64 / 30 || source.n == source.count {
+            snapshot = source.n;
+            let levels = Levels {
+                tracks: source
+                    .render
+                    .meter_ids
+                    .iter()
+                    .copied()
+                    .zip(source.render.meters.iter_mut())
+                    .map(|(id, m)| (id, Level::read(m)))
+                    .collect(),
+                main: Level::read(&mut source.render.master_meter),
+            };
+            if let Ok(mut v) = pipe.levels.lock() {
+                *v = levels
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoints {
+    pub input: String,
+    pub output: String,
+    pub input_rate: u32,
+    pub output_rate: u32,
+}
+/// Explicit device inspection reads endpoint metadata only. No streams.
+pub fn endpoints() -> Result<Endpoints> {
+    let host = cpal::default_host();
+    let i = host
+        .default_input_device()
+        .ok_or("No default microphone. Check Windows sound settings.")?;
+    let o = host
+        .default_output_device()
+        .ok_or("No default output. Check Windows sound settings.")?;
+    Ok(Endpoints {
+        input: i.name().map_err(err)?,
+        output: o.name().map_err(err)?,
+        input_rate: i.default_input_config().map_err(err)?.sample_rate().0,
+        output_rate: o.default_output_config().map_err(err)?.sample_rate().0,
+    })
+}
+pub struct Device {
+    output: Option<Stream>,
+    input: Option<Stream>,
+    pipe: Arc<Pipe>,
+    capture: Option<Arc<Capture>>,
+    pub start: u64,
+    pub lead: u64,
+    pub hz: u32,
+}
+impl Drop for Device {
+    fn drop(&mut self) {
+        self.pipe.stop.store(true, Release);
+        self.output.take();
+        self.input.take();
+    }
+}
+impl Device {
+    pub fn play(p: &Project, at: u64) -> Result<Self> {
+        Self::play_from_frame(p, p.frame(at), false)
+    }
+    pub(crate) fn play_from_frame(p: &Project, start: u64, repeat: bool) -> Result<Self> {
+        if p.tracks.iter().all(|t| t.clips.is_empty()) {
+            return Err("Drop a block on the timeline before playing".into());
+        }
+        Self::start(p, start, 0, None, None, repeat)
+    }
+    pub fn record(p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Self> {
+        let (lead, duration) = record_range(p, at, bars)?;
+        Self::start(p, p.frame(at), lead, Some(duration), Some(verified), false)
+    }
+    fn start(
+        p: &Project,
+        start: u64,
+        lead: u64,
+        duration: Option<u64>,
+        confirmed: Option<&Endpoints>,
+        repeat: bool,
+    ) -> Result<Self> {
+        p.validate()?;
+        let host = cpal::default_host();
+        let dev = host
+            .default_output_device()
+            .ok_or("No headphones or speakers available")?;
+        let cfg = dev.default_output_config().map_err(err)?;
+        let hz = cfg.sample_rate().0;
+        let channels = cfg.channels() as usize;
+        if !(8000..=192000).contains(&hz) || channels == 0 {
+            return Err("Unsupported speaker format".into());
+        }
+        let pipe = Arc::new(Pipe::new(hz));
+        pipe.repeat.store(repeat, Release);
+        let mut capture = None;
+        let mut input = None;
+        if let Some(verified) = confirmed {
+            let mic = host
+                .default_input_device()
+                .ok_or("Microphone unavailable")?;
+            let conf = mic.default_input_config().map_err(err)?;
+            let rate = conf.sample_rate().0;
+            let count = conf.channels() as usize;
+            if count == 0
+                || rate != verified.input_rate
+                || hz != verified.output_rate
+                || verified.input != mic.name().map_err(err)?
+                || verified.output != dev.name().map_err(err)?
+            {
+                return Err("Audio endpoints changed. Check devices before recording.".into());
+            }
+            let convert =
+                |frames: u64| (frames as f64 * rate as f64 / RATE as f64).round() as usize;
+            let cap = Arc::new(Capture::new(
+                rate,
+                convert(lead),
+                convert(duration.ok_or("Select a recording length")?),
+            )?);
+            macro_rules! listen {
+                ($ty:ty) => {{
+                    let c = cap.clone();
+                    let failure = pipe.clone();
+                    mic.build_input_stream(
+                        &conf.config(),
+                        move |samples: &[$ty], _| c.push(samples, count),
+                        move |_| failure.failed.store(true, Release),
+                        None,
+                    )
+                }};
+            }
+            let stream = match conf.sample_format() {
+                SampleFormat::F32 => listen!(f32),
+                SampleFormat::I16 => listen!(i16),
+                SampleFormat::U16 => listen!(u16),
+                SampleFormat::I32 => listen!(i32),
+                other => return Err(format!("Unsupported microphone format {other}")),
+            }
+            .map_err(err)?;
+            capture = Some(cap);
+            input = Some(stream);
+        }
+        macro_rules! speakers {
+            ($ty:ty) => {{
+                let mut gate = capture.clone();
+                let sink = pipe.clone();
+                let failure = pipe.clone();
+                dev.build_output_stream(
+                    &cfg.config(),
+                    move |out: &mut [$ty], _| sink.output(out, channels, &mut gate),
+                    move |_| failure.failed.store(true, Release),
+                    None,
+                )
+            }};
+        }
+        let output = match cfg.sample_format() {
+            SampleFormat::F32 => speakers!(f32),
+            SampleFormat::I16 => speakers!(i16),
+            SampleFormat::U16 => speakers!(u16),
+            SampleFormat::I32 => speakers!(i32),
+            other => return Err(format!("Unsupported playback format {other}")),
+        }
+        .map_err(err)?;
+        let session = Self {
+            output: Some(output),
+            input,
+            pipe: pipe.clone(),
+            capture,
+            start,
+            lead,
+            hz,
+        };
+        let score = p.clone();
+        thread::Builder::new()
+            .name("Tracknest render".into())
+            .spawn(move || {
+                if let Err(e) = produce(score, hz, start, lead, duration, &pipe) {
+                    if let Ok(mut m) = pipe.error.lock() {
+                        *m = Some(e)
+                    }
+                    pipe.failed.store(true, Release);
+                }
+            })
+            .map_err(err)?;
+        if let Some(i) = &session.input {
+            i.play().map_err(err)?
+        }
+        session.output.as_ref().unwrap().play().map_err(err)?;
+        Ok(session)
+    }
+    pub fn set(&self, change: Change) -> Result<()> {
+        self.pipe
+            .changes
+            .push(change)
+            .map_err(|_| "Audio queue is busy. Stop and play to refresh the mix.".to_owned())
+    }
+    pub fn levels(&self) -> Option<Levels> {
+        self.pipe.levels.try_lock().ok().map(|v| v.clone())
+    }
+    pub fn elapsed(&self) -> u64 {
+        self.pipe.elapsed.load(Acquire) * RATE as u64 / self.hz as u64
+    }
+    pub fn frame(&self) -> u64 {
+        self.start + self.pipe.playhead(self.elapsed().saturating_sub(self.lead))
+    }
+    pub fn set_looping(&self, repeat: bool) {
+        if !self.recorded() {
+            self.pipe.repeat.store(repeat, Release)
+        }
+    }
+    pub fn underruns(&self) -> u64 {
+        self.pipe.starved.load(Acquire)
+    }
+    pub fn recorded(&self) -> bool {
+        self.capture.is_some()
+    }
+    pub fn error(&self) -> Option<String> {
+        self.pipe.failed.load(Acquire).then(|| {
+            self.pipe
+                .error
+                .lock()
+                .ok()
+                .and_then(|e| e.clone())
+                .unwrap_or_else(|| {
+                    "Windows audio stream interrupted. Check the current devices.".to_owned()
+                })
+        })
+    }
+    pub fn done(&self) -> bool {
+        self.pipe.failed.load(Acquire)
+            || self.capture.as_ref().map_or_else(
+                || self.pipe.eof.load(Acquire) && self.pipe.queue.is_empty(),
+                |c| c.done(),
+            )
+    }
+    /// A deterministic, partial mono input for the silent verification window.
+    /// No host, endpoint, input stream or output stream is constructed here.
+    pub(crate) fn fixture_take(lead: u64, duration: u64, samples: &[f32]) -> Result<Self> {
+        if samples.is_empty() || samples.len() as u64 >= duration {
+            return Err("Use a nonempty guide shorter than the rehearsal region.".into());
+        }
+        let capture = Arc::new(Capture::new(RATE, lead as usize, duration as usize)?);
+        capture.arm();
+        for chunk in vec![0.8f32; lead as usize].chunks(113) {
+            capture.push(chunk, 1);
+        }
+        for chunk in samples.chunks(137) {
+            capture.push(chunk, 1);
+        }
+        let pipe = Arc::new(Pipe::new(RATE));
+        pipe.elapsed.store(lead + samples.len() as u64, Release);
+        Ok(Self {
+            output: None,
+            input: None,
+            pipe,
+            capture: Some(capture),
+            start: 0,
+            lead,
+            hz: RATE,
+        })
+    }
+    pub(crate) fn input_snapshot(
+        &self,
+        columns: usize,
+    ) -> Option<(crate::capture::InputLevel, Vec<f32>)> {
+        self.capture
+            .as_ref()
+            .map(|c| (c.level(), c.envelope(columns)))
+    }
+    pub(crate) fn microphone_open(&self) -> bool {
+        self.input.is_some()
+    }
+    pub fn stop(self) -> Result<Option<Asset>> {
+        Ok(self.stop_measured()?.map(|(take, _)| take))
+    }
+    pub(crate) fn stop_measured(mut self) -> Result<Option<(Asset, crate::capture::InputLevel)>> {
+        self.pipe.stop.store(true, Release);
+        self.input.take();
+        self.output.take();
+        self.capture
+            .take()
+            .map(|c| Ok((c.finish()?, c.level())))
+            .transpose()
+    }
+}
+
+#[cfg(test)]
+impl Device {
+    pub(crate) fn synthetic_playing() -> Self {
+        Self {
+            output: None,
+            input: None,
+            pipe: Arc::new(Pipe::new(RATE)),
+            capture: None,
+            start: 0,
+            lead: 0,
+            hz: RATE,
+        }
+    }
+    pub(crate) fn synthetic_recording() -> Self {
+        Self::fixture_take(10, 48000, &[0.375f32; 4800]).unwrap()
+    }
+}
+#[cfg(test)]
+mod playback_checks {
+    use super::*;
+    fn pulse() -> (Project, Id) {
+        let mut p = Project::new();
+        let sound = p
+            .add_audio("Level", Asset::mono(vec![0.4; 8001], RATE).unwrap())
+            .unwrap();
+        let t = p.add_track(0, "Line").unwrap();
+        p.place(t, sound, 0).unwrap();
+        (p, t)
+    }
+
+    #[test]
+    fn pending_wrap_only_affects_consumed_frames_and_stop_loop_finishes_one_tail() {
+        let (p, t) = pulse();
+        let pipe = Pipe::new(RATE);
+        let mut adapter = Adapter::song(Renderer::new(&p, PLAY_TAIL).unwrap(), RATE).unwrap();
+        let mut pcm = Vec::new();
+        let mut block = [0.; 502];
+        let mut muted = false;
+        let mut unmuted = false;
+        loop {
+            while !pipe.eof.load(Acquire) && pipe.queue.len() < 2250 {
+                adapter.pump(&pipe).unwrap();
+            }
+            let n = 251.min(pipe.queue.len());
+            if n == 0 {
+                break;
+            }
+            pipe.output::<f32>(&mut block[..n * 2], 2, &mut None);
+            pcm.extend_from_slice(block[..n * 2].as_chunks::<2>().0);
+            let elapsed = pipe.elapsed.load(Acquire);
+            assert_eq!(elapsed, pcm.len() as u64);
+            let position = if elapsed < 16002 {
+                elapsed % 8001
+            } else {
+                elapsed - 16002
+            };
+            assert_eq!(
+                pipe.playhead(elapsed),
+                position,
+                "playhead at elapsed {elapsed}"
+            );
+            if elapsed > 2000 && !muted {
+                pipe.repeat.store(true, Release);
+                let mut changes = p.track(t).unwrap().mix;
+                changes.mute = true;
+                assert!(pipe.changes.push(Change::Strip(t, changes)).is_ok());
+                muted = true;
+            }
+            if elapsed > 10500 && !unmuted {
+                assert!(pipe
+                    .changes
+                    .push(Change::Strip(t, p.track(t).unwrap().mix))
+                    .is_ok());
+                unmuted = true;
+            }
+            if elapsed > 16500 {
+                pipe.repeat.store(false, Release)
+            }
+            assert!(elapsed < 73000);
+        }
+        assert_eq!(pipe.starved.load(Acquire), 0);
+        assert_eq!(pcm.len(), 24003 + PLAY_TAIL as usize);
+        assert!(pcm[0][0] > 0.1 && pcm[10000][0].abs() < 1e-6 && pcm[18000][0] > 0.1);
+        assert_eq!(pcm[24003], [0.; 2]);
+    }
+
+    #[test]
+    fn queue_exhaustion_is_reported_only_between_first_sound_and_eof() {
+        let pipe = Pipe::new(RATE);
+        let mut chunk = [0.5; 32];
+        pipe.output(&mut chunk, 2, &mut None);
+        assert_eq!(chunk, [0.; 32]);
+        assert_eq!(pipe.starved.load(Acquire), 0);
+        pipe.ready.store(true, Release);
+        pipe.queue.push([0.5, -0.5]).unwrap();
+        pipe.output(&mut chunk, 2, &mut None);
+        assert_eq!(chunk[0..2], [0.5, -0.5]);
+        assert_eq!(pipe.starved.load(Acquire), 1);
+        assert_eq!(pipe.elapsed.load(Acquire), 1);
+        pipe.eof.store(true, Release);
+        pipe.output(&mut chunk, 2, &mut None);
+        assert_eq!(pipe.starved.load(Acquire), 1);
+        pipe.stop.store(true, Release);
+        pipe.queue.push([0.5, 0.5]).unwrap();
+        pipe.output(&mut chunk, 2, &mut None);
+        assert_eq!(chunk, [0.; 32]);
+        assert_eq!(pipe.elapsed.load(Acquire), 1);
+    }
+}

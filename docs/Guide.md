@@ -1,0 +1,121 @@
+# Tracknest Studio guide
+
+## Get your first line into the song
+
+Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
+
+### Import a recording
+
+Use **Import audio**, Ctrl+I or a file drop. Imported sounds appear in **Blocks**. Select a sound, trim the region in **Create** and choose **Place at cursor** or drag it to a track. If a file in a batch fails, the song keeps its previous state. A successful batch is one undo step.
+
+| File | What to expect |
+| --- | --- |
+| WAV | Integer PCM or 32-bit float. Mono or stereo is best. Three to eight channels fold to mono. Use standard RIFF WAV within the container size limit |
+| FLAC and AIFF | Mono or stereo music or takes. Keep the original for future interchange |
+| MP3 and Ogg Vorbis | Mono or stereo. Source compression is already present. Saving to a project does not re-encode to a lossy format |
+| M4A | Standard unprotected audio with a single playback region. For complex edit lists, use a consolidated WAV |
+| MIDI | Drop a `.mid` or `.midi` file or use **File > Import MIDI as blocks** to add editable patterns. **File > Open MIDI as session** loads its arrangement and tempo map in a separate session |
+
+To add accompaniment to a recorded vocal, import MIDI as blocks. Tracknest keeps your current tempo and the placement of the vocal. Drag each part onto its own track, then choose an instrument in **Create**. Undo removes the whole imported batch. Undoing back to the last save clears the unsaved marker.
+
+Audio must be 8 to 192 kHz. Imports have a two-hour limit and use temporary local storage for decoded audio. A one-hour 48 kHz stereo file needs about 1.38 GB for that cache. Leave room for your project and its backup too. A project embeds the decoded samples of all retained blocks. Keep private listening references separate from projects you plan to share.
+
+### Record a dry vocal
+
+- Use headphones and set the Windows default input and output before recording. Choose **Record** to open the preparation screen. **Check devices** displays the endpoints and rates without opening streams.
+- Choose one to 32 bars, within the two-minute limit, and check the playhead. **Start recording** is the action that opens the microphone. Four beats count you in. The existing arrangement plays during the take. Dry input monitoring is off.
+- Watch the level below the waveform. The meter reacts to input during the count-in. The waveform and take peak start after it. If the input reaches full scale, lower your input gain and check the take for distortion. A quiet signal can mean the wrong microphone is selected.
+- Choose **Stop + keep**, Space or Escape for a partial take. If you stop during the count-in there is no performance to keep. A finished take goes to **Blocks**. To abandon the recording, choose **Discard take**, then **Discard permanently**. Closing the window stops the microphone and asks about unsaved edits.
+- If Tracknest cannot add a take to the project, keep the window open and choose **Save take as WAV**. Choose a new filename. Tracknest checks every sample before releasing the in-memory copy. The WAV is mono 32-bit float at the original input rate. Cancelling or choosing an occupied path retains the take in memory. An unsaved in-memory take cannot survive a process or power failure.
+- Keep your sung voice by dragging the dry block into **Arrange**. Imported and recorded audio retain their original sample rate and duration. Click a block to select it. **Hear** auditions it. Play and Stop use the default Windows output. No Windows volume setting is changed.
+
+### Turn a melody into notes
+
+1. Sing or import one clearly pitched part. Leave a short separation between repeated notes. The pitch detector is monophonic.
+2. Open the take in **Create**. Drag a waveform edge or type a time into **In** or **Out**, such as 0:06.750 or 6.75. Choose **Frames** for exact sample numbers. The source peak covers the full recording. Changing speed also changes pitch. The original bytes remain intact. For a long recording, trim to an analysis region of at most 57.6 million frames, about 20 minutes at 48 kHz.
+3. Choose an instrument. **Hear demo** plays a short original phrase. **Extract notes** uses the selected source region at its original speed. Leave **Snap** off to keep the performance timing. Place the cursor at the intended song position before extraction so tempo changes line up.
+4. Choose a sound and use **Try melody** before **Apply sound**. **Hear block** plays the saved choice. The original take and melody are separate blocks. The same source audio is stored once.
+5. **Try harmony** lets you select a key and major or minor scale. Audition any of seven diatonic triads against the melody. **Place** explicitly adds the chosen chord on a new harmony track. The application does not infer an entire chord progression from singing.
+
+### Draw or correct a pattern
+
+Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag the body of a note to move it, or pull either edge to resize. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
+
+Select a note to edit pitch, start, length or velocity. A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
+
+## Repair an input or build a stereo pair
+
+Open an audio block in **Create**. The upper waveform is the left input and the lower waveform is the right input. Read their individual peaks before changing gain. The picture shows the original waveform with the selected trim, range and any gain edits overlaid. It does not include downstream track effects.
+
+### Silence a noise on one side
+
+1. Choose **Edit range**, then **L** or **R**. Drag over the noise. **Both** uses the same range on both channels. Move between L and R to retain separate selections. Selecting alone leaves the project unchanged.
+2. Type **From** and **To** as times or switch to **Frames**. The first frame is included and the last is excluded. **Hear range** previews the chosen input through its routing. **Select trim** selects the entire trimmed region.
+3. Choose **Silence**, **Fade in**, **Fade out** or enter a value and choose **Set gain**. A fade is linear in amplitude. Each operation replaces the gain shape in the selected range. **Clear gain** restores unity there. **Undo** restores the previous edit. A hard cut through a loud sample may click. Use a short fade near the boundary.
+4. Choose **Trim** to change the common in and out points. Use **Hear block** to check the complete edited block. Linked copies share these edits. Deep Copy a placement first if only one occurrence should change.
+
+### Route left and right
+
+- The dB field, **M**, **S** and **Ø** on each input control gain, mute, solo and polarity. Mute takes precedence. Solo changes what reaches playback, note extraction and export. Turn it off after isolating a part.
+- **Channel mix** shows the two output rows. Each row combines percentages from L and R after range gain and input controls. Direct sends 100% to the matching output and 0% to the other one. **Swap L/R** exchanges the rows. **Crossfeed** sends 85% straight and 15% across. Enter negative values to subtract a signal. Use **Check master** if signals add together.
+- **Width** sets a symmetric matrix. At 0% each side receives the average. At 100% each keeps its source. Values above 100% increase differences and may overload. **Direct** resets the matrix. **Reset inputs** leaves range edits and the matrix in place.
+- **Split L/R** creates two editable blocks in **Blocks**. These retain each input's routing to the outputs. Place both at the same start on equivalent tracks to reconstruct the pair. The original block is still there. Avoid playing the original and the pair together unless layering is intentional.
+- **Join stereo** creates another editable block from matching opposite parts. They must share the same source, trim and speed. When more than one partner matches, choose one by name and ID. Both original parts stay available.
+- **Extract L** and **Extract R** create independent mono blocks using the chosen input before the matrix. **Make mono** creates a mono block from the average of the two routed outputs. Opposite polarities can cancel. The track's equal-power pan then applies to mono blocks. Stereo parts use balance. The master output remains stereo.
+
+Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
+
+**Compatibility.** Saving channel edits uses version 3 of the .nest format. Open it with RC6 or newer. Older versions reject it so they cannot discard the channel routing. Sessions without these edits keep the version 2 layout. Use **Save As** to keep a separate copy for an earlier installation. The original audio is embedded once even when several blocks use it.
+
+## Arrange and reuse
+
+Drag from **Blocks** to a new or existing track, or choose **Place at cursor**. Drag a placed clip to move it. Overlaps layer. Select a clip for gain, pan, mute, fade and trim controls. Pattern trim uses ticks. Audio trim uses 48 kHz timeline frames. Click the ruler inside a clip, then **Split** to create two independently trimmed placements of the same source.
+
+Click the ruler to seek. To rehearse a passage, place the playhead, turn on **Loop** and choose **Play**. Repetition returns to this starting point at the arrangement end. The delay can ring across the boundary. Turn Loop off to finish the current pass and hear its release. Allow for the short amount of audio already queued at the output. **Go to start** stops and rewinds.
+
+In a nested arrangement, **Play group** monitors the open group by itself, with its inner mixer, effect return and master. Its song occurrence supplies the tempo and timing of each take. The parent strip is bypassed while you work inside. The **Back** button stops group playback and returns to the previous level. Recording in a group uses the same isolated backing and keeps the new dry take in Blocks.
+
+Change the BPM field to insert or update a tempo point. Use **Clear tempo** to remove a selected point other than the starting tempo. Notes follow beats across changes. Audio stays at its captured absolute time. Moving the placement explicitly sets a new time anchor. The current meter is 4/4. Use **Fit**, zoom controls and the lower timeline slider to navigate.
+
+- **Linked Copy** adds a new placement sharing the same editable definition. Its position is independent. Editing the content changes all linked instances.
+- **Deep Copy** puts independent, editable content on a new track. Inside groups, child tracks, placements, notes and definitions get fresh identities. Repeated links inside the copy stay linked to one another. Only immutable source recordings remain shared. Shift-click **Deep Copy** to replace the selected placement in one undo step.
+- **Bounce** creates a new stereo waveform block. The editable original remains. The release-tail setting in Export also governs the bounce.
+
+Ctrl-click or Shift-click clips across tracks, then use **Group**. Double-click the group to enter its nested timeline. Click **Back** or press Alt+Left to return to the previous selection. Click the parent name to move up one level, or **Song** to jump to the top. A group placed once can still contain linked parts. The ↔ symbol marks linked uses. The song tempo stays global. Group edits propagate to all uses of that definition. To change only one verse, Shift-click **Deep Copy** first. To replace a placement, select it, click a different source in Blocks, then choose **Replace with selected block**. Remove deletes the placement while preserving source blocks.
+
+## Mix and export
+
+Use **Mixer** for level, pan, mute, solo and polarity. Peak readings are sample peaks. Reset a channel's peak by clicking it. The master starts at −6 dB. **Details** reveals three-band EQ, compression and additional channel settings. The delay is a shared, fully wet 250 ms return. The send comes after the channel fader. If the master clips, lower the master or the contributing channels before 24-bit export.
+
+| Output | Contents |
+| --- | --- |
+| Master WAV | Stereo, 48 kHz, 24-bit PCM with dither, or 32-bit float for further processing |
+| Master FLAC | The same 24-bit samples as the 24-bit WAV. Compressed without loss. Tracknest verifies the full stream before saving |
+| Aligned stems | One 32-bit float WAV per top-level track plus one wet return. Sum these once, then apply the master trim |
+| Blocks and groups | One trimmed file per placement, including each group as a single local mix |
+| Constituent blocks | One file per group child placement, excluding parent processing |
+| MIDI | Instrument note starts, ends, velocities and the tempo map. Audio, effects and sound design stay in the project |
+
+Choose **Export** and select a stereo master. **Check master** measures the complete song before dither with the selected tail, without opening a device or changing levels. The readings show integrated loudness in LUFS, the highest recorded sample in dBFS and an estimate of the reconstructed waveform peak in dBTP. A dash indicates silence or insufficient audio for an integrated reading. If the true peak reaches 0 dBTP, lower the master fader for headroom. Make an edit or change the tail and check again.
+
+The waveform shows the stereo mix before dither. Click it to seek in **Arrange**. **Go to peak** locates the largest individual sample. **First clip** locates the first sample at or above 0 dBFS. The cursor uses the nearest song tick. A peak in an optional release tail takes you to the song end. Returning to the song from a group exits the group view.
+
+Use **Choose destination** to write the file. Both 24-bit options stop at a sample peak of 0 dBFS or higher. Lower the master fader to leave headroom. The float WAV preserves overs for further work. MP3, M4A and Ogg are import formats.
+
+Choose a new folder name for stems or blocks. The version 2 manifest records IDs, start times and tempo context. An audio source region uses native sample frames, an exclusive end frame and speed. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
+
+## Save, recover and open by double-click
+
+Save the first version early on an NTFS volume. An asterisk marks unsaved edits in the project title and Windows title bar. A `.nest` file includes **all retained audio**, even unused takes. Before sharing a project, consider whether to share only the rendered master or stems. For a normal save Tracknest stages a sibling file, verifies it, backs up the previous valid version as `.nest.bak`, and replaces the destination. Keep independent copies of valuable work.
+
+When leaving a song, choose **Save first** to continue after the write is verified. **Keep editing** or Escape stays in the current project. A cancelled or conflicting save leaves your edits open. If a background recovery write is running, a requested manual save follows it.
+
+After the first save, edited sessions can autosave beside the project as `.nest.autosave` once per minute while the program is idle. Choose **File → Open project or recovery** and select the backup or autosave, then use **Save As**. A corrupt manifest cannot open. Missing or damaged embedded audio appears offline. Select the original audio in **File → Restore source** to match its decoded samples exactly or open a backup. Recovery and legacy files require Save As.
+
+If a project has moved or another window saved it, choose **Save As** with an unused name for your working version. Open the other file separately to compare. Tracknest also protects an unreviewed recovery file. Use **File > Open project or recovery** to inspect it. Save that version separately or choose **Save As** for the current project to resume automatic recovery. Older sessions can contain recordings left on cleared lanes. Look in **Blocks** for the original hums and unused chops.
+
+For optional Windows integration, keep the unzipped folder in a permanent location. In PowerShell in that folder run `.\Tracknest-Association.ps1 -Register`. Choose **Settings → Apps → Default apps**, search for `.nest` and select **Tracknest**. You can also use **Open with** on a known Tracknest project. To remove the registration, run `.\Tracknest-Association.ps1 -Unregister` in the same folder before moving it. The script offers Tracknest as a handler for the current account. Windows controls the default. No other extension is registered.
+
+## Shortcuts
+
+Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.

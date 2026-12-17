@@ -1,3 +1,45 @@
 # Tracknest Studio
 
-Tracknest is a native, voice-first music production workstation in development.
+Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
+
+**Windows x64 development source · 0.2.0-rc7**
+
+This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
+
+## Start a song
+
+1. Start the locally built **Tracknest.exe**.
+2. Choose **Record a line**, **Draw a pattern** or **Import audio** on the blank timeline. Recording starts only after **Check devices** and **Start recording**. Put headphones on first.
+3. Choose **Arrange**. Drag a block onto a lane. Double-click it to edit its content. Use **File** to name the session and **Save** to create a portable `.nest` project.
+4. Balance channels in **Mixer**. In **Export**, use **Check master** to review loudness and peaks. Choose a stereo master, aligned stems, reusable blocks or a MIDI file.
+
+When you build a Windows package locally, it includes **Guide.md**, **Validation.md**, **Build.json**, **Third-party.md** and the full dependency notices in **Licenses.txt**. Open **Examples/Ode to Joy.nest** explicitly for a short synthetic rehearsal. **Examples/Two verses.nest** demonstrates separate editable arrangements. **Examples/Lantern Steps.nest** takes one original line through three contrasting sections. Double-click **Wide return**, then **Lift** to see the nested parts. Use Save As on a copy when experimenting.
+
+To repair a stereo loop, open **Examples/Channel repair.nest** or drop a stereo WAV in **Create**. Use **Edit range** to affect one input or both, then **Channel mix** for the two output rows. **Split L/R**, **Extract L**, **Extract R** and **Make mono** each keep the original. Sessions with input edits require a version 3 reader such as this candidate. Run this executable directly if an earlier installation owns the .nest extension.
+
+## Audio and project formats
+
+Import WAV, MP3, FLAC, AIFF, Ogg Vorbis or supported M4A directly. Import MIDI as blocks or open it as a complete session. Render the stereo master to 24-bit FLAC, 24-bit WAV or float WAV. Stems, blocks and MIDI are separate options. The guide lists limits and explains what each format preserves.
+
+New projects use `.nest`. Tracknest verifies the contents because other applications also use this extension. Open older `.looproom` files and interim `.tracknest` files through **File → Open project or recovery**. Save the imported session under a new name. Registration for the current Windows user is optional. See the guide for the reversible procedure.
+
+## Rebuild from source
+
+Use 64-bit Windows, Rust stable with the MSVC target, Visual Studio C++ x64 tools and the Windows SDK including `rc.exe`. This build was checked with Rust 1.100.1. Start Developer PowerShell in the source root. The app, analysis core, synthesizer and mixer are independent Cargo packages with committed lockfiles. Run each command below from the root. The first dependency fetch requires network access if the cache is empty.
+
+```powershell
+cargo fetch --manifest-path app/Cargo.toml --locked --target x86_64-pc-windows-msvc
+cargo test --manifest-path core/Cargo.toml --offline --locked
+cargo test --manifest-path bank/Cargo.toml --offline --locked
+cargo test --manifest-path mixer/Cargo.toml --offline --locked
+cargo test --manifest-path app/Cargo.toml --offline --locked
+cargo build --manifest-path app/Cargo.toml --release --offline --locked
+```
+
+With normal Cargo defaults the executable is `app\target\release\Tracknest.exe`. The optional `dev.ps1` helper sets project-local paths for a provisioned toolchain. It uses `.build\target` for output. It makes no persistent system settings changes.
+
+For verification use a fresh directory in the project, for example `Tracknest.exe --verify Check01`. The verification command synthesizes its own input and opens no audio device. Use the included validation guide for the native open check and device-dependent tests.
+
+The source tree includes `docs/Architecture.md`, the task and gap matrix in `docs/Workflows.md`, and packaging scripts. In a provisioned checkout, use PowerShell 7 from the root to run `./packaging/verify-windows.ps1` for both test profiles, lint, generated audio and the release build. Add `-Package` to assemble a new version, and `-Screenshots` for a front-end change. Each run records separate logs under `.build/proof`. Existing version folders are protected. The package generator requires a clean Git checkout, project-local paths, the tested build outputs and Python 3.11 or later. The full evidence gate also requires FFmpeg and FFprobe. No command here publishes a release or connects the app to a service.
+
+The approved Tracknest Takeoff C master and the multi-resolution ICO live in `app/assets`. The normal build embeds the checked-in ICO for Windows. The header uses a separate coverage mask generated from the same SVG paths without the tile. To verify the conversion independently, use `python -B packaging/artwork.py` with Pillow 10.4.0 and fontTools 4.52.1. Use `--write-header` to regenerate only the header mask or `--write` to regenerate the Windows ICO. The Windows verification package includes **Icon.json** for the embedded resources and actual Windows Shell file icon bitmaps.

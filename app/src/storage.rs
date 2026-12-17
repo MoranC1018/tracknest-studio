@@ -1,0 +1,570 @@
+//! TRACKN02 and TRACKN03 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! then native-rate little-endian PCM by sorted asset hash. No external paths.
+use crate::{project::*, song};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc,
+};
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+const MANIFEST_LIMIT: u64 = 32 * 1024 * 1024;
+const MAGIC: &[u8; 8] = b"TRACKN02";
+// Route-aware files must not be opened by a reader that silently drops
+// unknown JSON fields. Untouched version 2 material retains its original format.
+const CHANNELS: &[u8; 8] = b"TRACKN03";
+fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.blocks
+        .values()
+        .any(|b| b.route().is_some_and(|r| !r.neutral()))
+    {
+        CHANNELS
+    } else {
+        MAGIC
+    }
+}
+fn recognized(magic: &[u8]) -> bool {
+    magic == MAGIC || magic == CHANNELS
+}
+pub fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension("nest.bak")
+}
+pub fn autosave_path(path: &Path) -> PathBuf {
+    path.with_extension("nest.autosave")
+}
+pub fn stage_path(dest: &Path) -> PathBuf {
+    let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    dest.with_file_name(format!(
+        ".Tracknest-{}-{}-{seq}.tmp",
+        std::process::id(),
+        Project::new().id
+    ))
+}
+/// One writer per document, including its companion autosave. The Windows kernel
+/// retires the lock even if the writer crashes before returning.
+struct WriterGuard {
+    _file: File,
+    #[cfg(not(windows))]
+    path: PathBuf,
+}
+impl WriterGuard {
+    fn acquire(document: &Path) -> Result<Self> {
+        let mut name = document.as_os_str().to_owned();
+        name.push(".writing");
+        let path = PathBuf::from(name);
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(0).custom_flags(0x0400_0000); // FILE_FLAG_DELETE_ON_CLOSE
+        }
+        let file=options.open(&path).map_err(|e|format!("Could not lock this project for saving ({e}). Use Save As or wait for the other writer."))?;
+        Ok(Self {
+            _file: file,
+            #[cfg(not(windows))]
+            path,
+        })
+    }
+}
+#[cfg(not(windows))]
+impl Drop for WriterGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn read_handle(path: &Path) -> Result<File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Read and delete sharing allow atomic replacements. Excluding write
+        // sharing makes validated PCM pages stable for the handle's lifetime.
+        opts.share_mode(1 | 4);
+    }
+    opts.open(path).map_err(err)
+}
+
+fn revision(p: &Project, path: &Path) -> Result<Option<[u8; 32]>> {
+    Ok(p.revisions
+        .lock()
+        .map_err(|_| "Session history unavailable")?
+        .get(path)
+        .copied())
+}
+fn remember(p: &Project, path: PathBuf, stamp: [u8; 32]) -> Result<()> {
+    p.revisions
+        .lock()
+        .map_err(|_| "Session history unavailable")?
+        .insert(path, stamp);
+    Ok(())
+}
+fn check_revision(path: &Path, expected: Option<[u8; 32]>) -> Result<()> {
+    let conflict="This file changed, moved or belongs to another session. Choose Save As to preserve both versions.";
+    if let Some(stamp) = expected {
+        let mut head = [0; 48];
+        read_handle(path)
+            .and_then(|mut f| f.read_exact(&mut head).map_err(err))
+            .map_err(|_| conflict)?;
+        if !recognized(&head[..8]) || head[16..] != stamp {
+            return Err(conflict.into());
+        }
+    } else if path.try_exists().map_err(err)? {
+        return Err(conflict.into());
+    }
+    Ok(())
+}
+
+/// A hard link publishes a fully synced file atomically and never replaces a
+/// new occupant at the chosen name. Refuse unsupported filesystems safely.
+fn publish_new(tmp: &Path, dest: &Path) -> Result<()> {
+    fs::hard_link(tmp, dest).map_err(|e| {
+        format!(
+            "Cannot reserve the new file safely ({e}). Choose an unused name on an NTFS volume."
+        )
+    })?;
+    let _ = fs::remove_file(tmp);
+    Ok(())
+}
+
+/// Stage only our own new file. A failed operation never removes another writer's output.
+pub fn staged(
+    dest: &Path,
+    write: impl FnOnce(File) -> Result<()>,
+    check: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    stage_mode(dest, dest.try_exists().map_err(err)?, write, check)
+}
+/// A rescue copy must never replace an existing file, including one created
+/// while the field recording is being checked.
+pub(crate) fn stage_new(
+    dest: &Path,
+    write: impl FnOnce(File) -> Result<()>,
+    verify: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    if dest.try_exists().map_err(err)? {
+        return Err(
+            "That name is already in use. Choose a new name to keep both recordings.".into(),
+        );
+    }
+    stage_mode(dest, false, write, verify)
+}
+fn stage_mode(
+    dest: &Path,
+    replace: bool,
+    write: impl FnOnce(File) -> Result<()>,
+    check: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let tmp = stage_path(dest);
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(err)?;
+    let result = (|| {
+        write(file)?;
+        File::options()
+            .write(true)
+            .open(&tmp)
+            .and_then(|f| f.sync_all())
+            .map_err(err)?;
+        check(&tmp)?;
+        if replace {
+            fs::rename(&tmp, dest).map_err(err)
+        } else {
+            publish_new(&tmp, dest)
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+pub fn save(p: &Project, path: &Path) -> Result<()> {
+    save_checked(p, path, &AtomicBool::new(false))
+}
+pub fn save_checked(p: &Project, path: &Path, cancel: &AtomicBool) -> Result<()> {
+    let valid = path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("nest"))
+        || path.file_name().is_some_and(|x| {
+            x.to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with(".nest.autosave")
+        });
+    if !valid {
+        return Err("Choose a new .nest file. Legacy sessions are import-only.".into());
+    }
+    p.validate()?;
+    if p.offline_count() > 0 {
+        return Err("Restore offline media before saving. Your previous file is unchanged.".into());
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Err("Save cancelled".into());
+    }
+    let dest = std::path::absolute(path).map_err(err)?;
+    let path = dest.as_path();
+    let is_auto = path
+        .extension()
+        .is_some_and(|v| v.eq_ignore_ascii_case("autosave"));
+    let doc = if is_auto {
+        path.with_extension("")
+    } else {
+        dest.clone()
+    };
+    let _guard = WriterGuard::acquire(&doc)?;
+    let stamp = revision(p, path)?;
+    let document_stamp = revision(p, &doc)?;
+    if is_auto {
+        check_revision(&doc, document_stamp)?;
+        if document_stamp.is_none() {
+            return Err("Save the project before autosaving.".into());
+        }
+        if stamp.is_none() && path.try_exists().map_err(err)? {
+            return Err("A recovery file is waiting. Open it, or Save As a different project to resume autosaving.".into());
+        }
+    }
+    check_revision(path, stamp)?;
+    let exists = stamp.is_some();
+    let _previous = if exists {
+        let prior = open(path)?;
+        if prior.id != p.id || prior.offline_count() != 0 || revision(&prior, path)? != stamp {
+            return Err("The existing project differs or needs recovery. Choose Save As.".into());
+        }
+        Some(prior)
+    } else {
+        None
+    };
+    let mut snapshot = p.clone();
+    snapshot.superseded_recovery = if is_auto {
+        None
+    } else {
+        revision(p, &autosave_path(path))?
+    };
+    let manifest = serde_json::to_vec(&snapshot).map_err(err)?;
+    if manifest.len() as u64 > MANIFEST_LIMIT {
+        return Err("Project manifest exceeds 32 MiB".into());
+    }
+    stage_mode(
+        path,
+        exists,
+        |file| {
+            let mut w = BufWriter::new(file);
+            w.write_all(format_for(&snapshot)).map_err(err)?;
+            w.write_all(&(manifest.len() as u64).to_le_bytes())
+                .map_err(err)?;
+            w.write_all(&Sha256::digest(&manifest)).map_err(err)?;
+            w.write_all(&manifest).map_err(err)?;
+            for (hash, a) in &p.media {
+                if a.stream(&mut w, cancel)? != *hash {
+                    return Err("Media changed during save".into());
+                }
+            }
+            w.flush().map_err(err)
+        },
+        |tmp| {
+            let check = open(tmp)?;
+            if check.id != p.id || check.offline_count() != 0 {
+                return Err("Save validation failed".into());
+            }
+            if cancel.load(Ordering::Acquire) {
+                return Err("Save cancelled".into());
+            }
+            check_revision(path, stamp)?;
+            if exists && !is_auto {
+                let backup = backup_path(path);
+                if backup == path {
+                    return Err("Recover this backup with Save As".into());
+                }
+                let backup_stamp = if backup.try_exists().map_err(err)? {
+                    let previous = open(&backup)?;
+                    if previous.id != p.id || previous.offline_count() != 0 {
+                        return Err("An unrelated backup already exists. Use Save As.".into());
+                    }
+                    revision(&previous, &backup)?
+                } else {
+                    None
+                };
+                stage_mode(
+                    &backup,
+                    backup_stamp.is_some(),
+                    |mut f| {
+                        let mut src = File::open(path).map_err(err)?;
+                        std::io::copy(&mut src, &mut f).map_err(err)?;
+                        check_revision(&backup, backup_stamp)
+                    },
+                    |b| {
+                        let prior = open(b)?;
+                        if prior.id != p.id
+                            || prior.offline_count() != 0
+                            || revision(&prior, b)? != stamp
+                        {
+                            return Err("The previous copy could not be verified".into());
+                        }
+                        Ok(())
+                    },
+                )?;
+            }
+            if cancel.load(Ordering::Acquire) {
+                return Err("Save cancelled".into());
+            }
+            if is_auto {
+                check_revision(&doc, document_stamp)?;
+            }
+            check_revision(path, stamp)
+        },
+    )?;
+    remember(p, dest, Sha256::digest(&manifest).into())
+}
+pub fn open(path: &Path) -> Result<Project> {
+    let mut f = read_handle(path)?;
+    let size = f.metadata().map_err(err)?.len();
+    let mut magic = [0; 8];
+    if size < 8 {
+        return Err("This file has no Tracknest header. It may belong to another application. The file is unchanged.".into());
+    }
+    f.read_exact(&mut magic).map_err(err)?;
+    if &magic == b"LOOPRM01" {
+        if size > song::MAX_BYTES {
+            return Err("Legacy project exceeds 128 MiB".into());
+        }
+        let mut bytes = magic.to_vec();
+        f.take(song::MAX_BYTES)
+            .read_to_end(&mut bytes)
+            .map_err(err)?;
+        return migrate(song::Song::decode(&bytes)?);
+    }
+    if !recognized(&magic) && &magic != b"LOOPRM02" {
+        return Err("This file has no recognized Tracknest header. It may belong to another application or require a newer version. The file is unchanged.".into());
+    }
+    let mut len = [0u8; 8];
+    f.read_exact(&mut len).map_err(err)?;
+    let len = u64::from_le_bytes(len);
+    if len > MANIFEST_LIMIT || len + 48 > size {
+        return Err("Invalid or truncated project header".into());
+    }
+    let mut expected = [0u8; 32];
+    f.read_exact(&mut expected).map_err(err)?;
+    let mut body = vec![0; len as usize];
+    f.read_exact(&mut body).map_err(err)?;
+    if Sha256::digest(&body)[..] != expected {
+        return Err("The session data is corrupt. Open a backup.".into());
+    }
+    let mut p: Project = serde_json::from_slice(&body).map_err(err)?;
+    p.validate()?;
+    if &magic != CHANNELS && format_for(&p) == CHANNELS {
+        return Err(
+            "The project header does not match its channel edits. Open an intact backup.".into(),
+        );
+    }
+    let file = Arc::new(f);
+    let mut offset = 48 + len;
+    for (key, a) in &mut p.media {
+        let end = offset
+            .checked_add(a.bytes())
+            .ok_or("Invalid media length")?;
+        if end <= size {
+            a.data = Content::Indexed {
+                file: file.clone(),
+                offset,
+            };
+            if a.hash().as_ref() != Ok(key) {
+                a.data = Content::Offline
+            }
+        }
+        offset = end;
+    }
+    if offset < size {
+        return Err("Unexpected data after the project".into());
+    }
+    if recognized(&magic) {
+        let absolute = std::path::absolute(path).map_err(err)?;
+        if absolute
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("nest"))
+        {
+            if let Some(recovery) = p.superseded_recovery {
+                let auto = autosave_path(&absolute);
+                if check_revision(&auto, Some(recovery)).is_ok() {
+                    remember(&p, auto, recovery)?;
+                }
+            }
+        }
+        remember(&p, absolute, expected)?;
+    }
+    Ok(p)
+}
+pub fn pending_recovery(p: &Project, path: &Path) -> bool {
+    let Ok(path) = std::path::absolute(path) else {
+        return false;
+    };
+    let side = autosave_path(&path);
+    side.exists() && revision(p, &side).is_ok_and(|stamp| check_revision(&side, stamp).is_err())
+}
+pub fn migrate(old: song::Song) -> Result<Project> {
+    if !old.valid() {
+        return Err("Invalid legacy project".into());
+    }
+    let mut p = Project::new();
+    p.name = old.title.clone();
+    p.tonic = old.tonic;
+    p.minor = old.minor;
+    p.legacy = true;
+    p.master_db = 0.;
+    p.tempos[0].bpm = old.bpm as u32 * 1000;
+    for (i, name) in song::LANES.iter().enumerate() {
+        let t = p.add_track(0, *name)?;
+        let v = &mut p.track_mut(t)?.mix;
+        v.mute = old.mute[i] || old.levels[i] == 0.;
+        v.db = (20. * old.levels[i].log10()).max(-90.);
+    }
+    let presets = [
+        "classic-lead",
+        "classic-bass",
+        "classic-keys",
+        "classic-pluck",
+    ];
+    let mut start = 0;
+    for part in &old.parts {
+        for lane in 0..4 {
+            let hum = if let Some(hum) = part.source.get(lane).and_then(Option::as_ref) {
+                let audio = p.add_audio(
+                    format!("{} / {} original hum", part.name, song::LANES[lane]),
+                    Asset::mono(hum.samples.as_ref().clone(), hum.rate)?,
+                )?;
+                p.blocks[&audio].source().map(str::to_owned)
+            } else {
+                None
+            };
+            if lane != 0 && part.lines[lane].is_empty() {
+                continue;
+            }
+            let preset = if lane == 3 {
+                "classic-kit"
+            } else {
+                presets[old.sounds[lane]]
+            };
+            let notes = part.lines[lane]
+                .iter()
+                .map(|n| {
+                    let mut hit = Note::new(n.key, n.at as u64 * 240, n.len as u64 * 240);
+                    hit.velocity = 1.;
+                    hit
+                })
+                .collect();
+            let mut b = Block::notes(
+                format!("{} / {}", part.name, song::LANES[lane]),
+                preset,
+                BAR,
+                notes,
+            );
+            if let Kind::Notes { source, .. } = &mut b.kind {
+                *source = hum;
+            }
+            let id = p.add(b);
+            for r in 0..part.repeats as u64 {
+                p.place(p.tracks[lane].id, id, start + r * BAR)?;
+            }
+        }
+        for (lane, take) in [(4, &part.chop), (5, &part.voice)] {
+            let Some(take) = take else { continue };
+            let asset = Asset::mono(take.samples.as_ref().clone(), take.rate)?;
+            if lane == 4 && part.lines[4].is_empty() {
+                p.add_audio(format!("{} / Original chop", part.name), asset)?;
+                continue;
+            }
+            let hash = p.register(asset)?;
+            let mut kinds = std::collections::BTreeMap::new();
+            let events: Vec<(u8, u8)> = if lane == 5 {
+                vec![(0, 2)]
+            } else {
+                part.lines[4].iter().map(|n| (n.at, n.key)).collect()
+            };
+            for (at, k) in events {
+                let speed = [0.5, 0.75, 1., 1.5][k as usize];
+                let from = (take.from * take.rate as f32).round() as u64;
+                let to =
+                    ((take.to * take.rate as f32).round() as u64).min(take.samples.len() as u64);
+                if from >= to {
+                    continue;
+                }
+                let id = *kinds.entry(k).or_insert_with(|| {
+                    p.add(Block {
+                        id: 0,
+                        name: format!("{} / {} {speed}x", part.name, song::LANES[lane]),
+                        length: BAR,
+                        kind: Kind::Audio {
+                            source: hash.clone(),
+                            from,
+                            to,
+                            speed,
+                            channels: Default::default(),
+                        },
+                    })
+                });
+                for r in 0..part.repeats as u64 {
+                    let base = start + r * BAR;
+                    let frame =
+                        p.frame(base + u64::from(at) * 240) as i64 + i64::from(take.shift) * 48;
+                    let first = frame.max(p.frame(base) as i64) as u64;
+                    let offset = (first as i64 - frame) as u64;
+                    let limit = p.blocks[&id].audio_frames(&p).unwrap_or(0);
+                    let len = p
+                        .frame(base + BAR)
+                        .saturating_sub(first)
+                        .min(limit.saturating_sub(offset));
+                    if len == 0 {
+                        continue;
+                    }
+                    let mut x = Placement::new(p.alloc(), id, p.tick(first));
+                    x.offset = offset;
+                    x.span = Some(len);
+                    x.locks.insert(String::new(), first);
+                    x.fade_in = 240;
+                    x.fade_out = 240;
+                    p.tracks[lane].clips.push(x);
+                }
+            }
+        }
+        start += u64::from(part.repeats) * BAR;
+    }
+    p.validate()?;
+    Ok(p)
+}
+
+#[cfg(test)]
+mod safety {
+    use super::*;
+    #[test]
+    fn tracknest_projects_cannot_overwrite_legacy_files_or_an_unrelated_backup() {
+        let dir = std::env::temp_dir().join(format!("Tracknest-safety-{}", Project::new().id));
+        fs::create_dir_all(&dir).unwrap();
+        let doc = dir.join("Song.nest");
+        let p = Project::new();
+        save(&p, &doc).unwrap();
+        let bytes = fs::read(&doc).unwrap();
+        assert_eq!(&bytes[..8], b"TRACKN02");
+        assert_eq!(backup_path(&doc), dir.join("Song.nest.bak"));
+        assert_eq!(autosave_path(&doc), dir.join("Song.nest.autosave"));
+        let legacy = dir.join("Old.looproom");
+        let mut old = bytes.clone();
+        old[..8].copy_from_slice(b"LOOPRM02");
+        fs::write(&legacy, &old).unwrap();
+        let imported = open(&legacy).unwrap();
+        assert_eq!(imported.id, p.id);
+        assert!(save(&imported, &legacy).is_err());
+        assert_eq!(fs::read(&legacy).unwrap(), old);
+        assert!(save(&imported, &dir.join("Typo.looproom")).is_err());
+        let other = Project::new();
+        let different = dir.join("Another.nest");
+        save(&other, &different).unwrap();
+        fs::copy(different, backup_path(&doc)).unwrap();
+        assert!(save(&p, &doc).is_err());
+        assert_eq!(open(&backup_path(&doc)).unwrap().id, other.id);
+        assert_eq!(fs::read(&doc).unwrap(), bytes);
+    }
+}

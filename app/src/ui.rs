@@ -1,0 +1,787 @@
+use super::*;
+
+use egui::{
+    self, vec2, Align, Align2, Button, Color32 as Col, ComboBox, Context, DragValue, FontId, Frame,
+    Key, Layout, Margin, Response, RichText, Stroke, TextStyle, Ui, Vec2, ViewportCommand,
+};
+pub(super) const BASE: Col = Col::from_rgb(16, 20, 26);
+pub(super) const PANEL: Col = Col::from_rgb(23, 29, 37);
+pub(super) const ROW: Col = Col::from_rgb(30, 37, 47);
+pub(super) const TILE: Col = Col::from_rgb(38, 46, 57);
+pub(super) const EDGE: Col = Col::from_rgb(51, 60, 73);
+pub(super) const MUTED: Col = Col::from_rgb(159, 175, 194);
+pub(super) const TEXT: Col = Col::from_rgb(228, 235, 243);
+pub(super) const MINT: Col = Col::from_rgb(113, 228, 192);
+pub(super) const CORAL: Col = Col::from_rgb(255, 139, 128);
+pub(super) const BLUE: Col = Col::from_rgb(133, 185, 254);
+pub(super) const LILAC: Col = Col::from_rgb(191, 160, 249);
+pub(super) const GOLD: Col = Col::from_rgb(249, 197, 117);
+pub(super) fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+pub(super) fn usage_label(n: usize) -> String {
+    match n {
+        0 => "In Blocks".into(),
+        1 => "Placed once".into(),
+        _ => format!("{n} linked uses"),
+    }
+}
+pub(super) fn tint(b: &Block) -> Col {
+    match &b.kind {
+        Kind::Audio { .. } => CORAL,
+        Kind::Group { .. } => LILAC,
+        Kind::Notes { .. } => [MINT, BLUE, GOLD][b.id as usize % 3],
+    }
+}
+pub(super) fn card() -> Frame {
+    Frame::new()
+        .fill(PANEL)
+        .corner_radius(7)
+        .inner_margin(12)
+        .stroke(Stroke::new(1.0_f32, EDGE))
+}
+pub(super) fn overline(ui: &mut Ui, s: impl Into<String>) {
+    ui.label(RichText::new(s).strong().size(11.).color(MUTED));
+}
+pub(super) fn hint(ui: &mut Ui, s: impl Into<String>) {
+    ui.label(RichText::new(s).size(12.5).color(MUTED));
+}
+pub(super) fn primary(ui: &mut Ui, label: &str, color: Col) -> Response {
+    ui.add(
+        Button::new(RichText::new(label).strong().color(BASE))
+            .fill(color)
+            .stroke(Stroke::NONE)
+            .min_size(vec2(0., 30.)),
+    )
+}
+pub(super) fn pill(ui: &mut Ui, name: &str, on: bool, color: Col) -> Response {
+    ui.add(
+        Button::new(
+            RichText::new(name)
+                .color(if on { BASE } else { TEXT })
+                .strong(),
+        )
+        .fill(if on { color } else { TILE })
+        .stroke(Stroke::NONE),
+    )
+}
+pub(super) fn bars(t: u64) -> String {
+    format!("{:03}.{}.{:03}", t / BAR + 1, t % BAR / PPQ + 1, t % PPQ)
+}
+pub(super) fn time(frame: u64) -> String {
+    let ms = frame * 1000 / RATE as u64;
+    format!("{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000)
+}
+pub(super) fn note_name(key: u8) -> String {
+    format!(
+        "{}{}",
+        ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][key as usize % 12],
+        key as i16 / 12 - 1
+    )
+}
+pub(super) fn choose_step(ui: &mut Ui, id: &str, value: &mut u64, off: bool) {
+    let options = [
+        (BAR, "Bar"),
+        (PPQ, "1/4"),
+        (480, "1/8"),
+        (320, "1/8 T"),
+        (240, "1/16"),
+        (120, "1/32"),
+        (60, "1/64"),
+        (1, "Off"),
+    ];
+    let label = options
+        .iter()
+        .find(|v| v.0 == *value)
+        .map_or("Custom", |v| v.1);
+    ComboBox::from_id_salt(id)
+        .width(69.)
+        .selected_text(label)
+        .show_ui(ui, |ui| {
+            for (ticks, text) in options {
+                if off || ticks != 1 {
+                    ui.selectable_value(value, ticks, text);
+                }
+            }
+        });
+}
+pub fn theme(ctx: &Context) {
+    let mut s = (*ctx.style()).clone();
+    s.visuals = egui::Visuals::dark();
+    let v = &mut s.visuals;
+    v.panel_fill = PANEL;
+    v.window_fill = PANEL;
+    v.faint_bg_color = ROW;
+    v.extreme_bg_color = BASE;
+    v.override_text_color = Some(TEXT);
+    v.selection.bg_fill = Col::from_rgb(42, 101, 90);
+    v.selection.stroke = Stroke::new(1.0_f32, MINT);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, EDGE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED);
+    for (state, bg, fg) in [
+        (&mut v.widgets.inactive, TILE, TEXT),
+        (
+            &mut v.widgets.hovered,
+            Col::from_rgb(53, 68, 83),
+            Col::WHITE,
+        ),
+        (&mut v.widgets.active, Col::from_rgb(40, 90, 81), MINT),
+        (&mut v.widgets.open, EDGE, MINT),
+    ] {
+        state.bg_fill = bg;
+        state.weak_bg_fill = bg;
+        state.fg_stroke = Stroke::new(1.5_f32, fg);
+        state.bg_stroke = Stroke::NONE;
+        state.corner_radius = 5.into();
+    }
+    s.spacing.button_padding = vec2(10., 5.);
+    s.spacing.item_spacing = vec2(7., 7.);
+    s.spacing.interact_size = vec2(30., 26.);
+    s.spacing.slider_width = 100.;
+    s.text_styles
+        .insert(TextStyle::Body, FontId::proportional(14.));
+    s.text_styles
+        .insert(TextStyle::Button, FontId::proportional(14.));
+    s.text_styles
+        .insert(TextStyle::Heading, FontId::proportional(21.));
+    s.text_styles
+        .insert(TextStyle::Monospace, FontId::monospace(13.));
+    ctx.set_style(s)
+}
+impl Studio {
+    fn logo(&mut self, ui: &mut Ui) {
+        let side = crate::brand::header_size(ui.ctx().pixels_per_point());
+        if self.header_mark.as_ref().map(|m| m.0) != Some(side) {
+            let data = crate::brand::header(side);
+            let texture = ui
+                .ctx()
+                .load_texture("Tracknest", data, egui::TextureOptions::LINEAR);
+            self.header_mark = Some((side, texture));
+        }
+        if let Some((_, handle)) = &self.header_mark {
+            let tint = crate::brand::header_color(ui.visuals().dark_mode);
+            ui.add(egui::Image::new((handle.id(), Vec2::splat(32.))).tint(tint));
+        }
+        ui.label(RichText::new("Tracknest").strong().size(18.));
+    }
+    fn menu(&mut self, ui: &mut Ui) {
+        ui.set_min_width(220.);
+        for (name, intent) in [
+            ("New session    Ctrl+N", Intent::New),
+            ("Open project or recovery    Ctrl+O", Intent::Open),
+            ("Open MIDI as session", Intent::Midi),
+        ] {
+            let item = ui.button(name);
+            if matches!(intent, Intent::Midi) {
+                self.mark("midi-session", item.rect);
+            }
+            if item.clicked() {
+                ui.close_menu();
+                self.request(intent)
+            }
+        }
+        ui.separator();
+        if ui.button("Import audio    Ctrl+I").clicked() {
+            ui.close_menu();
+            self.pick_audio()
+        }
+        let patterns = ui
+            .button("Import MIDI as blocks")
+            .on_hover_text("Keep this song and its tempo. Add editable patterns to Blocks.");
+        self.mark("midi-blocks", patterns.rect);
+        if patterns.clicked() {
+            ui.close_menu();
+            self.pick_midi_blocks()
+        }
+        if self.session.p.offline_count() > 0 && ui.button("Restore source").clicked() {
+            ui.close_menu();
+            self.restore()
+        }
+        ui.separator();
+        if ui.button("Save    Ctrl+S").clicked() {
+            ui.close_menu();
+            self.save(false, false)
+        }
+        if ui.button("Save As    Ctrl+Shift+S").clicked() {
+            ui.close_menu();
+            self.save(true, false)
+        }
+        if ui.button("Export").clicked() {
+            ui.close_menu();
+            self.page = Page::Export
+        }
+        ui.separator();
+        hint(ui, "Session name");
+        let mut name = self.session.p.name.clone();
+        if ui.text_edit_singleline(&mut name).changed() {
+            self.apply(Command::Name(name));
+        }
+    }
+    fn session_title(&self) -> String {
+        let title = self
+            .path
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|v| v.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.session.p.name.clone());
+        format!("{}{}", if self.session.dirty() { "* " } else { "" }, title)
+    }
+    fn top(&mut self, ui: &mut Ui) {
+        self.logo(ui);
+        ui.add_space(5.);
+        ui.add_enabled_ui(!self.recording(), |ui| {
+            let menu = ui.menu_button("File", |ui| self.menu(ui));
+            self.mark("file-menu", menu.response.rect);
+        });
+        ui.separator();
+        for (page, label) in [
+            (Page::Arrange, "Arrange"),
+            (Page::Create, "Create"),
+            (Page::Mixer, "Mixer"),
+            (Page::Export, "Export"),
+        ] {
+            let on = self.page == page;
+            let b = ui.add_enabled(
+                !self.recording(),
+                Button::new(
+                    RichText::new(label)
+                        .size(15.)
+                        .color(if on { MINT } else { MUTED })
+                        .strong(),
+                )
+                .fill(if on { Col::from_rgb(34, 58, 58) } else { PANEL })
+                .min_size(vec2(70., 32.)),
+            );
+            self.mark(format!("page-{label}"), b.rect);
+            if b.clicked() {
+                self.page = page;
+                self.drag = None;
+                self.grid.gesture = None
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add_enabled(!self.recording(), Button::new("Save"))
+                .clicked()
+            {
+                self.save(false, false)
+            }
+            if ui
+                .add_enabled(
+                    !self.recording() && self.session.can_redo(),
+                    Button::new("Redo"),
+                )
+                .clicked()
+            {
+                self.history(true)
+            }
+            if ui
+                .add_enabled(
+                    !self.recording() && self.session.can_undo(),
+                    Button::new("Undo"),
+                )
+                .clicked()
+            {
+                self.history(false)
+            }
+            let title = self.session_title();
+            let color = if self.session.dirty() { GOLD } else { MUTED };
+            let item = ui.add_sized(
+                [ui.available_width().clamp(65., 320.), 24.],
+                egui::Label::new(RichText::new(&title).color(color)).truncate(),
+            );
+            self.mark("session-title", item.rect);
+            let tooltip = self.path.as_ref().map_or_else(
+                || "Unsaved project".to_owned(),
+                |path| path.display().to_string(),
+            );
+            item.on_hover_text(format!("{}\n{}", self.session.p.name, tooltip));
+        });
+    }
+    fn transport_bar(&mut self, ui: &mut Ui) {
+        let recording = self.recording();
+        let button = if self.active() {
+            primary(
+                ui,
+                if recording { "Stop + keep" } else { "Stop" },
+                if recording { CORAL } else { MINT },
+            )
+        } else {
+            primary(
+                ui,
+                if self.scope() == 0 {
+                    "Play"
+                } else {
+                    "Play group"
+                },
+                MINT,
+            )
+        };
+        self.mark("transport-play", button.rect);
+        if button.on_hover_text("Space").clicked() {
+            if self.active() {
+                self.stop(true)
+            } else {
+                self.play()
+            }
+        }
+        if let Some(d) = self.device.as_ref().filter(|_| recording) {
+            let pos = d.elapsed();
+            ui.colored_label(
+                CORAL,
+                if pos < d.lead {
+                    format!("COUNT IN   {}", 4 - pos * 4 / d.lead)
+                } else {
+                    format!("RECORDING   {}", time(pos - d.lead))
+                },
+            );
+            if self.discard_pending {
+                if ui.button("Keep recording").clicked() {
+                    self.discard_pending = false;
+                }
+                let confirm = ui.button(RichText::new("Discard permanently").color(CORAL));
+                self.mark("confirm-discard", confirm.rect);
+                if confirm.clicked() {
+                    self.stop(false);
+                }
+            } else {
+                let discard = ui.button("Discard take");
+                self.mark("discard-take", discard.rect);
+                if discard.clicked() {
+                    self.discard_pending = true;
+                }
+            }
+            hint(ui, "Space or Esc stops and keeps the take.");
+            return;
+        }
+        if ui
+            .button("Go to start")
+            .on_hover_text("Return to the beginning")
+            .clicked()
+        {
+            self.stop(false);
+            self.view.cursor = 0;
+            self.view.first = 0
+        }
+        let cycle = pill(ui, "Loop", self.looping, BLUE);
+        self.mark("loop", cycle.rect);
+        if self.looping {
+            self.mark("loop-active", cycle.rect);
+        }
+        if cycle.on_hover_text("Repeat the open song or group from the starting playhead. Delay carries across repeats.").clicked() {
+            self.looping = !self.looping;
+            if let Some(d)=self.device.as_ref().filter(|_|self.transport==Transport::Song){
+                d.set_looping(self.looping);
+            }
+        }
+        let b = ui.add(Button::new(RichText::new("Record").color(CORAL).strong()));
+        self.mark("prepare", b.rect);
+        if b.on_hover_text("Prepare a take in Create. The mic remains off.")
+            .clicked()
+        {
+            self.page = Page::Create;
+            self.focus = 0;
+            self.grid.gesture = None
+        }
+        ui.separator();
+        ui.label(
+            RichText::new(bars(self.view.cursor))
+                .monospace()
+                .size(17.)
+                .color(MINT),
+        );
+        let tick = self.view.at + self.view.cursor;
+        if ui.available_width() > 650. {
+            ui.label(
+                RichText::new(time(self.session.p.frame(tick)))
+                    .monospace()
+                    .color(MUTED),
+            );
+        }
+        ui.separator();
+        let mut bpm = self.session.p.bpm(tick);
+        if self.scope() == 0 {
+            let t = ui.add(
+                DragValue::new(&mut bpm)
+                    .range(20.0..=400.)
+                    .speed(0.1)
+                    .max_decimals(2)
+                    .suffix(" BPM"),
+            );
+            if t.on_hover_text("Change or insert a song tempo point at the playhead")
+                .changed()
+            {
+                self.apply(Command::Tempo {
+                    at: tick,
+                    bpm: (bpm * 1000.).round() as u32,
+                });
+            }
+            let active = self.session.p.tempos.iter().any(|t| t.at == tick);
+            if active && tick > 0 {
+                if ui.button("Clear tempo").clicked() {
+                    self.apply(Command::RemoveTempo(tick));
+                }
+            } else if !active && ui.button("+ Tempo").clicked() {
+                self.apply(Command::Tempo {
+                    at: tick,
+                    bpm: (bpm * 1000.).round() as u32,
+                });
+            }
+        } else {
+            ui.label(format!("{bpm:.1} BPM · song"));
+        }
+        if ui.available_width() > 180. {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                choose_step(ui, "arrange-snap", &mut self.snap, true);
+                hint(ui, "Snap");
+                if self.page == Page::Arrange && ui.available_width() > 153. {
+                    if ui.button("+").on_hover_text("Zoom in").clicked() {
+                        self.zoom = (self.zoom * 1.25).min(240.)
+                    }
+                    if ui.button("−").on_hover_text("Zoom out").clicked() {
+                        self.zoom = (self.zoom / 1.25).max(5.)
+                    }
+                    hint(ui, "Zoom");
+                }
+            });
+        }
+    }
+
+    fn keys(&mut self, ctx: &Context) {
+        if self.recording() {
+            // A focused button must never swallow a stop request or turn
+            // Space into a second click on the discard action.
+            if ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, Key::Escape)
+                    || i.consume_key(egui::Modifiers::NONE, Key::Space)
+            }) {
+                self.stop(true);
+            }
+            return;
+        }
+        if self.intent.is_some() {
+            if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.intent = None;
+            }
+            return;
+        }
+        if self.busy() {
+            return;
+        }
+        // Buttons use focus too. Route command shortcuts to the project
+        // unless a text editor owns undo, including the field in DragValue.
+        if let Some(id) = ctx.memory(|m| m.focused()) {
+            if !ctx.input(|i| {
+                i.modifiers.command || (i.modifiers.alt && i.key_pressed(Key::ArrowLeft))
+            }) || egui::TextEdit::load_state(ctx, id).is_some()
+            {
+                return;
+            }
+        }
+        let down = |key| ctx.input(|i| i.key_pressed(key));
+        if down(Key::Escape) {
+            self.grid.gesture = None;
+            self.drag = None;
+            if self.active() {
+                self.stop(true)
+            } else {
+                self.view.selected.clear()
+            }
+            return;
+        }
+        if down(Key::Space) {
+            if self.active() {
+                self.stop(true)
+            } else {
+                self.play()
+            }
+            return;
+        }
+        if self.recording() {
+            return;
+        }
+        let mods = ctx.input(|i| i.modifiers);
+        if mods.alt && down(Key::ArrowLeft) && !self.parents.is_empty() {
+            self.back();
+            return;
+        }
+        if mods.command {
+            if down(Key::Z) {
+                self.history(mods.shift)
+            }
+            if down(Key::Y) {
+                self.history(true)
+            }
+            if down(Key::S) {
+                self.save(mods.shift, false)
+            }
+            if down(Key::N) {
+                self.request(Intent::New)
+            }
+            if down(Key::O) {
+                self.request(Intent::Open)
+            }
+            if down(Key::I) {
+                self.pick_audio()
+            }
+            if self.page == Page::Arrange {
+                if down(Key::D) {
+                    self.copy_selected(mods.shift)
+                }
+                if down(Key::G) {
+                    self.group_selected()
+                }
+                if down(Key::A) {
+                    self.view.selected = self
+                        .session
+                        .p
+                        .tracks_in(self.scope())
+                        .unwrap_or_default()
+                        .iter()
+                        .flat_map(|t| t.clips.iter().map(|c| c.id))
+                        .collect()
+                }
+            }
+        } else if self.page == Page::Arrange {
+            if down(Key::Delete) {
+                self.remove_selected()
+            }
+            if down(Key::Enter) {
+                if let Some(c) = self
+                    .view
+                    .selected
+                    .first()
+                    .and_then(|id| self.session.p.clip(*id))
+                {
+                    self.edit(c.block)
+                } else {
+                    self.add_at_cursor()
+                }
+            }
+            if down(Key::Home) {
+                self.seek_to(0);
+                self.view.first = 0
+            }
+            if down(Key::End) {
+                self.seek_to(self.view.length(&self.session.p));
+                self.view.first = self.view.cursor.saturating_sub(BAR)
+            }
+            if down(Key::ArrowLeft) {
+                self.seek_to(self.view.cursor.saturating_sub(self.snap))
+            }
+            if down(Key::ArrowRight) {
+                self.seek_to((self.view.cursor + self.snap).min(END))
+            }
+        }
+    }
+    fn overlays(&mut self, ctx: &Context) {
+        if self.held_take.is_some() && self.job.is_none() {
+            self.rescue_prompt(ctx);
+            return;
+        }
+        if let Some(a) = self.intent {
+            egui::Window::new("Unsaved session")
+                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.set_min_width(394.);
+                    let action = match a {
+                        Intent::New => "starting a new session",
+                        Intent::Open => "opening another project",
+                        Intent::Midi => "opening the MIDI session",
+                        Intent::Close => "closing Tracknest",
+                    };
+                    ui.label(format!("Save your edits and takes before {action}?"));
+                    ui.horizontal(|ui| {
+                        let keep = primary(ui, "Keep editing", MINT);
+                        self.mark("keep-editing", keep.rect);
+                        if keep.on_hover_text("Esc").clicked() {
+                            self.intent = None
+                        }
+                        let response = ui.button("Save first");
+                        self.mark("save-first", response.rect);
+                        if response.clicked() {
+                            self.save_first(a);
+                        }
+                        if ui
+                            .button(RichText::new("Discard changes").color(CORAL))
+                            .clicked()
+                        {
+                            self.perform(a)
+                        }
+                    });
+                });
+        }
+        if let Some(j) = self.job.as_ref().filter(|j| !j.background) {
+            egui::Window::new("Working")
+                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(&j.title);
+                        if j.cancellable && ui.button("Cancel").clicked() {
+                            j.abort.store(true, Ordering::Release)
+                        }
+                    });
+                });
+        }
+    }
+    pub(super) fn frame(&mut self, ctx: &Context) {
+        self.hits.clear();
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.session.begin_gesture()
+        }
+        self.poll_audio();
+        self.poll_job();
+        self.poll_peaks();
+        self.clean_selection();
+        if !self.closing && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.request(Intent::Close)
+        }
+        if self.closing {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        self.keys(ctx);
+        let title = format!("{}  |  Tracknest", self.session_title());
+        if self.last_title != title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.last_title = title;
+        }
+        let enabled = !self.busy() && self.intent.is_none();
+        if enabled && !self.recording() {
+            let dropped = ctx.input(|i| {
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect::<Vec<_>>()
+            });
+            if !dropped.is_empty() {
+                self.import_files(dropped)
+            }
+        }
+        let strip = |color| {
+            Frame::new()
+                .fill(color)
+                .inner_margin(Margin::symmetric(12, 5))
+                .stroke(Stroke::new(1.0_f32, EDGE))
+        };
+        egui::TopBottomPanel::top("workflow")
+            .exact_height(53.)
+            .frame(strip(PANEL))
+            .show(ctx, |ui| {
+                if !enabled {
+                    ui.disable()
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.top(ui));
+            });
+        egui::TopBottomPanel::top("transport")
+            .exact_height(48.)
+            .frame(strip(ROW))
+            .show(ctx, |ui| {
+                if !enabled {
+                    ui.disable()
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    self.transport_bar(ui)
+                });
+            });
+        egui::TopBottomPanel::bottom("feedback")
+            .exact_height(30.)
+            .frame(strip(PANEL))
+            .show(ctx, |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.recording() {
+                        if self.device.as_ref().is_some_and(Device::microphone_open) {
+                            ui.colored_label(CORAL, "MIC ON");
+                        } else {
+                            let tag = ui.colored_label(BLUE, "SYNTHETIC INPUT  /  DEVICES OFF");
+                            self.mark("simulated-input", tag.rect);
+                        }
+                    } else if self.job.as_ref().is_some_and(|j| j.background) {
+                        ui.spinner();
+                        hint(ui, "Autosaving")
+                    } else {
+                        hint(
+                            ui,
+                            format!(
+                                "48 kHz   /   {}   /   {}",
+                                plural(self.session.p.tracks.len(), "track"),
+                                plural(self.session.p.blocks.len(), "block")
+                            ),
+                        )
+                    }
+                    ui.separator();
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&self.alert).size(13.).color(if self.warning {
+                                    CORAL
+                                } else {
+                                    MUTED
+                                }),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&self.alert);
+                    });
+                });
+            });
+        if !self.recording()
+            && self.held_take.is_none()
+            && matches!(self.page, Page::Arrange | Page::Create)
+        {
+            egui::SidePanel::left("blocks")
+                .default_width(220.)
+                .width_range(190.0..=340.)
+                .frame(Frame::new().fill(PANEL).inner_margin(11))
+                .show(ctx, |ui| {
+                    if !enabled || self.recording() {
+                        ui.disable()
+                    }
+                    self.bin(ui)
+                });
+        }
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(BASE).inner_margin(12))
+            .show(ctx, |ui| {
+                if self.recording() {
+                    self.capture_panel(ui);
+                    return;
+                }
+                if self.held_take.is_some() {
+                    return;
+                }
+                if !enabled {
+                    ui.disable()
+                }
+                match self.page {
+                    Page::Arrange => self.arrange(ui),
+                    Page::Create => self.create(ui),
+                    Page::Mixer => self.mixer(ui),
+                    Page::Export => self.export_panel(ui),
+                }
+            });
+        self.overlays(ctx);
+        self.had_keyboard_focus = ctx.memory(|m| m.focused().is_some());
+        if ctx.input(|i| !i.pointer.any_down()) {
+            self.session.end_gesture();
+            self.drag = None;
+            self.grid.gesture = None
+        }
+        if self.active()
+            || self.job.is_some()
+            || self.peaks.work.is_some()
+            || !self.peaks.pending.is_empty()
+        {
+            ctx.request_repaint_after(Duration::from_millis(24))
+        } else if self.path.is_some() && self.session.dirty() {
+            ctx.request_repaint_after(Duration::from_secs(10))
+        }
+    }
+}
