@@ -76,7 +76,7 @@ mod find_tests;
 mod guide;
 #[cfg(test)]
 #[path = "panel_tests.rs"]
-mod panel_tests;
+pub(crate) mod panel_tests;
 #[path = "panels.rs"]
 mod panels;
 #[path = "punch_ui.rs"]
@@ -388,6 +388,7 @@ pub struct Studio {
     warning: bool,
     path: Option<PathBuf>,
     last_title: String,
+    menu_open: bool,
     had_keyboard_focus: bool,
     had_edit_focus: bool,
     intent: Option<Intent>,
@@ -464,6 +465,7 @@ impl Studio {
             warning: false,
             path: None,
             last_title: String::new(),
+            menu_open: false,
             had_keyboard_focus: false,
             had_edit_focus: false,
             intent: None,

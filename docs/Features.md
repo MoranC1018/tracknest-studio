@@ -2,7 +2,7 @@
 
 Start with [a first line](Guide.md#get-your-first-line-into-the-song), [a vocal melody](Guide.md#turn-a-melody-into-notes) or [a beat](Guide.md#draw-a-beat-and-vary-the-ending). This index uses the labels in the current development build. Choose a control below for steps, limitations and examples in the [Guide](Guide.md). See [Workflows](Workflows.md) for gaps and hands-on exercises.
 
-Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to reach the menus. Use Left and Right, Enter to open, Tab to a command and Enter to choose it. Escape closes a menu. A dash means there is no dedicated shortcut. Panel and editor controls follow the menu sections.
+Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to reach the menus. Use Left and Right, Enter to open, Tab to a command and Enter to choose it. Escape closes a menu and keeps the selected clip or automation lane. Delete leaves the song alone while a menu is open. A dash means there is no dedicated shortcut. Panel and editor controls follow the menu sections.
 
 [File](#file) · [Edit](#edit) · [Create](#create) · [Arrange](#arrange) · [Audio](#audio) · [Mixer](#mixer) · [Export](#export) · [Window](#window) · [Help](#help) · [Recording and takes](#recording-and-takes) · [Instruments and rhythm](#instruments-and-rhythm) · [Waveform and channels](#waveform-and-channels) · [Arrangement and performance](#arrangement-and-performance) · [Mix and delivery](#mix-and-delivery)
 

@@ -57,6 +57,9 @@ impl Task {
 
 impl Studio {
     pub(in crate::studio) fn menu_bar(&mut self, ui: &mut Ui) {
+        // The egui menu bar keeps its own state outside Memory's popup list.
+        // Claim keys until dismissal so Escape and Delete cannot reach a clip below.
+        self.menu_open = false;
         egui::menu::bar(ui, |ui| {
             // One Tab stop for the entire bar. F10 returns to File and
             // arrows move the active stop without crossing every menu.
@@ -111,6 +114,7 @@ impl Studio {
         });
     }
     fn menu_contents(&mut self, ui: &mut Ui, group: &str) {
+        self.menu_open = true;
         ui.set_min_width(248.);
         ui.spacing_mut().item_spacing.y = 2.;
         if group == "File" {
@@ -210,6 +214,7 @@ impl Studio {
             .on_hover_text(e.help)
             .clicked()
         {
+            self.menu_open = false;
             ui.close_menu();
             self.use_task(e.task, false, ui.ctx());
         }

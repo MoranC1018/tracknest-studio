@@ -519,6 +519,7 @@ mod tests {
         assert_eq!(report["hardware"], false);
         assert!(report["stem_error"].as_f64().unwrap() < 0.000002);
         assert!(report["wet_peak"].as_f64().unwrap() > 0.005);
+        crate::studio::panel_tests::reopened_song(&folder.join(format!("{TITLE}.nest")));
         if let Some(root) = std::env::var_os("TRACKNEST_CHANNEL_VIEWS") {
             for name in VIEWS {
                 let file = format!("{name}.png");

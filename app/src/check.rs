@@ -329,12 +329,34 @@ impl Rig {
         self.await_job()?;
         self.capture_frame(path)
     }
+    /// Immediate viewports share an atlas. A nested pass can consume the parent font delta.
+    pub(crate) fn capture_viewport(
+        &mut self,
+        size: eframe::egui::Vec2,
+        frame: FullOutput,
+        path: &Path,
+    ) -> Result<()> {
+        if !self.ctx.embed_viewports() {
+            self.raster.update(&frame.textures_delta);
+            self.raster.update(&eframe::egui::TexturesDelta {
+                set: vec![(
+                    eframe::egui::TextureId::default(),
+                    eframe::egui::epaint::ImageDelta::full(
+                        self.ctx.fonts(|f| f.image()),
+                        eframe::egui::TextureOptions::LINEAR,
+                    ),
+                )],
+                free: vec![],
+            });
+        }
+        let shapes = self.ctx.tessellate(frame.shapes, frame.pixels_per_point);
+        self.raster.save(size, shapes, path)
+    }
     /// Preserve a held drag for a preview check. Sending PointerGone here
     /// would correctly cancel the draft before it could be inspected.
     pub(crate) fn capture_frame(&mut self, path: &Path) -> Result<()> {
         let out = self.frame(vec![]);
-        let prim = self.ctx.tessellate(out.shapes, out.pixels_per_point);
-        self.raster.save(self.screen.size(), prim, path)
+        self.capture_viewport(self.screen.size(), out, path)
     }
     pub fn verify_gestures(&mut self) -> Result<()> {
         self.frame(vec![]);

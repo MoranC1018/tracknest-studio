@@ -50,6 +50,28 @@ fn keyboard_menu_bar_is_one_tab_stop_and_can_open_the_editor() {
 }
 
 #[test]
+fn escaping_a_menu_keeps_the_timeline_selection_and_delete_belongs_to_the_menu() {
+    let mut r = Rig::new(980., 640.);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    select(&mut r, "Create", "pattern");
+    select(&mut r, "Arrange", "place");
+    let selected = r.app.selected()[0];
+    press(&mut r, "menu-Window");
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    r.frame(vec![]);
+    assert!(r.hit("menu-item-panel-create").is_err());
+    assert_eq!(r.app.selected(), vec![selected]);
+    press(&mut r, "menu-Edit");
+    key(&mut r, Key::Delete, Modifiers::NONE);
+    assert!(r.app.session.p.clip(selected).is_some());
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    r.frame(vec![]);
+    key(&mut r, Key::Delete, Modifiers::NONE);
+    assert!(r.app.session.p.clip(selected).is_none());
+}
+
+#[test]
 fn visible_menus_walk_from_blank_to_master_without_search_or_devices() {
     for (w, h) in [(980., 640.), (1370., 835.)] {
         let mut r = Rig::new(w, h);

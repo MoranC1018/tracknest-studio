@@ -16,7 +16,7 @@ For example, keep Arrange in front of you, move Mixer to the left display and Cr
 
 Use **Window > Save layout…** to keep the selected tab and floating panel positions and sizes in a separate .tnlayout file. Choose **Open layout…** to use it in another session. Tracknest returns unreachable panels to the tabs if a saved display is missing. Choose **Reset layout** to bring everything back and select Arrange. The layout file contains no audio, device settings or song edits.
 
-Press **F10** to focus File, then use Left or Right, Enter to open the menu, Tab to reach an action and Enter to choose it. Escape closes a menu. **Help > Feature guide** or **F1** opens the offline feature index. Select a control name for its instructions or type a label, such as **Strum**, in the filter. Select **Feature index** to return to the list. **Help > Keyboard shortcuts** jumps to the key list. These actions stay unavailable while a recording or a safety prompt needs your attention.
+Press **F10** to focus File, then use Left or Right, Enter to open the menu, Tab to reach an action and Enter to choose it. Escape closes a menu and keeps the selected clip or automation lane. Delete leaves the song alone while a menu is open. **Help > Feature guide** or **F1** opens the offline feature index. Select a control name for its instructions or type a label, such as **Strum**, in the filter. Select **Feature index** to return to the list. **Help > Keyboard shortcuts** jumps to the key list. These actions stay unavailable while a recording or a safety prompt needs your attention.
 
 ### Shape an instrumental part
 

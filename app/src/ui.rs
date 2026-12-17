@@ -856,6 +856,7 @@ impl Studio {
             && self.guide.is_none()
             && self.drafts.is_none()
             && self.equipment.is_none()
+            && !self.menu_open
             && !ctx.memory(|m| m.any_popup_open())
         {
             self.keys(ctx);

@@ -10,7 +10,10 @@ struct Window {
     name: String,
     events: Vec<Event>,
     close: bool,
+    proof: Option<egui::FullOutput>,
 }
+
+const PANEL_SIZE: egui::Vec2 = vec2(1080., 720.);
 fn windows() -> (Rig, Rc<RefCell<Window>>) {
     let input = Rc::new(RefCell::new(Window::default()));
     let staged = input.clone();
@@ -25,7 +28,7 @@ fn windows() -> (Rig, Rc<RefCell<Window>>) {
             .is_some_and(|s| s.starts_with(&q.name))
             && !q.name.is_empty();
         let position = pos2(400., 200.);
-        let size = vec2(1080., 720.);
+        let size = PANEL_SIZE;
         let rect = Rect::from_min_size(position, size);
         let mut info = ViewportInfo {
             parent: Some(ViewportId::ROOT),
@@ -51,7 +54,10 @@ fn windows() -> (Rig, Rc<RefCell<Window>>) {
             ..Default::default()
         };
         drop(q);
-        let _output = ctx.run(data, |cx| (child.viewport_ui_cb)(cx));
+        let out = ctx.run(data, |cx| (child.viewport_ui_cb)(cx));
+        if let Some(proof) = &mut staged.borrow_mut().proof {
+            proof.append(out);
+        }
     });
     let mut rig = Rig::new(1280., 800.);
     rig.ctx.set_embed_viewports(false);
@@ -158,6 +164,74 @@ fn drag_a_tab_share_edits_with_a_floating_mixer_and_reopen_after_close() {
     menu(&mut r, "Window", "panel-mixer");
     assert_eq!(r.app.page, Page::Mixer);
     assert_eq!(id, r.app.session.p.id);
+}
+
+/// Reopen a song made in the actual controls, then edit an existing automation
+/// lane from an independent Mixer viewport. No physical devices are opened.
+pub(crate) fn reopened_song(path: &std::path::Path) {
+    let (mut r, q) = windows();
+    r.app.launch_file(path.to_path_buf());
+    r.await_job().unwrap();
+    r.frame(Vec::new());
+    r.frame(Vec::new());
+    push(&mut r, "fit");
+    let captures = std::env::var_os("TRACKNEST_PANEL_VIEWS").map(std::path::PathBuf::from);
+    if let Some(folder) = &captures {
+        assert!(!r.app.notice().contains(['\\', '/']));
+        r.screenshot(&folder.join("Side Street.png")).unwrap();
+        q.borrow_mut().proof = Some(egui::FullOutput::default());
+    }
+    let id = r.app.session.p.id;
+    let guide = r
+        .app
+        .session
+        .p
+        .tracks
+        .iter()
+        .find(|t| t.motion.pan.points.len() == 8)
+        .unwrap()
+        .id;
+    let start = r.hit("page-Mixer").unwrap().center();
+    r.drag(start, start + vec2(100., 135.));
+    r.hit("window-Mixer").unwrap();
+    q.borrow_mut().name = "Mixer".into();
+    click_in(&mut r, &q, "mix-effects");
+    for name in ["room-decay", "dock-Mixer", "undo-Mixer", "mix-effects"] {
+        let bounds = r.hit(name).unwrap();
+        assert!(
+            Rect::from_min_size(Pos2::ZERO, PANEL_SIZE).contains_rect(bounds),
+            "{name} {bounds:?}"
+        );
+    }
+    assert!(!r.app.session.dirty());
+    if let Some(folder) = &captures {
+        assert!(!r.app.notice().contains(['\\', '/']));
+        q.borrow_mut().events.push(Event::PointerGone);
+        r.frame(Vec::new());
+        let out = q.borrow_mut().proof.take().unwrap();
+        r.capture_viewport(PANEL_SIZE, out, &folder.join("Floating Mixer.png"))
+            .unwrap();
+    }
+    let lane = format!("mix-lane-pan-{guide}");
+    click_in(&mut r, &q, &lane);
+    r.hit("volume-plot").unwrap();
+    assert_eq!(r.app.page, Page::Arrange);
+    if let Some(folder) = &captures {
+        assert!(!r.app.notice().contains(['\\', '/']));
+        r.screenshot(&folder.join("Guide pan.png")).unwrap();
+    }
+    push(&mut r, "menu-Window");
+    if let Some(folder) = &captures {
+        r.screenshot(&folder.join("Window menu.png")).unwrap();
+    }
+    crate::check::key(&mut r, egui::Key::Escape, Modifiers::NONE);
+    r.frame(Vec::new());
+    push(&mut r, "volume-bypass");
+    assert!(r.app.session.p.track(guide).unwrap().motion.pan.bypass);
+    click_in(&mut r, &q, "undo-Mixer");
+    assert!(!r.app.session.p.track(guide).unwrap().motion.pan.bypass);
+    assert_eq!(r.app.session.p.id, id);
+    assert!(!r.app.session.dirty() && !r.app.active());
 }
 
 #[test]

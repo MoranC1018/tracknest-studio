@@ -9,6 +9,12 @@ This Windows x64 development build needs hands-on review. **Build.json** records
 3. Close a child, then reopen it from **Window**. Save a layout, reset it, restore it and check focus and position. Remove a display and reopen the layout. Each panel needs a reachable title bar or a docked tab. Record simulated and real display changes separately.
 4. Close the main window with an unsaved mute change. Cancel once and verify the edit survives. Repeat with **Save first**, verify termination and reload the edited copy. Compare the untouched example hash.
 
+For a repeatable offscreen check, load the build environment and set `TRACKNEST_PANEL_VIEWS` to a new empty directory outside tracked source. Run the test below. Remove the environment variable afterwards. The test makes Side Street in the editor, reopens it, detaches Mixer, opens Pan on the Guide track, dismisses Window with Escape, bypasses the curve and undoes from Mixer. Four PNGs show the actual editor and child viewport. The Windows checks above still require native windows.
+
+```powershell
+cargo test --manifest-path app/Cargo.toml --offline --locked --lib automation_runs_from_the_first_kick
+```
+
 ## Opening earlier files
 
 The [compatibility suite](../app/tests/compatibility.rs) has an independent synthetic format 2 writer. The [desktop test](../app/src/compatibility_tests.rs) covers the launch handler, Cancel and Escape with an edited session still open. For the optional historical check, put copies of original generated examples from formats 2 through 13 in a separate directory. Set `TRACKNEST_OLD_EXAMPLES` to that directory for this process and run the following after loading the build environment.
