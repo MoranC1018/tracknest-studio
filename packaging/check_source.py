@@ -81,6 +81,21 @@ def inspect_blobs(objects):
                 scan(content.decode("utf-8"), f"object {oid[:9].decode()}")
 
 
+def review_base(event, base, head):
+    """A PR's target can advance independently of its proposed source."""
+    if event not in ("push", "pull_request"):
+        raise ValueError("Expected a push or an ordinary pull request")
+    if not all(re.fullmatch(r"[a-f0-9]{40}", oid) for oid in (base, head)):
+        raise ValueError("Invalid event commit IDs")
+    if git("rev-parse", "HEAD").decode().strip() != head:
+        raise ValueError("The checked out commit differs from the event head")
+    if event == "push" and base != "0" * 40:
+        git("merge-base", "--is-ancestor", base, head)
+        return base
+    target = "refs/remotes/origin/main" if event == "push" else base
+    return git("merge-base", target, head).decode().strip()
+
+
 def check(base, head):
     if not all(re.fullmatch(r"[a-f0-9]{40}", oid) for oid in (base, head)):
         raise ValueError("Supply the full previous and proposed commit IDs")
@@ -108,6 +123,11 @@ def check(base, head):
 
 if __name__ == "__main__":
     try:
-        check(*sys.argv[1:])
+        if len(sys.argv) == 5 and sys.argv[1] == "--review-base":
+            print(review_base(*sys.argv[2:]))
+        elif len(sys.argv) == 3:
+            check(*sys.argv[1:])
+        else:
+            raise ValueError("Provide the base and head for the source checkpoint")
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"Source checkpoint failed: {error}")

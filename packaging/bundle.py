@@ -1206,6 +1206,25 @@ def verify_masters(proof, report):
             "loudness_tolerance_lu": 0.2, "true_peak_tolerance_db": 0.3}
 
 
+# A green test count alone would miss deletion or accidental skipping of a
+# migration regression. Require these release-critical cases in each profile.
+PROJECT_CHECKS = frozenset({
+    "older_embedded_media_keeps_linkage_and_absolute_locks_across_save_as_move_and_export",
+    "future_formats_are_refused_before_manifest_decode_or_replacement",
+    "studio::compatibility_tests::future_open_cancel_keeps_the_session_path_undo_and_file_intact",
+    "legacy_open_save_as_is_non_destructive",
+    "portable_groups_audio_anchors_and_deep_copy",
+    "stale_saves_recoveries_and_deleted_originals_are_protected",
+    "sends_settings_and_tail_survive_undo_reopen_and_print_once",
+})
+
+
+def check_project_tests(tests, profile):
+    missing = PROJECT_CHECKS.difference(tests)
+    if missing:
+        raise ValueError(f"Missing {profile} compatibility checks: {', '.join(sorted(missing))}")
+
+
 def test_inventory(tag, commit, executable, log_directory):
     records = {}
     counts = {}
@@ -1218,6 +1237,8 @@ def test_inventory(tag, commit, executable, log_directory):
             totals = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored;", body, re.MULTILINE)
             if not tests or len(tests) != sum(int(t[0]) for t in totals) or "FAILED" in body:
                 raise ValueError(f"Incomplete test record in {log.name}")
+            if component == "app":
+                check_project_tests(tests, profile)
             records[f"{profile}-{component}"] = tests
             counts[profile] += len(tests)
     if counts["debug"] != counts["release"]:
@@ -1555,8 +1576,8 @@ def package(cli, root, extracted):
     archive(proof, evidence)
     run("git", "archive", "--format=zip", "--prefix=Tracknest/", "--output="+str(source),
         "HEAD", "app", "core", "bank", "mixer", "packaging", "README.md", "CHANGELOG.md",
-        "docs/Guide.md","docs/Third-party.md","docs/Architecture.md","docs/Validation.md","docs/Workflows.md",
-        "dev.ps1", ".gitignore", ".gitattributes", "AGENTS.md", "docs/Development.md", ".githooks")
+        "dev.ps1", ".gitignore", ".gitattributes", "AGENTS.md", "docs", ".githooks",
+        ".github/workflows/checkpoint.yml")
     extracted.mkdir()
     for z in [binary, source, evidence]:
         with zipfile.ZipFile(z) as handle:

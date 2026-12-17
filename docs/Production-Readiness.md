@@ -16,7 +16,7 @@
 | Version and recovery safety | Incomplete | [Storage](../app/tests/storage.rs), [format migration](../app/tests/compatibility.rs) and [Cancel](../app/src/compatibility_tests.rs). Verify historical examples against saved copies. Repeat the file picker and refusal check in Windows. |
 | Delivery | Present | [Masters, stems and separate blocks](../app/tests/production.rs), [time selections](../app/src/excerpt_gate.rs). Inspect WAV and FLAC samples, aligned stems, tails, cancellation and clipping. |
 | Feature wiki and help | Incomplete | [Guide](Guide.md) and [workflows](Workflows.md). Index each shipped UI label, verify links and examples, and reach the same information via Help. |
-| Development reviews | Incomplete | [Windows workflow](../.github/workflows/checkpoint.yml). Compare exact push and pull request revisions with the source gate and verify both Windows results. |
+| Development reviews | Incomplete | [Windows workflow](../.github/workflows/checkpoint.yml), [gate regressions](../packaging/test_checkpoint.py) and [packaging](../packaging/bundle.py). Record separate exact-head push and pull request results for every proposed revision. |
 | First-use and listening | Incomplete | Use [the hands-on procedure](Validation.md). Build an editable vocal-led arrangement and a contrasting beat-led song. Compare equal-loudness backing and full mix, document remaining audible differences and get listener review. Keep private music and results outside this repository. |
 
 ## Candidate record

@@ -125,6 +125,42 @@ class SourceCheck(unittest.TestCase):
         self.assertIn(expected, log)
         return log
 
+    def hosted_base(self, event, base, head):
+        return subprocess.run(
+            [sys.executable, "-B", str(CHECK), "--review-base", event, base, head],
+            cwd=self.root, env=self.env, text=True, capture_output=True,
+        )
+
+    def test_review_range_for_new_and_existing_development_pushes(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        self.write("README.md", "Song controls\n")
+        previous = self.commit("Describe transport")
+        self.write("README.md", "Song and mix controls\n")
+        tip = self.commit("Describe mixing")
+        for before, expected in [("0"*40, self.base), (previous, previous)]:
+            run = self.hosted_base("push", before, tip)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(run.stdout.strip(), expected)
+        self.assertNotEqual(self.hosted_base("push", self.base, previous).returncode, 0)
+
+    def test_review_a_branch_tip_against_a_diverged_pr_target(self):
+        self.write("README.md", "Song controls\n")
+        target = self.commit("Improve instructions")
+        self.git("switch", "-q", "-c", "dev/mix", self.base)
+        self.write("CHANGELOG.md", "Mix controls\n")
+        tip = self.commit("Describe the mixer")
+        run = self.hosted_base("pull_request", target, tip)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), self.base)
+        for event in ["push", "pull_request_target"]:
+            self.assertNotEqual(self.hosted_base(event, target, tip).returncode, 0)
+
+    def test_package_requires_the_named_compatibility_passes(self):
+        for missing in bundle.PROJECT_CHECKS:
+            with self.assertRaisesRegex(ValueError, "compatibility"):
+                bundle.check_project_tests(bundle.PROJECT_CHECKS - {missing}, "release")
+        bundle.check_project_tests(bundle.PROJECT_CHECKS, "debug")
+
     def test_clean_assisted_commit(self):
         self.write("README.md", "Project guide\n")
         self.commit("Explain playback\n\nCo-authored-by: Tracknest Development "
