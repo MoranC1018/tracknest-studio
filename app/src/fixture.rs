@@ -194,11 +194,9 @@ pub fn ode() -> Result<Project> {
 
 #[cfg(test)]
 mod verse_checks {
-    use super::*;
     #[test]
     fn shared_verse_then_independent_fork_bounce_and_export() {
-        let dir = std::env::temp_dir().join(format!("Tracknest-verses-{}", Project::new().id));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("verses");
         let result = crate::accept::verses(&dir).unwrap();
         assert_eq!(result["a_hits"], 3);
         assert_eq!(result["b_hits"], 4);

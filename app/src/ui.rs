@@ -211,6 +211,13 @@ impl Studio {
             self.page = Page::Export
         }
         ui.separator();
+        let find = ui.button("Find a command    Ctrl+K");
+        self.mark("file-find", find.rect);
+        if find.clicked() {
+            ui.close_menu();
+            self.begin_find(ui.ctx())
+        }
+        ui.separator();
         hint(ui, "Session name");
         let mut name = self.session.p.name.clone();
         if ui.text_edit_singleline(&mut name).changed() {
@@ -258,6 +265,18 @@ impl Studio {
                 self.drag = None;
                 self.grid.gesture = None
             }
+        }
+        ui.separator();
+        let wide = ui.ctx().screen_rect().width() > 1120.;
+        let find = ui
+            .add_enabled(
+                !self.recording(),
+                Button::new(if wide { "Find    Ctrl+K" } else { "Find" }),
+            )
+            .on_hover_text("Find a command by name or task    Ctrl+K");
+        self.mark("find-open", find.rect);
+        if find.clicked() {
+            self.begin_find(ui.ctx())
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
@@ -409,10 +428,7 @@ impl Studio {
         if b.on_hover_text("Prepare a take in Create. The mic remains off.")
             .clicked()
         {
-            self.punch = None;
-            self.page = Page::Create;
-            self.focus = 0;
-            self.grid.gesture = None
+            self.prepare_vocal()
         }
         ui.separator();
         ui.label(
@@ -430,18 +446,28 @@ impl Studio {
             );
         }
         ui.separator();
-        let mut bpm = self.session.p.bpm(tick);
+        let displayed = self.session.p.bpm(tick);
+        let mut bpm = displayed;
         if self.scope() == 0 {
             let t = ui.add(
                 DragValue::new(&mut bpm)
                     .range(20.0..=400.)
                     .speed(0.1)
                     .max_decimals(2)
+                    .update_while_editing(false)
                     .suffix(" BPM"),
             );
-            if t.on_hover_text("Change or insert a song tempo point at the playhead")
-                .changed()
-            {
+            self.mark("song-tempo", t.rect);
+            if std::mem::take(&mut self.focus_tempo) {
+                t.request_focus();
+            }
+            if t.has_focus() {
+                self.mark("tempo-focused", t.rect)
+            }
+            t.on_hover_text("Change or insert a song tempo point at the playhead");
+            // The inner text editor also reports a change on each keystroke.
+            // Insert a point only when the numeric value itself has committed.
+            if displayed != bpm {
                 self.apply(Command::Tempo {
                     at: tick,
                     bpm: (bpm * 1000.).round() as u32,
@@ -499,6 +525,11 @@ impl Studio {
         if self.busy() {
             return;
         }
+        // Escape clears egui's focus before this frame. Leave the event for
+        // the field that had focus, without clearing the timeline selection.
+        if self.had_edit_focus && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            return;
+        }
         // Buttons use focus too. Route command shortcuts to the project
         // unless a text editor owns undo, including the field in DragValue.
         if let Some(id) = ctx.memory(|m| m.focused()) {
@@ -508,6 +539,10 @@ impl Studio {
             {
                 return;
             }
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::K)) {
+            self.begin_find(ctx);
+            return;
         }
         let down = |key| ctx.input(|i| i.key_pressed(key));
         if down(Key::Escape) {
@@ -679,6 +714,21 @@ impl Studio {
         }
     }
     pub(super) fn frame(&mut self, ctx: &Context) {
+        // A confirmation or dismissal applies once per physical press.
+        // A held Enter must not activate the page underneath a closed dialog.
+        ctx.input_mut(|input| {
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: Key::Enter | Key::Escape,
+                        repeat: true,
+                        pressed: true,
+                        ..
+                    }
+                )
+            })
+        });
         self.hits.clear();
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.session.begin_gesture()
@@ -714,13 +764,15 @@ impl Studio {
             }
             return;
         }
-        self.keys(ctx);
+        if self.finder.is_none() {
+            self.keys(ctx);
+        }
         let title = format!("{}  |  Tracknest", self.session_title());
         if self.last_title != title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.last_title = title;
         }
-        let enabled = !self.busy() && self.intent.is_none();
+        let enabled = !self.busy() && self.intent.is_none() && self.finder.is_none();
         if enabled && !self.recording() {
             let dropped = ctx.input(|i| {
                 i.raw
@@ -836,7 +888,10 @@ impl Studio {
                 }
             });
         self.overlays(ctx);
-        self.had_keyboard_focus = ctx.memory(|m| m.focused().is_some());
+        self.finder_panel(ctx);
+        let focus = ctx.memory(|m| m.focused());
+        self.had_keyboard_focus = focus.is_some();
+        self.had_edit_focus = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
         if ctx.input(|i| !i.pointer.any_down()) {
             self.session.end_gesture();
             self.drag = None;

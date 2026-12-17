@@ -323,8 +323,13 @@ mod wav_page_tests {
     use super::*;
     use std::fs;
 
-    fn wav(channels: u16, bits: u16, float: bool) -> (std::path::PathBuf, Asset) {
-        let name = std::env::temp_dir().join(format!("Tracknest-source-{}.wav", Project::new().id));
+    fn wav(
+        dir: &std::path::Path,
+        channels: u16,
+        bits: u16,
+        float: bool,
+    ) -> (std::path::PathBuf, Asset) {
+        let name = dir.join("Source.wav");
         let mut writer = hound::WavWriter::create(
             &name,
             hound::WavSpec {
@@ -374,7 +379,8 @@ mod wav_page_tests {
             (4, 32, false),
             (2, 32, true),
         ] {
-            let (path, expected) = wav(channels, bits, float);
+            let dir = crate::scratch::dir("source");
+            let (path, expected) = wav(&dir, channels, bits, float);
             let bytes = std::fs::read(&path).unwrap();
             let asset = Asset::wav(&path).unwrap();
             assert_eq!(asset.hash().unwrap(), expected.hash().unwrap());
@@ -418,7 +424,8 @@ mod wav_page_tests {
 
     #[test]
     fn cancelled_truncated_and_nonfinite_wav_inputs_are_rejected() {
-        let (path, _) = wav(2, 32, true);
+        let dir = crate::scratch::dir("corrupt");
+        let (path, _) = wav(&dir, 2, 32, true);
         let mut bytes = fs::read(&path).unwrap();
         assert!(Asset::wav_checked(&path, &AtomicBool::new(true))
             .err()

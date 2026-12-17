@@ -697,8 +697,7 @@ mod safety {
 
     #[test]
     fn tracknest_projects_cannot_overwrite_legacy_files_or_an_unrelated_backup() {
-        let dir = std::env::temp_dir().join(format!("Tracknest-safety-{}", Project::new().id));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("safety");
         let doc = dir.join("Song.nest");
         let p = Project::new();
         save(&p, &doc).unwrap();

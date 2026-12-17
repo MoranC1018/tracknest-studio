@@ -70,6 +70,8 @@ Any track with volume points, including a bypassed lane or a track in an unplace
 
 ## Editing and future integration
 
+The command finder stores only view state. Its local catalog maps tasks, aliases and shortcut hints to controller actions. A cached vocabulary has no project names or media. A search resolves the current selection, group scope, input type and available history, then checks prerequisites again at activation. Project edits use the existing command, transaction and undo paths. Search never opens an input stream. The recording, rescue, confirmation, worker and comp views retain priority. Export choices open the corresponding settings and file actions keep the normal Windows chooser. The catalog does not expose a new external API or grant a capability.
+
 The GUI issues typed Rust commands and trusted compound transactions. Version 1 requests in `app/src/commands.rs` include the project ID, expected revision, request ID and typed command. The host supplies its own view or edit grant. The controller validates successful edits before replacing the working graph. It rejects stale requests, conflicting retries and payloads above 1 MiB. Up to 64 receipts make retries idempotent. Up to 64 undo checkpoints retain the prior graph and shared source handles. A mouse gesture produces one checkpoint.
 
 An external adapter would require an explicit user opt-in, project-lifetime tokens, scoped file and source grants, bounded parsing, redaction and audit events. Capture and overwrite confirmation stay in the foreground desktop. A future MCP adapter can use local standard I/O. The current edit surface cannot itself start recording, publish, listen on a port or supply file paths.

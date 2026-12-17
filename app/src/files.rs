@@ -924,8 +924,7 @@ mod format_checks {
             let t = p.add_track(0, name).unwrap();
             p.place(t, b, 0).unwrap();
         }
-        let dir = std::env::temp_dir().join(format!("Tracknest-midi-blocks-{}", p.id));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("midi-blocks");
         let path = dir.join("Song.mid");
         formats::write_midi(&p, &path).unwrap();
         let mut rig = crate::check::Rig::new(1280., 770.);
@@ -978,11 +977,7 @@ mod format_checks {
     #[test]
     fn save_after_undo_marks_the_restored_content_clean_and_keeps_redo() {
         let mut rig = crate::check::Rig::new(1200., 720.);
-        let dir = std::env::temp_dir().join(format!(
-            "Tracknest-save-after-undo-{}",
-            rig.app.session.p.id
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("save-after-undo");
         let path = dir.join("Vocal project.nest");
         rig.app.path = Some(path.clone());
         rig.app
@@ -1393,8 +1388,7 @@ mod leave_tests {
     }
     #[test]
     fn preserve_dotted_names_and_refuse_an_unconfirmed_collision() {
-        let dir = std::env::temp_dir().join(format!("Tracknest-names-{}", Project::new().id));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("names");
         let dotted = dir.join("Song.2");
         let target = dir.join("Song.2.nest");
         assert_eq!(
@@ -1409,7 +1403,7 @@ mod leave_tests {
     }
     #[test]
     fn cancelled_or_conflicting_save_never_resumes_the_previous_action() {
-        let (mut r, path) = current(Intent::New);
+        let (_temp, mut r, path) = current(Intent::New);
         let before = std::fs::read(&path).unwrap();
         let original_id = r.app.session.p.id;
         for choice in [chosen_path(None, "nest"), Err("File name conflict".into())] {
@@ -1426,7 +1420,7 @@ mod leave_tests {
 
     #[test]
     fn a_newer_edit_after_the_worker_snapshot_keeps_the_window_open() {
-        let (mut r, path) = current(Intent::Close);
+        let (_temp, mut r, path) = current(Intent::Close);
         r.app.intent = None;
         r.app
             .write_session(path.clone(), SavePurpose::Manual(Some(Intent::Close)));
@@ -1441,10 +1435,9 @@ mod leave_tests {
         assert_eq!(storage::open(&path).unwrap().name, "Keep this take");
     }
 
-    fn current(intent: Intent) -> (Rig, PathBuf) {
+    fn current(intent: Intent) -> (crate::scratch::Scratch, Rig, PathBuf) {
         let mut r = Rig::new(980., 640.);
-        let dir = std::env::temp_dir().join(format!("Tracknest-leave-{}", r.app.session.p.id));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("leave");
         let path = dir.join("My chorus 2.nest");
         storage::save(&r.app.session.p, &path).unwrap();
         r.app.path = Some(path.clone());
@@ -1457,7 +1450,7 @@ mod leave_tests {
             r.frame(vec![]);
         }
         assert!(r.app.intent.is_some() && !r.app.active());
-        (r, path)
+        (dir, r, path)
     }
 
     fn save_first(r: &mut Rig) {
@@ -1473,7 +1466,7 @@ mod leave_tests {
     #[test]
     fn save_first_finishes_the_requested_new_session_or_close_only_after_verification() {
         for intent in [Intent::New, Intent::Close] {
-            let (mut r, path) = current(intent);
+            let (_temp, mut r, path) = current(intent);
             let before = r.app.session.p.id;
             save_first(&mut r);
             let saved = storage::open(&path).unwrap();
@@ -1498,7 +1491,7 @@ mod leave_tests {
 
     #[test]
     fn escape_keeps_the_current_take_without_writing_or_discarding_it() {
-        let (mut r, path) = current(Intent::Close);
+        let (_temp, mut r, path) = current(Intent::Close);
         let original = std::fs::read(&path).unwrap();
         r.frame(vec![Event::Key {
             key: Key::Escape,
@@ -1515,7 +1508,7 @@ mod leave_tests {
 
     #[test]
     fn a_stale_save_must_never_continue_or_destroy_the_other_window() {
-        let (mut r, path) = current(Intent::Close);
+        let (_temp, mut r, path) = current(Intent::Close);
         let mut other = storage::open(&path).unwrap();
         other.name = "Other window".into();
         storage::save(&other, &path).unwrap();
@@ -1531,7 +1524,7 @@ mod leave_tests {
 
     #[test]
     fn a_manual_save_queued_behind_autosave_keeps_the_latest_draft() {
-        let (mut r, path) = current(Intent::Close);
+        let (_temp, mut r, path) = current(Intent::Close);
         r.app.intent = None;
         r.app.silent = false;
         r.app.save(false, true);

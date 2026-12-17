@@ -1,17 +1,41 @@
 use std::fs;
-use std::path::PathBuf;
+
 use std::sync::atomic::AtomicBool;
 use tracknest::{commands::*, project::*, song, storage::*};
 
-fn dir(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "Tracknest-{name}-{}-{}",
-        std::process::id(),
-        Project::new().id
-    ));
-    fs::create_dir_all(&path).unwrap();
-    path
+#[path = "../src/scratch.rs"]
+mod scratch;
+use scratch::{dir, Scratch};
+mod scratch_contract {
+    use super::*;
+
+    #[test]
+    fn only_the_finished_tests_own_outputs_are_reclaimed() {
+        let root = dir("scratch-contract");
+        let old = root.join("untouched");
+        fs::create_dir(&old).unwrap();
+        let existing = old.join("earlier.wav");
+        fs::write(&existing, b"earlier").unwrap();
+        assert!(Scratch::claim(old).is_err());
+
+        let completed = root.join("pass");
+        {
+            let temp = Scratch::claim(completed.clone()).unwrap();
+            fs::write(temp.join("generated.wav"), b"new").unwrap();
+        }
+        assert!(!completed.exists());
+        let failed = root.join("failure");
+        let result = std::panic::catch_unwind(|| {
+            let temp = Scratch::claim(failed.clone()).unwrap();
+            fs::write(temp.join("evidence"), b"keep").unwrap();
+            panic!("simulate a failing test");
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(failed.join("evidence")).unwrap(), b"keep");
+        assert_eq!(fs::read(existing).unwrap(), b"earlier");
+    }
 }
+
 fn vocal() -> (Session, Id, Id) {
     let mut s = Session::new();
     let id = s
@@ -87,7 +111,8 @@ fn portable_groups_audio_anchors_and_deep_copy() {
 #[test]
 fn save_backup_cancel_and_damaged_sources() {
     let (mut s, _, _) = vocal();
-    let file = dir("save").join("A.nest");
+    let temp = dir("save");
+    let file = temp.join("A.nest");
     save(&s.p, &file).unwrap();
     let original = fs::read(&file).unwrap();
     s.apply(Command::Name("Changed".into())).unwrap();
@@ -135,7 +160,8 @@ fn legacy_open_save_as_is_non_destructive() {
 }
 #[test]
 fn wav_stereo_and_invalid_input() {
-    let path = dir("wave").join("two.wav");
+    let temp = dir("wave");
+    let path = temp.join("two.wav");
     let mut w = hound::WavWriter::create(
         &path,
         hound::WavSpec {
@@ -195,7 +221,8 @@ fn conversion_keeps_untriggered_hums_and_chops_without_playing_them() {
     old.parts[0].source[1] = Some(song::Clip::new(vec![0.13; 8000], 8000));
     old.parts[0].source[2] = Some(song::Clip::new(vec![0.23; 8000], 8000));
     old.parts[0].chop = Some(song::Clip::new(vec![0.33; 8000], 8000));
-    let legacy = dir("unplaced-legacy").join("Original.looproom");
+    let temp = dir("unplaced-legacy");
+    let legacy = temp.join("Original.looproom");
     let bytes = old.encode().unwrap();
     fs::write(&legacy, &bytes).unwrap();
     let p = open(&legacy).unwrap();
@@ -212,7 +239,8 @@ fn conversion_keeps_untriggered_hums_and_chops_without_playing_them() {
             && p.tracks[2].clips.is_empty()
             && p.tracks[4].clips.is_empty()
     );
-    let doc = dir("unused").join("Keep.nest");
+    let temp = dir("unused");
+    let doc = temp.join("Keep.nest");
     save(&p, &doc).unwrap();
     let reopened = open(&doc).unwrap();
     assert_eq!(reopened.blocks, p.blocks);
@@ -280,7 +308,8 @@ fn stale_saves_recoveries_and_deleted_originals_are_protected() {
 }
 #[test]
 fn concurrent_new_saves_never_replace_another_project() {
-    let doc = std::sync::Arc::new(dir("parallel").join("Same name.nest"));
+    let temp = dir("parallel");
+    let doc = std::sync::Arc::new(temp.join("Same name.nest"));
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
     let jobs = (0..4)
         .map(|i| {
@@ -307,7 +336,8 @@ fn concurrent_new_saves_never_replace_another_project() {
 fn indexed_audio_is_read_only_until_closed_and_still_allows_safe_save() {
     use std::os::windows::fs::OpenOptionsExt;
     let (s, _, _) = vocal();
-    let doc = dir("readonly").join("Held.nest");
+    let temp = dir("readonly");
+    let doc = temp.join("Held.nest");
     save(&s.p, &doc).unwrap();
     let mut loaded = open(&doc).unwrap();
     let prior = fs::read(&doc).unwrap();
@@ -333,7 +363,8 @@ fn indexed_audio_is_read_only_until_closed_and_still_allows_safe_save() {
 
 #[test]
 fn opened_session_can_autosave_after_a_prior_clean_save_and_reopen() {
-    let doc = dir("rolling").join("Autosave.nest");
+    let temp = dir("rolling");
+    let doc = temp.join("Autosave.nest");
     let mut s = Session::new();
     save(&s.p, &doc).unwrap();
     let auto = autosave_path(&doc);
@@ -391,7 +422,8 @@ fn regrouping_inside_a_repeated_verse_preserves_each_dry_take_sample() {
     verify(&s.p, &subpath);
     assert!(s.redo());
     verify(&s.p, &path);
-    let doc = dir("regroup").join("Refrain.nest");
+    let temp = dir("regroup");
+    let doc = temp.join("Refrain.nest");
     save(&s.p, &doc).unwrap();
     let reopened = open(&doc).unwrap();
     verify(&reopened, &path);

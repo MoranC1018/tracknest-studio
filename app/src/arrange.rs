@@ -453,14 +453,7 @@ impl Studio {
                 let new = ui.button("+ Track");
                 self.mark("new-track", new.rect);
                 if new.clicked() {
-                    let n = self.session.p.tracks_in(scope).unwrap_or_default().len();
-                    if let Some(t) = self.apply(Command::Track {
-                        scope,
-                        name: format!("Track {}", n + 1),
-                    }) {
-                        self.view.track = t;
-                        self.view.reveal = Some(t);
-                    }
+                    self.new_track();
                 }
                 let fit = ui.button("Fit");
                 self.mark("fit", fit.rect);
@@ -1107,11 +1100,7 @@ impl Studio {
                 if button.clicked() {
                     match key {
                         "blank-record" => {
-                            self.punch = None;
-                            self.page = Page::Create;
-                            self.focus = 0;
-                            self.grid.gesture = None;
-                            self.tell("Prepare your input. The microphone stays off until Start recording.");
+                            self.prepare_vocal();
                         }
                         "blank-pattern" => self.new_pattern(),
                         _ => self.pick_audio(),

@@ -560,8 +560,7 @@ mod tests {
 
     #[test]
     fn blank_to_three_sections_keeps_take_recurrence_and_independent_ending() {
-        let dir = std::env::temp_dir().join(format!("Tracknest-sections-{}", Project::new().id));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("sections");
         let result = arrange(&dir).unwrap();
         assert_eq!(result["guide_notes"], 8);
         assert_eq!(result["theme_uses"], 3);

@@ -4,6 +4,23 @@
 
 Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
 
+### Find a command
+
+Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K outside a text field. Type a task or shortcut. Up and Down move through results. Tab moves forward and Shift+Tab moves back. Click a result or press Enter. Esc closes Find. Gold text explains what to select first.
+
+| Try typing | What happens |
+| --- | --- |
+| `record a vocal` | Opens input setup with the mic off. Choose the source and start the take yourself |
+| `hum to notes` | Turns the selected recording into an editable melody. The dry recording stays in Blocks |
+| `fix clicks` or `room noise` | Opens Repair or Noise without applying an edit |
+| `swap left and right` | Opens Channel mix for a stereo recording. Choose Swap L/R to apply it |
+| `tempo` | Stops playback and selects the song BPM at the playhead. Type a value and press Enter to apply. Esc cancels. Return from a group first |
+| `copy` | With one placement selected, choose Linked Copy or Deep Copy. Shift+Enter on Deep Copy replaces the selected placement with the independent one on a new track |
+| `bus` or `volume automation` | Opens mixer routing or a track volume lane |
+| `stems` or `export MIDI` | Opens the corresponding export settings. Review them before choosing a destination |
+
+Try **Examples/Opening phrase.nest**. The first two sections share the same recorded line and four-note pattern. The ending has independent edits and changes to 80 BPM. Its pattern plays for three seconds while the recording still takes two and a half. The source is a generated guide to the opening of Beethoven’s *Ode to Joy*.
+
 ### Import a recording
 
 Use **Import audio**, Ctrl+I or a file drop. Imported sounds appear in **Blocks**. Select a sound, trim the region in **Create** and choose **Place at cursor** or drag it to a track. If a file in a batch fails, the song keeps its previous state. A successful batch is one undo step.
@@ -248,4 +265,4 @@ For optional Windows integration, keep the unzipped folder in a permanent locati
 
 ## Shortcuts
 
-Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles the volume lane. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.
+Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles the volume lane. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.

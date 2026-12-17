@@ -723,8 +723,7 @@ mod lossless_tests {
         // One short block, one full block, a one-sample final block and frame number 128.
         for (len, tail) in [(13, 0), (4096, 0), (4097, 0), (4096 * 128 + 137, 73)] {
             let p = short_mix(len);
-            let folder = std::env::temp_dir().join(format!("Tracknest-lossless-{}", p.id));
-            fs::create_dir_all(&folder).unwrap();
+            let folder = crate::scratch::dir("lossless");
             let wav = folder.join("Mix.wav");
             let flac = folder.join("Mix.flac");
             let a = export(&p, &wav, Output::Master, tail, &cancel).unwrap();
@@ -806,8 +805,7 @@ mod lossless_tests {
     #[test]
     fn cancelled_and_overloaded_flac_leave_the_destination_alone() {
         let mut p = short_mix(32769);
-        let folder = std::env::temp_dir().join(format!("Tracknest-keep-master-{}", p.id));
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::scratch::dir("keep-master");
         let dest = folder.join("Preserved.flac");
         fs::write(&dest, b"previous version").unwrap();
         assert!(export(&p, &dest, Output::Flac, 0, &AtomicBool::new(true))

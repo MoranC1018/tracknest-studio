@@ -2,7 +2,7 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc18**
+**Windows x64 development source · 0.2.0-rc19**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
@@ -36,6 +36,8 @@ Try **Examples/Quiet Interval.nest** to fix a click. Open **Original with clicks
 To reduce steady hiss or hum, open **Examples/Room Light.nest** and double-click **Untouched room take**. In **Noise**, sample the first 0.300 seconds on the right input. Select a longer phrase and compare **Original**, **Reduced** and **Removed**. If you hear the melody in **Removed**, lower **Depth** before applying.
 
 Try **Examples/Ribbon Choir.nest** in **Mixer → Routing**. The two recorded parts share **Voices**. That bus joins the piano in **Ensemble**. Move one fader to balance them against the drums. For a new song, choose **+ Bus** and add the channels you want to control together. **Aligned stems** includes the combined sound. **Tracks before buses** keeps each track separate for remixing.
+
+Press **Ctrl+K** or choose **Find**. Try `record a vocal`, `fix clicks`, `tempo` or `export stems`. Use Up and Down to choose a result and Enter to open it. Try **Examples/Opening phrase.nest** to compare two linked repeats with an independent ending.
 
 ## Audio and project formats
 

@@ -514,6 +514,21 @@ impl Studio {
             );
         }
     }
+    pub(super) fn choose_delivery(&mut self, mode: ExportKind) {
+        if mode == self.render_mode {
+            return;
+        }
+        self.render_mode = mode;
+        self.delivery.include_muted = false;
+        let folder = match mode {
+            ExportKind::Audio(Output::Stems) => "Stems",
+            ExportKind::Audio(Output::TrackFeeds) => "Track feeds",
+            ExportKind::Audio(Output::Blocks) => "Blocks",
+            ExportKind::Audio(Output::Explode) => "Constituents",
+            _ => return,
+        };
+        self.folder_name = folder.to_string();
+    }
     pub(super) fn export_panel(&mut self, ui: &mut Ui) {
         let routed = !self.session.p.buses().is_empty();
         if !routed && self.render_mode == ExportKind::Audio(Output::TrackFeeds) {
@@ -533,15 +548,15 @@ impl Studio {
                 cols[0].vertical(|ui|{
                     ui.spacing_mut().item_spacing.y=if ui.available_height() < 510. { 3. } else { 5. };
                     overline(ui,"STEREO MASTER");
-                    for (key,mode,label,help,folder) in [
-                        ("wav",ExportKind::Audio(Output::Master),"WAV · 24-bit","Dithered stereo mix. Clipping stops export.",""),
-                        ("flac",ExportKind::Audio(Output::Flac),"FLAC · 24-bit","The same samples as 24-bit WAV, compressed losslessly.",""),
-                        ("float",ExportKind::Audio(Output::Float),"WAV · 32-bit float","Full precision for further mastering.",""),
-                        ("stems",ExportKind::Audio(Output::Stems),"Aligned stems",if routed{"Direct tracks, final buses and one wet return."}else{"One post-fader file per track plus one shared return."},"Stems"),
-                        ("feeds",ExportKind::Audio(Output::TrackFeeds),"Tracks before buses","One file per track for remixing. Includes a reference return.","Track feeds"),
-                        ("blocks",ExportKind::Audio(Output::Blocks),"Blocks and groups","Trim each placement. Keep groups together.","Blocks"),
-                        ("parts",ExportKind::Audio(Output::Explode),"Constituent blocks","Expand groups into individual clips.","Constituents"),
-                        ("midi",ExportKind::Midi,"MIDI","Instrument notes, velocities and song tempo.","")
+                    for (key,mode,label,help) in [
+                        ("wav",ExportKind::Audio(Output::Master),"WAV · 24-bit","Dithered stereo mix. Clipping stops export."),
+                        ("flac",ExportKind::Audio(Output::Flac),"FLAC · 24-bit","The same samples as 24-bit WAV, compressed losslessly."),
+                        ("float",ExportKind::Audio(Output::Float),"WAV · 32-bit float","Full precision for further mastering."),
+                        ("stems",ExportKind::Audio(Output::Stems),"Aligned stems",if routed{"Direct tracks, final buses and one wet return."}else{"One post-fader file per track plus one shared return."}),
+                        ("feeds",ExportKind::Audio(Output::TrackFeeds),"Tracks before buses","One file per track for remixing. Includes a reference return."),
+                        ("blocks",ExportKind::Audio(Output::Blocks),"Blocks and groups","Trim each placement. Keep groups together."),
+                        ("parts",ExportKind::Audio(Output::Explode),"Constituent blocks","Expand groups into individual clips."),
+                        ("midi",ExportKind::Midi,"MIDI","Instrument notes, velocities and song tempo."),
                     ] {
                         if key=="feeds" && !routed {continue;}
                         if key=="stems" || key=="midi" {
@@ -549,12 +564,9 @@ impl Studio {
                             ui.separator();
                             overline(ui,if key=="stems" {"SEPARATE AUDIO"} else {"NOTES"});
                         }
-                        let choice=ui.radio_value(&mut self.render_mode,mode,RichText::new(label).strong());
+                        let choice=ui.radio(self.render_mode==mode,RichText::new(label).strong());
                         self.mark(format!("export-{key}"),choice.rect);
-                        if choice.changed(){
-                            self.delivery.include_muted=false;
-                            if !folder.is_empty(){self.folder_name=folder.to_string();}
-                        }
+                        if choice.clicked(){self.choose_delivery(mode)}
                         hint(ui,help);
                     }
                 });

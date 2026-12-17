@@ -17,6 +17,48 @@ fn stats(mut v: Vec<f64>) -> Value {
     v.sort_by(f64::total_cmp);
     json!({"n":v.len(),"median_ms":v[v.len()/2],"p95_ms":v[(v.len()*95).div_ceil(100)-1],"max_ms":v.last().unwrap()})
 }
+
+fn timed_search(r: &mut Rig) -> Value {
+    use eframe::egui::{Event, Key, Modifiers};
+    let key = |r: &mut Rig, key: Key, modifiers: Modifiers| {
+        for pressed in [true, false] {
+            r.frame(vec![Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            }]);
+        }
+    };
+    let revision = r.app.session.rev;
+    let mut opening = Vec::with_capacity(25);
+    let mut filtering = Vec::with_capacity(25);
+    // Include both event frames for Ctrl+K. Each filter includes the text
+    // event, the updated result list and a second complete draw.
+    for i in 0..25 {
+        let start = Instant::now();
+        key(r, Key::K, Modifiers::COMMAND);
+        opening.push(ms(start));
+        r.hit("find-focused").unwrap();
+        let (term, target) = [
+            ("automation volume", "volume"),
+            ("copy", "linked"),
+            ("add bus", "add-bus"),
+            ("stems", "stems"),
+        ][i % 4];
+        let start = Instant::now();
+        r.frame(vec![Event::Text(term.into())]);
+        r.frame(vec![]);
+        filtering.push(ms(start));
+        r.hit(&format!("find-highlight-{target}")).unwrap();
+        key(r, Key::Escape, Modifiers::NONE);
+        assert!(r.hit("find-input").is_err() && !r.app.active());
+    }
+    assert_eq!(r.app.session.rev, revision);
+    json!({"first_open_ms":opening.remove(0),"first_filter_ms":filtering.remove(0),"open":stats(opening),"filter":stats(filtering),"events_per_observation":2})
+}
+
 fn dense(bars: u64) -> Project {
     let mut p = Project::new();
     p.master_db = -18.;
@@ -213,6 +255,7 @@ fn song_workload() {
         times.push(ms(t));
     }
     let edits = stats(times);
+    let command_search = timed_search(&mut r);
     let input = root.join("Ten minutes.wav");
     let mut writer = hound::WavWriter::create(
         &input,
@@ -273,7 +316,7 @@ fn song_workload() {
         "five_buses":bus_metrics,"lane_one_bar":short_levels,"lane_sixty_four_bars":long_levels,"lane_egui_frame":lane_layout,
         "points_per_root":LIMIT,"points_per_nested_track":BAR+1,
         "one_bar":short,"sixty_four_bars":nested,"eight_tracks_nested_depth":2,"root_clips":512,"egui_frame":layout,
-        "project_edit_and_frame":edits,"long_stereo_frames":frames,"long_read_and_overview_ms":load,"peak_zoom":zoom,
+        "project_edit_and_frame":edits,"command_search":command_search,"long_stereo_frames":frames,"long_read_and_overview_ms":load,"peak_zoom":zoom,
         "portable_save_ms":save,"open_validate_ms":open,"seek_forward_10s_ms":seek});
     println!("WORKLOAD {report}");
     drop(stream);

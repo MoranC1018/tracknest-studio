@@ -40,6 +40,11 @@ mod editor;
 mod export_controls;
 #[path = "files.rs"]
 mod files;
+#[path = "find.rs"]
+mod find;
+#[cfg(test)]
+#[path = "find_tests.rs"]
+mod find_tests;
 #[path = "punch_ui.rs"]
 mod punch_ui;
 #[path = "recording.rs"]
@@ -285,6 +290,8 @@ enum Outcome {
     Relink(String, Asset),
 }
 pub struct Studio {
+    finder: Option<find::Finder>,
+    focus_tempo: bool,
     header_mark: Option<(u32, egui::TextureHandle)>,
     pub page: Page,
     pub session: Session,
@@ -310,6 +317,7 @@ pub struct Studio {
     path: Option<PathBuf>,
     last_title: String,
     had_keyboard_focus: bool,
+    had_edit_focus: bool,
     intent: Option<Intent>,
     closing: bool,
     job: Option<Job>,
@@ -353,6 +361,8 @@ impl Studio {
     pub fn new() -> Self {
         Self {
             header_mark: None,
+            finder: None,
+            focus_tempo: false,
             page: Page::Arrange,
             session: Session::new(),
             hits: BTreeMap::new(),
@@ -375,6 +385,7 @@ impl Studio {
             path: None,
             last_title: String::new(),
             had_keyboard_focus: false,
+            had_edit_focus: false,
             intent: None,
             closing: false,
             job: None,
@@ -1166,8 +1177,7 @@ mod vocal_flow {
     #[test]
     fn wav_import_to_notes_to_arrange_keeps_the_dry_performance() {
         let a = fixture::take().unwrap();
-        let dir = std::env::temp_dir().join(format!("Tracknest-vocal-{}", Project::new().id));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("vocal");
         let file = dir.join("Guide vocal.wav");
         let mut writer = hound::WavWriter::create(
             &file,
@@ -1451,8 +1461,7 @@ mod take_safety {
         // Simulate an insertion limit reached after recording was armed.
         r.app.session.p.next = u64::MAX / 2;
         r.app.stop(true);
-        let dir = std::env::temp_dir().join(format!("Tracknest-rescue-{}", r.app.session.p.id));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("rescue");
         let target = dir.join("Dry vocal.wav");
         let expected = r.app.held_take.as_ref().unwrap().audio.hash().unwrap();
         r.app.rescue_to(Ok(None));

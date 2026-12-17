@@ -18,6 +18,8 @@ pub mod project;
 pub mod punch;
 pub mod render;
 pub mod repair;
+#[cfg(test)]
+mod scratch;
 pub mod song;
 pub mod storage;
 

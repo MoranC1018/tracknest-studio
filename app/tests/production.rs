@@ -1,14 +1,10 @@
 use std::fs;
 use std::sync::atomic::AtomicBool;
 use tracknest::{commands::*, fixture, formats::*, project::*, render::*, storage};
-fn scratch() -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "Tracknest-production-{}-{}",
-        std::process::id(),
-        Project::new().id
-    ));
-    fs::create_dir_all(&path).unwrap();
-    path
+#[path = "../src/scratch.rs"]
+mod scratch;
+fn scratch() -> scratch::Scratch {
+    scratch::dir("production")
 }
 fn signal() -> Project {
     let mut p = Project::new();
@@ -132,7 +128,8 @@ fn group_as_file_or_exploded_with_manifest() {
 #[test]
 fn block_manifest_distinguishes_source_region_from_placement_trim() {
     let p = tracknest::fixture::ode().unwrap();
-    let root = scratch().join("pickup");
+    let tmp = scratch();
+    let root = tmp.join("pickup");
     export(&p, &root, Output::Blocks, 0, &AtomicBool::new(false)).unwrap();
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("manifest.json")).unwrap()).unwrap();

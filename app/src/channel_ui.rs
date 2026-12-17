@@ -17,8 +17,8 @@ mod room;
 #[path = "time_ui.rs"]
 mod timing;
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum Tool {
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tool {
     #[default]
     Trim,
     Range,
@@ -34,6 +34,7 @@ pub(super) struct WaveView {
     source: String,
     key: String,
     tool: Tool,
+    requested: Option<(Id, Tool)>,
     ranges: [[u64; 2]; 2],
     selected: Option<usize>,
     db: f32,
@@ -166,6 +167,9 @@ impl Studio {
             hint(ui,format!("{n} frames   /   {} – {}",source_time(start,info.rate),source_time(start+n,info.rate)));
         });
     }
+    pub(super) fn select_wave_tool(&mut self, mode: Tool) {
+        self.wave.requested = Some((self.focus, mode));
+    }
     pub(super) fn edit_wave(&mut self, ui: &mut Ui, block: &mut Block) -> bool {
         let Kind::Audio {
             source,
@@ -177,7 +181,16 @@ impl Studio {
         else {
             return false;
         };
-        let raw = self.wave.block == block.id && self.wave.tool == Tool::Noise;
+        let requested = self
+            .wave
+            .requested
+            .take()
+            .filter(|(id, _)| *id == block.id)
+            .map(|(_, tool)| tool);
+        let raw = requested.map_or(
+            self.wave.block == block.id && self.wave.tool == Tool::Noise,
+            |mode| mode == Tool::Noise,
+        );
         let input = if raw {
             source.as_str()
         } else {
@@ -219,6 +232,9 @@ impl Studio {
                 target_db: -1.,
                 ..Default::default()
             };
+        }
+        if let Some(tool) = requested {
+            view.tool = tool
         }
         if view.key != waveform_key {
             view.key = waveform_key;

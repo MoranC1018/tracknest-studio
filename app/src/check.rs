@@ -19,6 +19,8 @@ mod bus_gate;
 mod click_gate;
 #[path = "comp_gate.rs"]
 mod comp_gate;
+#[path = "find_gate.rs"]
+mod find_gate;
 #[path = "noise_gate.rs"]
 mod noise_gate;
 #[cfg(test)]
@@ -474,6 +476,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let click = click_gate::verify(&dir.join("Clicks"))?;
     let reduction = noise_gate::verify(&dir.join("Noise"))?;
     let buses = bus_gate::verify(&dir.join("Buses"))?;
+    let search = find_gate::verify(&dir.join("Find"))?;
     let excerpts = excerpt_gate::verify(&dir.join("Excerpts"), &dir.join("Punch"))?;
     let project = fixture::ode()?;
     let pitch: Vec<u8> = project
@@ -600,7 +603,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,
@@ -713,9 +716,7 @@ mod import_diagnostics {
 
     #[test]
     fn diagnostic_uses_the_file_worker_and_only_writes_an_anonymous_report() {
-        let dir =
-            std::env::temp_dir().join(format!("Tracknest-import-check-{}", Project::new().id));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("import-check");
         let file = dir.join("Private name.wav");
         let mut out = hound::WavWriter::create(
             &file,
@@ -752,8 +753,7 @@ mod import_diagnostics {
     fn failed_multi_file_import_is_atomic_and_does_not_open_devices() {
         let mut app = Studio::silent();
         let original = app.session.p.id;
-        let dir = std::env::temp_dir().join(format!("Tracknest-damaged-{}", Project::new().id));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::dir("damaged");
         let file = dir.join("Valid.wav");
         let mut w = hound::WavWriter::create(
             &file,
@@ -923,8 +923,7 @@ mod voice_gate_checks {
     use super::*;
     #[test]
     fn synthetic_take_reaches_two_tracks_through_the_real_edit_controls() {
-        let dir = std::env::temp_dir().join(format!("Tracknest-voice-gate-{}", Project::new().id));
-        fs::create_dir(&dir).unwrap();
+        let dir = crate::scratch::dir("voice-gate");
         println!("Voice check at {}", dir.display());
         assert_eq!(voice_gate(&dir).unwrap()["frames"], 324000);
     }
@@ -936,8 +935,7 @@ mod mark_checks {
 
     #[test]
     fn compact_toolbar_draws_lavender_bird_and_three_strokes_directly_on_bar() {
-        let dir = std::env::temp_dir().join(format!("Tracknest-mark-{}", Project::new().id));
-        fs::create_dir(&dir).unwrap();
+        let dir = crate::scratch::dir("mark");
         let mut rig = Rig::new(980., 640.);
         rig.frame(vec![]);
         let path = dir.join("Compact.png");

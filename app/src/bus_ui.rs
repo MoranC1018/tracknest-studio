@@ -54,7 +54,7 @@ impl Studio {
         self.routing.selected = id;
         self.routing.search.clear();
     }
-    fn add_mixer_bus(&mut self) {
+    pub(super) fn add_mixer_bus(&mut self) {
         let buses = self.session.p.buses();
         let name = (buses.len() + 1..)
             .map(|n| format!("Bus {n}"))

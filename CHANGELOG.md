@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc19 | Private Windows x64 candidate | 17 December 2026
+
+- Open **Find** or press Ctrl+K to reach 43 actions by name, task or shortcut. Search for a sound edit, a mix control or a specific export. Unavailable results explain the next step.
+- Enter a new song tempo at the playhead without changing the map on every keystroke. Esc keeps the old tempo and selected clip. Holding Enter to choose a command no longer activates the following screen.
+- Try **Opening phrase** for a generated guide, a matching instrument, linked repeats and an independent ending at a slower tempo. Its existing project format remains compatible.
+- Large audio tests now remove their own scratch output after success. Failed cases keep their evidence.
+
 ## 0.2.0-rc18 | Private Windows x64 candidate | 17 December 2026
 
 - Create named stereo buses in Mixer. Route channels together for shared levels, pan, EQ, compression and sends. Trace each destination, search by channel name and undo routing changes.
