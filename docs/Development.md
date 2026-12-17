@@ -30,7 +30,7 @@ git config --local core.hooksPath .githooks
 cargo fetch --manifest-path app/Cargo.toml --locked --target x86_64-pc-windows-msvc
 ```
 
-The helper uses this checkout's ignored `.build` directory. To reuse an already provisioned cache from a trusted checkout, set `TRACKNEST_BUILD_ROOT` to its absolute build directory for the current process. The executable, Cargo registry and local toolchain can then be reused. Verification logs and disposable package files stay under the current checkout's `.build/proof`.
+The helper uses this checkout's ignored `.build` directory. To reuse an already provisioned cache from a trusted checkout, use `git config --local tracknest.buildRoot <absolute-build-directory>` once. This checkout will use the shared Cargo registry, target cache and toolchain. To return to the default, use `git config --local --unset tracknest.buildRoot`. Verification logs and disposable package files stay under the current checkout's `.build/proof`.
 
 ## Share a checkpoint
 

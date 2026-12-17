@@ -2,9 +2,10 @@
 $ErrorActionPreference='Stop'
 $root = $PSScriptRoot
 $cache = Join-Path $root '.build'
-if ($env:TRACKNEST_BUILD_ROOT) {
-    # Reuse a provisioned build cache across trusted checkouts.
-    $cache = (Resolve-Path -LiteralPath $env:TRACKNEST_BUILD_ROOT).Path
+if (Test-Path -LiteralPath (Join-Path $root '.git')) {
+    $shared = git -C $root config --local --get tracknest.buildRoot
+    if ($LASTEXITCODE -gt 1) { throw 'Cannot read the local build cache setting.' }
+    if ($shared) { $cache = (Resolve-Path -LiteralPath $shared).Path }
 }
 $env:CARGO_HOME = Join-Path $cache 'cargo'
 $env:CARGO_TARGET_DIR = Join-Path $cache 'target'
