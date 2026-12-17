@@ -818,8 +818,8 @@ impl Studio {
         self.poll_peaks();
         self.wave.detail.poll();
         self.clean_selection();
-        if !self.closing && ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        let requested = ctx.input(|i| i.viewport().close_requested());
+        if requested && !self.closing {
             if let Some(draft) = self.comp.as_mut() {
                 draft.close = true;
                 draft.confirm = true;
@@ -829,8 +829,16 @@ impl Studio {
             }
         }
         if self.closing {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            // Accept the original native close. Cancelling and reissuing it
+            // in one frame can strand the root when child windows disappear.
+            if !requested {
+                // A save or discard decision completed after the first veto.
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
             return;
+        }
+        if requested {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
         if self.comp.is_some() {
             self.comp_editor(ctx);

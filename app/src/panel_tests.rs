@@ -84,6 +84,55 @@ fn click_in(r: &mut Rig, q: &RefCell<Window>, id: &str) {
     r.frame(vec![]);
 }
 
+fn close_commands(r: &mut Rig, requested: bool) -> Vec<egui::ViewportCommand> {
+    let mut input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 800.))),
+        ..Default::default()
+    };
+    if requested {
+        input
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(egui::ViewportEvent::Close);
+    }
+    r.app.silent = false;
+    let output = r.ctx.run(input, |ctx| r.app.show(ctx));
+    r.app.silent = true;
+    output.viewport_output[&ViewportId::ROOT].commands.clone()
+}
+
+#[test]
+fn accept_a_clean_windows_close_once_even_when_a_mixer_is_floating() {
+    let (mut r, _) = windows();
+    let start = r.hit("page-Mixer").unwrap().center();
+    r.drag(start, start + vec2(100., 135.));
+    r.hit("window-Mixer").unwrap();
+    let commands = close_commands(&mut r, true);
+    assert!(r.app.closing);
+    assert!(!commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!commands.contains(&egui::ViewportCommand::Close));
+}
+
+#[test]
+fn veto_the_windows_close_until_the_dirty_session_is_resolved() {
+    let (mut r, _) = windows();
+    menu(&mut r, "Create", "pattern");
+    assert!(r.app.session.dirty());
+    let commands = close_commands(&mut r, true);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!commands.contains(&egui::ViewportCommand::Close));
+    assert!(matches!(r.app.intent, Some(Intent::Close)) && !r.app.closing);
+    // Simulate the already-confirmed decision to discard.
+    r.app.silent = false;
+    r.app.perform(Intent::Close);
+    let commands = close_commands(&mut r, false);
+    assert!(commands.contains(&egui::ViewportCommand::Close));
+    assert!(!commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!close_commands(&mut r, true).contains(&egui::ViewportCommand::CancelClose));
+}
+
 #[test]
 fn drag_a_tab_share_edits_with_a_floating_mixer_and_reopen_after_close() {
     let (mut r, q) = windows();
@@ -138,6 +187,7 @@ fn float_from_window_menu_drag_header_home_and_reset_the_workspace() {
     r.frame(vec![]);
     assert_eq!(r.app.page, Page::Create);
     assert!(r.hit("window-Create").is_err());
+    assert!(!r.app.notice().contains("in its own window"));
     for p in ["Mixer", "Create"] {
         let x = r.hit(&format!("page-{p}")).unwrap().center();
         r.drag(x, x + vec2(30., 160.));

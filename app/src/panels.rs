@@ -199,13 +199,11 @@ impl Studio {
         }
         if let Some(destination) = action {
             if detached {
-                self.workspace.close(page);
                 if destination.is_none() {
-                    self.workspace.layout.dock(page);
-                    self.select_panel(page);
-                    ctx.request_repaint();
+                    self.dock_again(ctx, page);
                     return;
                 }
+                self.workspace.close(page);
             }
             self.detach(ctx, page, destination);
             return;
@@ -254,6 +252,9 @@ impl Studio {
         self.workspace.close(page);
         self.workspace.layout.dock(page);
         self.select_panel(page);
+        if !self.warning {
+            self.tell(format!("{} is docked in the main window.", page.label()));
+        }
         activate(ctx, ViewportId::ROOT);
     }
     pub(in crate::studio) fn dock_hint(&self, ui: &mut Ui) {
@@ -347,6 +348,9 @@ impl Studio {
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.workspace.close(page);
+            if !self.warning {
+                self.tell(format!("{} closed. Use Window to reopen it.", page.label()));
+            }
             ctx.request_repaint_of(ViewportId::ROOT);
             return false;
         }
@@ -422,14 +426,17 @@ impl Studio {
                         .inner_margin(Margin::symmetric(10, 4)),
                 )
                 .show(ctx, |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(&self.alert).color(if self.warning {
-                            CORAL
-                        } else {
-                            MUTED
-                        }))
-                        .truncate(),
-                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.monitor_button(ui, enabled);
+                        ui.separator();
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let tint = if self.warning { CORAL } else { MUTED };
+                            ui.add(
+                                egui::Label::new(RichText::new(&self.alert).color(tint)).truncate(),
+                            )
+                            .on_hover_text(&self.alert);
+                        });
+                    });
                 });
             if !self.recording() && self.workspace_enabled() {
                 self.draw_panel(ctx, true);
