@@ -354,7 +354,8 @@ impl Plan {
         else {
             return Err("Repairs require an audio block".into());
         };
-        let a = session.p.media.get(source).ok_or("Missing recording")?;
+        let input = b.input_source().unwrap_or(source);
+        let a = session.p.media.get(input).ok_or("Missing recording")?;
         if matches!(a.data, Content::Offline) {
             return Err("Restore the source before editing".into());
         }

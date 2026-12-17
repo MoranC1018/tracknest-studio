@@ -17,6 +17,8 @@ use std::{fs, path::Path, sync::atomic::AtomicBool};
 mod click_gate;
 #[path = "comp_gate.rs"]
 mod comp_gate;
+#[path = "noise_gate.rs"]
+mod noise_gate;
 #[cfg(test)]
 pub(crate) use comp_gate::{key, type_in};
 #[path = "elastic_gate.rs"]
@@ -37,6 +39,104 @@ mod stereo_gate;
 mod take_gate;
 #[path = "volume_gate.rs"]
 mod volume_gate;
+fn settle(r: &mut Rig) -> Result<()> {
+    for _ in 0..2 {
+        r.frame(vec![]);
+        r.await_job()?;
+    }
+    r.frame(vec![]);
+    need(
+        !r.app.active(),
+        "A rehearsal must not use an audio endpoint",
+    )
+}
+fn press(r: &mut Rig, name: &str, change: bool) -> Result<()> {
+    let rev = r.app.session.rev;
+    r.press(name)?;
+    settle(r)?;
+    need(
+        r.app.session.rev == rev + u64::from(change),
+        &format!("{name} failed: {}", r.app.notice()),
+    )
+}
+/// The source remains available on a muted, independently editable track.
+fn place_pair(
+    s: &mut crate::commands::Session,
+    id: Id,
+    at: u64,
+    original: &str,
+) -> Result<([Id; 3], Block)> {
+    use crate::commands::Command;
+    let main = s.apply(Command::Track {
+        scope: 0,
+        name: "Duet".into(),
+    })?;
+    let a = s.apply(Command::Place {
+        track: main,
+        block: id,
+        at,
+    })?;
+    let b = s.apply(Command::Copy {
+        clip: a,
+        deep: false,
+        at: BAR + at,
+    })?;
+    let c = s.apply(Command::Copy {
+        clip: a,
+        deep: true,
+        at,
+    })?;
+    let other = s.p.owner(c).ok_or("Missing independent clip")?.id;
+    let dry_id = s.p.clip(c).ok_or("Missing untouched clip")?.block;
+    let mut dry = s.p.blocks[&dry_id].clone();
+    dry.name = original.into();
+    s.apply(Command::Edit(dry.clone()))?;
+    s.apply(Command::TrackName {
+        track: other,
+        name: "Before repair".into(),
+    })?;
+    s.apply(Command::Mix {
+        track: other,
+        value: Mix {
+            mute: true,
+            db: -12.,
+            ..Default::default()
+        },
+    })?;
+    s.apply(Command::Mix {
+        track: main,
+        value: Mix {
+            send: 0.1,
+            db: -3.,
+            ..Default::default()
+        },
+    })?;
+
+    Ok(([a, b, c], dry))
+}
+fn print_pair(r: &mut Rig, p: &Project, folder: &Path, frames: usize) -> Result<(usize, f32)> {
+    press(r, "page-Export", false)?;
+    press(r, "export-tail", false)?;
+    for (control, name) in [
+        ("export-float", "Mix.wav"),
+        ("export-wav", "Delivery.wav"),
+        ("export-flac", "Delivery.flac"),
+    ] {
+        press(r, control, false)?;
+        excerpt_gate::deliver(r, folder, name)?;
+    }
+    let heard = device::rehearse(p, RATE, 217)?;
+    need(
+        heard.len() == frames
+            && excerpt_gate::wave(&folder.join("Mix.wav"))? == heard.as_flattened(),
+        "Master differs from playback",
+    )?;
+    let stems = folder.join("Stems");
+    let n = formats::export(p, &stems, Output::Stems, 0, &AtomicBool::new(false))?.files;
+    let stem = accept::reconstruction(p, &stems, 0)?;
+
+    Ok((n, stem))
+}
 pub struct Rig {
     pub ctx: Context,
     pub app: Studio,
@@ -370,6 +470,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let punch = punch_gate::verify(&dir.join("Punch"))?;
     let time_pitch = elastic_gate::verify(&dir.join("Time pitch"))?;
     let click = click_gate::verify(&dir.join("Clicks"))?;
+    let reduction = noise_gate::verify(&dir.join("Noise"))?;
     let excerpts = excerpt_gate::verify(&dir.join("Excerpts"), &dir.join("Punch"))?;
     let project = fixture::ode()?;
     let pitch: Vec<u8> = project
@@ -496,7 +597,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,

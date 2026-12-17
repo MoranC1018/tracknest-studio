@@ -305,6 +305,7 @@ impl Project {
                 to,
                 speed: 1.,
                 elastic: None,
+                reduction: None,
                 channels: Default::default(),
             },
         }))

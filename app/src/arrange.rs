@@ -127,7 +127,7 @@ pub(super) fn miniature(
                 &painter,
                 rect,
                 peaks,
-                source,
+                b.input_source().unwrap_or(source),
                 channels,
                 pos(c.offset)..pos(c.offset + c.span.unwrap_or(dur - c.offset)),
                 col,
@@ -325,7 +325,11 @@ impl Studio {
                     let kind = match &b.kind {
                         Kind::Notes { notes, .. } => plural(notes.len(), "note"),
                         Kind::Audio { source, .. }
-                            if matches!(self.session.p.media[source].data, Content::Offline) =>
+                            if matches!(self.session.p.media[source].data, Content::Offline)
+                                || matches!(
+                                    self.session.p.media[b.input_source().unwrap_or(source)].data,
+                                    Content::Offline
+                                ) =>
                         {
                             "Offline audio".into()
                         }

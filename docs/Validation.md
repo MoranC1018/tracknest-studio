@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc17
+
+1. From a blank arrangement import a stereo take with a short quiet lead. Or open **Room Light.nest → Untouched room take**. In **Noise**, select the first 0.300 seconds on **R**. Choose **Use as noise sample**, change the listening range and check **Show sample**. All three previews must leave the session clean.
+2. Try a gentle setting, then compare **Removed** at 15 dB. Listen for lost consonants, thin notes and flutter on held notes. Use both a real authorized voice and a beat. Retry a silent sample, a range shorter than 100 ms and a cancelled change. No recording should start.
+3. Apply and check both linked placements, a deep copy, repair on the other side, undo, redo and reset. Save As in a different folder and reopen. Keep the dry take. On a test copy with damaged processed media, verify that **Rebuild from original** only accepts the saved hash and opens a safe path to a new save.
+4. The generated stereo test measures a 220 Hz tone and a separate room-only interval in the exported blocks. Require a drop of at least 7 dB in background, less than 0.5 dB change in tone and a single changed frame on the separately repaired left side. Compare both direct stems plus one wet return, the monitor and 24-bit WAV and FLAC samples. Audibility and device timing need separate checks.
+
 ## Changes to check in 0.2.0-rc16
 
 1. Start at a low listening level. Open **Quiet Interval.nest** and double-click **Original with clicks** in Blocks. In **Repair**, choose **Both → Find click**. Check that only the right sample at frame 16384 is highlighted and the project is still clean.

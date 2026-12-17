@@ -102,6 +102,17 @@ Open an audio block in **Create**. The upper waveform is the left input and the 
 
 Try **Examples/Restored phrase.nest**. The left input runs backwards from 1 to 3 seconds and has its offset removed. Both inputs share a peak adjustment between 0.5 and 3.5 seconds. The right rhythm should remain in time.
 
+### Reduce steady room noise
+
+1. Double-click the audio block. In **Create → Noise**, choose **L**, **R** or **Both** for stereo. The waveform here shows the original recording. Find 0.1 to 10 seconds of the same room sound without any voice or music. Drag across that interval or type its boundaries and choose **Use as noise sample**. This leaves the audio unchanged.
+2. Select a passage with both wanted sound and background. Compare **Original**, **Reduced** and **Removed** at a low listening level. These previews play up to ten seconds of the selected inputs before other edits. **Show sample** returns to the original interval. If you hear words or notes in **Removed**, lower **Depth** or sample a quieter passage. Depth limits the reduction in each frequency band. It does not guarantee a particular drop in level.
+3. **Apply** processes the entire chosen input, including outside the trim. All linked uses update. For a single independent version, choose **Deep Copy** first. Each change starts from the dry source. To use a different sound on the other side, select that input and repeat. **Reset** removes its noise reduction while retaining the other edits. Undo and redo each change separately.
+4. Choose **Hear block** to listen with the other edits. Check earlier repairs after changing noise settings because they run next. Save under a new name. The file embeds the original and the processed signal and may grow by roughly the size of the recording for each distinct result.
+
+Try **Examples/Room Light.nest**. Open **Untouched room take**, choose **R**, sample 0 to 0.300 seconds, set **Depth** to 15 dB and compare a longer passage. **Night duet** contains two linked uses with a repaired click on the left and less room sound on the right.
+
+If Tracknest reports the processed sound missing and the original is intact, open **Noise → Rebuild from original**. The replacement must match the saved hash. Use **Save As** to keep the recovered file. If verification fails, keep the damaged copy and open a backup. Steady hiss or hum is a better match for this tool than changing street noise, clipping or overlapping voices.
+
 ### Take a click out of a recording
 
 1. Double-click a block, choose **Repair** and select the area to search. **Both** checks both inputs, **L** or **R** checks just that input. **Find click** highlights a possible short spike on one side. It makes no edit. An intentional attack, consonant or drum hit can also look like a click.
@@ -145,7 +156,7 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 

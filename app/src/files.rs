@@ -161,8 +161,21 @@ impl Studio {
                     if self.path.is_none() {
                         self.session.saved = None
                     }
-                    if offline > 0 {
-                        self.warn(format!("{offline} source(s) offline. Use File > Restore source with the original audio file or open a backup."))
+                    let p = &self.session.p;
+                    let recoverable = p.blocks.values().any(|b| {
+                        b.noise().is_some_and(|layer| {
+                            matches!(p.media[&layer.output].data, Content::Offline)
+                                && b.source()
+                                    .is_some_and(|k| !matches!(p.media[k].data, Content::Offline))
+                        })
+                    });
+                    if recoverable {
+                        self.warn("Cleaned audio offline. Open the block and choose Noise → Rebuild from original.")
+                    } else if offline > 0 {
+                        self.warn(format!(
+                            "{} offline. Use File → Restore source or open a backup.",
+                            super::ui::plural(offline, "source")
+                        ))
                     } else {
                         self.tell(message)
                     }
@@ -213,6 +226,35 @@ impl Studio {
                                 }
                             }
                             Err(e) => self.warn(e),
+                        }
+                    }
+                }
+                Ok(Outcome::Comparison(project, rev, score, message)) => {
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Comparison cancelled. The source is unchanged.")
+                    } else if project != self.session.p.id
+                        || rev != self.session.rev
+                        || self.recording()
+                    {
+                        self.warn("The session changed. Preview the selection again.")
+                    } else {
+                        self.stop(false);
+                        self.play_preview(*score, 0);
+                        if self.silent || self.active() {
+                            self.tell(message)
+                        }
+                    }
+                }
+                Ok(Outcome::Reduced(prepared, message)) => {
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Noise reduction cancelled. Audio unchanged.")
+                    } else if self.recording() {
+                        self.warn("Finish recording before applying noise reduction.")
+                    } else {
+                        let result = prepared.apply(&mut self.session);
+                        if self.result(result).is_some() {
+                            self.stop(false);
+                            self.tell(message);
                         }
                     }
                 }
@@ -538,6 +580,39 @@ impl Studio {
         })
     }
 
+    pub(super) fn noise_compare(
+        &mut self,
+        plan: crate::noise::Plan,
+        range: std::ops::Range<u64>,
+        signal: crate::noise::Signal,
+    ) {
+        use crate::noise::Signal;
+        let (project, rev) = (self.session.p.id, self.session.rev);
+        let message = match signal {
+            Signal::Original => "Original input before other edits.",
+            Signal::Reduced => "Proposed reduction only. The recording is unchanged.",
+            Signal::Removed => {
+                "The part that would be removed. Lower the depth if you hear the melody."
+            }
+            Signal::Render => return,
+        };
+        self.launch("Preparing a noise comparison", false, true, move |stop| {
+            let audio = plan.preview(range, signal, stop)?;
+            let mut score = Project::new();
+            score.master_db = -6.;
+            let b = score.add_audio_checked("Comparison", audio, stop)?;
+            let t = score.add_track(0, "Preview")?;
+            score.place(t, b, 0)?;
+            score.refresh_locks(&Project::new());
+            Ok(Outcome::Comparison(project, rev, Box::new(score), message))
+        })
+    }
+    pub(super) fn noise_apply(&mut self, plan: crate::noise::Plan, message: &'static str) {
+        self.launch("Preparing the full recording", false, true, move |stop| {
+            plan.run(stop)
+                .map(|v| Outcome::Reduced(Box::new(v), message))
+        })
+    }
     pub(super) fn time_pitch_action(
         &mut self,
         id: Id,

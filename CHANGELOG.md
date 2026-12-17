@@ -1,5 +1,11 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc17 | Private Windows x64 candidate | 17 December 2026
+
+- Reduce steady noise on a chosen input in Create. Sample a quiet passage and hear the original, proposed change and removed sound before applying.
+- Keep each recording dry. Linked uses share one processed result. Reset by input, undo or rebuild a missing result from the original with a hash check. Only projects using this edit need version 9.
+- Try Room Light, a generated stereo duet with a click on one side and steady room noise on the other. Export checks measure each side and compare the background with a held note.
+
 ## 0.2.0-rc16 | Private Windows x64 candidate | 17 December 2026
 
 - Search a selection for one possible click at a time. Return to the previous zoom or continue on either input, including simultaneous faults.

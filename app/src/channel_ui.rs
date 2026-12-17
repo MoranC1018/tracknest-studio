@@ -12,6 +12,8 @@ use egui::{pos2, vec2, DragValue, RichText, Sense, Stroke, Ui};
 mod clicks;
 #[path = "curve_ui.rs"]
 mod curve;
+#[path = "noise_ui.rs"]
+mod room;
 #[path = "time_ui.rs"]
 mod timing;
 
@@ -21,6 +23,7 @@ enum Tool {
     Trim,
     Range,
     Repair,
+    Noise,
     Curve,
     Mix,
     Timing,
@@ -39,6 +42,7 @@ pub(super) struct WaveView {
     point: Option<(usize, u64)>,
     timing: timing::Draft,
     search: Option<clicks::Search>,
+    noise: room::Draft,
     window: Window,
     pub(super) detail: wave::Detail,
     jump: Option<(usize, u64)>,
@@ -82,7 +86,7 @@ impl Studio {
         trim: [u64; 2],
     ) {
         let total = info.total;
-        let range = matches!(view.tool, Tool::Range | Tool::Repair);
+        let range = matches!(view.tool, Tool::Range | Tool::Repair | Tool::Noise);
         let [from, to] = if range { view.bounds() } else { trim };
         let center = view
             .point
@@ -173,8 +177,21 @@ impl Studio {
         else {
             return false;
         };
-        let a = &self.session.p.media[source];
-        let waveform_key = self.peaks.request(source, channels);
+        let raw = self.wave.block == block.id && self.wave.tool == Tool::Noise;
+        let input = if raw {
+            source.as_str()
+        } else {
+            block.input_source().unwrap_or(source)
+        };
+        let a = &self.session.p.media[input];
+        let raw_route;
+        let hearing = if raw {
+            raw_route = Arc::new(Route::default());
+            &raw_route
+        } else {
+            channels
+        };
+        let waveform_key = self.peaks.request(input, hearing);
         let peaks = self
             .peaks
             .values
@@ -262,6 +279,10 @@ impl Studio {
                     "{}  {value}",
                     if narrow {
                         "Peak"
+                    } else if raw {
+                        "Original peak"
+                    } else if block.noise().is_some() && !channels.repaired() {
+                        "Cleaned peak"
                     } else if channels.repaired() {
                         "Repaired peak"
                     } else {
@@ -279,9 +300,11 @@ impl Studio {
                     peak.is_some() && !offline,
                     egui::Button::new(RichText::new(label).size(12.5).color(hue)).frame(false),
                 )
-                .on_hover_text(
-                    "Go to the highest input sample after repairs, before fades, gain and mixing.",
-                );
+                .on_hover_text(if raw {
+                    "Go to the highest sample of the original input."
+                } else {
+                    "Go to the highest input sample after repairs, before fades, gain and mixing."
+                });
             self.mark("source-peak", level.rect);
             if level.clicked() {
                 if let Some((side, reading)) = peak {
@@ -293,7 +316,7 @@ impl Studio {
         let mut derive = None;
         ui.horizontal_wrapped(|ui|{
             if narrow{ui.spacing_mut().button_padding.x=4.;ui.spacing_mut().item_spacing.x=4.;}
-            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Time & pitch","channel-time",Tool::Timing),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
+            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Time & pitch","channel-time",Tool::Timing),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Noise","channel-noise",Tool::Noise),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
                 if mode==Tool::Mix && one.is_some(){continue}
                 let b=pill(ui,name,view.tool==mode,MINT);self.mark(key,b.rect);
                 if b.clicked() && view.tool!=mode{
@@ -303,12 +326,13 @@ impl Studio {
                         Tool::Timing=>"Adjust the whole block, including linked uses. Hear a change before applying it.",
                         Tool::Range=>"Select an input and range to set gain, fade or silence it.",
                         Tool::Repair=>"Repairs change this block and its linked copies. Deep Copy first to change one occurrence.",
+                        Tool::Noise=>"Select 0.1 to 10 seconds of background alone. Sample and compare before applying.",
                         Tool::Curve=>"Click to add a gain point. Drag to shape the phrase, or type the frame and level.",
                         Tool::Mix=>"Each row controls one output. Each column is an input."
                     });
                 }
             }
-            if matches!(view.tool,Tool::Range|Tool::Curve|Tool::Repair) && one.is_none(){
+            if matches!(view.tool,Tool::Range|Tool::Curve|Tool::Repair|Tool::Noise) && one.is_none(){
                 ui.separator();
                 for (label,side) in [("Both",None),("L",Some(0)),("R",Some(1))]{
                     let b=pill(ui,label,view.selected==side,BLUE);
@@ -333,7 +357,7 @@ impl Studio {
         });
         let mut changed = false;
         view.detail
-            .request_input(&self.session.p.media[source], channels, view.window);
+            .request_input(&self.session.p.media[input], hearing, view.window);
         let first = one.unwrap_or(0);
         let last = one.unwrap_or(1);
         for i in first..=last {
@@ -342,13 +366,17 @@ impl Studio {
         self.wave_navigator(ui, &mut view, &info);
         match view.tool {
             Tool::Trim => changed |= self.source_trim(ui, block, &info),
-            Tool::Range | Tool::Repair => changed |= self.range_tools(ui, block, &info, &mut view),
+            Tool::Range | Tool::Repair | Tool::Noise => {
+                changed |= self.range_tools(ui, block, &info, &mut view)
+            }
             Tool::Curve => changed |= self.curve_tools(ui, block, &info, &mut view),
             Tool::Mix => changed |= self.source_mix(ui, block),
             Tool::Timing => self.time_pitch_controls(ui, block, &mut view.timing),
         }
         if let Some((side, frame)) = view.jump.take() {
-            view.tool = Tool::Range;
+            if view.tool != Tool::Noise {
+                view.tool = Tool::Range;
+            }
             view.selected = Some(side);
             view.set([frame, frame + 1]);
             view.window = Window::at(info.total, frame, 64);
@@ -435,6 +463,8 @@ impl Studio {
         view: &mut WaveView,
         i: usize,
     ) -> bool {
+        let raw = view.tool == Tool::Noise;
+        let reduction = b.noise().and_then(|r| r.profiles[i]);
         let Kind::Audio {
             from, to, channels, ..
         } = &mut b.kind
@@ -443,8 +473,9 @@ impl Studio {
         };
         let two = info.count == 2 && channels.layout.input().is_none();
         let color = if i == 0 { CORAL } else { BLUE };
-        let muted =
-            channels.inputs[i].mute || (channels.inputs[1 - i].solo && !channels.inputs[i].solo);
+        let muted = !raw
+            && (channels.inputs[i].mute
+                || (channels.inputs[1 - i].solo && !channels.inputs[i].solo));
         let h = if two {
             if info.compact {
                 68.
@@ -497,9 +528,13 @@ impl Studio {
                             MINT
                         };
                         let label = RichText::new(text).size(11.5).monospace().color(color);
-                        let level = ui.add(egui::Button::new(label).frame(false)).on_hover_text(
-                            "Go to this input’s highest sample after source repairs",
-                        );
+                        let level =
+                            ui.add(egui::Button::new(label).frame(false))
+                                .on_hover_text(if raw {
+                                    "Highest original sample"
+                                } else {
+                                    "Go to this input’s highest sample after source repairs"
+                                });
                         self.mark(format!("channel-peak-{i}"), level.rect);
                         if level.clicked() {
                             view.jump = Some((i, reading[i].frame));
@@ -507,6 +542,10 @@ impl Studio {
                     }
                 });
                 ui.horizontal(|ui| {
+                    if raw {
+                        room::input_label(ui, reduction);
+                        return;
+                    }
                     ui.spacing_mut().button_padding.x = 5.;
                     let input = &channels.inputs[i];
                     let (mut db, mut mute, mut solo, mut invert) =
@@ -557,7 +596,7 @@ impl Studio {
         let response = ui.interact(canvas, ui.id().with(("wave", i)), Sense::click_and_drag());
         self.mark(format!("channel-wave-{i}"), canvas);
         let painter = ui.painter_at(canvas);
-        let range = matches!(view.tool, Tool::Range | Tool::Repair);
+        let range = matches!(view.tool, Tool::Range | Tool::Repair | Tool::Noise);
         let bounds = if range { view.ranges[i] } else { [*from, *to] };
         let selected = !range || view.selected.is_none_or(|s| s == i);
         let window = view.window;
@@ -637,7 +676,18 @@ impl Studio {
             mid,
             Stroke::new(1.0_f32, TEXT.gamma_multiply(0.22)),
         );
-        for span in &channels.inputs[i].envelope {
+        if raw && selected {
+            if let Some(profile) = view.noise.selected {
+                let start = window.x(canvas, profile.from);
+                let end = window.x(canvas, profile.to);
+                let marker = Rect::from_min_max(
+                    pos2(start, canvas.bottom() - 4.),
+                    pos2(end, canvas.bottom()),
+                );
+                painter.rect_filled(marker, 0., GOLD);
+            }
+        }
+        for span in channels.inputs[i].envelope.iter().filter(|_| !raw) {
             if span.to <= window.start || span.from >= window.end {
                 continue;
             }
@@ -690,18 +740,35 @@ impl Studio {
             let response = response.on_hover_cursor(egui::CursorIcon::Crosshair);
             return self.curve_row(channels, view, i, info.total, response) || changed;
         }
-        if !channels.inputs[i].repairs.empty() {
-            let badge = Rect::from_min_size(canvas.right_top() + vec2(-65., 3.), vec2(61., 16.));
+        if !raw && (!channels.inputs[i].repairs.empty() || reduction.is_some()) {
+            let badge_text = match (channels.inputs[i].repairs.empty(), reduction.is_some()) {
+                (true, _) => "Reduced noise",
+                (false, true) => "Reduced noise + repaired",
+                _ => "Repaired",
+            };
+            let badge_width = if reduction.is_some() {
+                if channels.inputs[i].repairs.empty() {
+                    96.
+                } else {
+                    151.
+                }
+            } else {
+                61.
+            };
+            let badge = Rect::from_min_size(
+                canvas.right_top() + vec2(-badge_width - 4., 3.),
+                vec2(badge_width, 16.),
+            );
             painter.rect_filled(badge, 3., PANEL);
             painter.text(
                 badge.center(),
                 egui::Align2::CENTER_CENTER,
-                "Repaired",
+                badge_text,
                 egui::FontId::proportional(11.),
                 MINT,
             );
         }
-        if !channels.inputs[i].curve.is_empty() {
+        if !raw && !channels.inputs[i].curve.is_empty() {
             painter.text(
                 canvas.left_top() + vec2(5., 2.),
                 egui::Align2::LEFT_TOP,
@@ -887,7 +954,7 @@ impl Studio {
                 let current=ui.button(if short{"Hear current"}else{"Hear after"});
                 self.mark("repair-after",current.rect);
                 if current.on_hover_text("Play this range including the current repairs.").clicked(){preview=Some(false)}
-            } else if ui.button("Hear range").on_hover_text("Play only the chosen input or both channels with the block routing.").clicked(){preview=Some(false);}
+            } else if view.tool!=Tool::Noise && ui.button("Hear range").on_hover_text("Play only the chosen input or both channels with the block routing.").clicked(){preview=Some(false);}
             hint(
                 ui,
                 format!(
@@ -899,6 +966,10 @@ impl Studio {
         });
         view.set([a, z]);
         let mut operation = None;
+        if view.tool == Tool::Noise {
+            self.noise_controls(ui, b, view, info);
+            return false;
+        }
         if view.tool == Tool::Repair {
             self.repair_controls(ui, b, info, view);
         } else {

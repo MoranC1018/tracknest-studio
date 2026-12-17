@@ -52,26 +52,6 @@ fn write_wave(path: &Path) -> Result<String> {
     w.finalize().map_err(err)?;
     Asset::wav(path)?.hash()
 }
-fn settle(r: &mut Rig) -> Result<()> {
-    for _ in 0..2 {
-        r.frame(vec![]);
-        r.await_job()?;
-    }
-    r.frame(vec![]);
-    need(
-        !r.app.active(),
-        "A rehearsal must not use an audio endpoint",
-    )
-}
-fn press(r: &mut Rig, name: &str, change: bool) -> Result<()> {
-    let rev = r.app.session.rev;
-    r.press(name)?;
-    settle(r)?;
-    need(
-        r.app.session.rev == rev + u64::from(change),
-        &format!("{name} failed: {}", r.app.notice()),
-    )
-}
 fn shot(r: &mut Rig, folder: &Path, index: usize) -> Result<()> {
     need(
         !r.app.notice().contains(['\\', '/']),
@@ -125,50 +105,7 @@ fn arrange(folder: &Path, source: &Path) -> Result<[Id; 3]> {
         at: BAR,
         bpm: 120000,
     })?;
-    let main = s.apply(Command::Track {
-        scope: 0,
-        name: "Duet".into(),
-    })?;
-    let a = s.apply(Command::Place {
-        track: main,
-        block: id,
-        at: 0,
-    })?;
-    let b = s.apply(Command::Copy {
-        clip: a,
-        deep: false,
-        at: BAR,
-    })?;
-    let c = s.apply(Command::Copy {
-        clip: a,
-        deep: true,
-        at: 0,
-    })?;
-    let other = s.p.owner(c).ok_or("Missing independent clip")?.id;
-    let dry_id = s.p.clip(c).ok_or("Missing untouched clip")?.block;
-    let mut dry = s.p.blocks[&dry_id].clone();
-    dry.name = "Original with clicks".into();
-    s.apply(Command::Edit(dry.clone()))?;
-    s.apply(Command::TrackName {
-        track: other,
-        name: "Before repair".into(),
-    })?;
-    s.apply(Command::Mix {
-        track: other,
-        value: Mix {
-            mute: true,
-            db: -12.,
-            ..Default::default()
-        },
-    })?;
-    s.apply(Command::Mix {
-        track: main,
-        value: Mix {
-            send: 0.1,
-            db: -3.,
-            ..Default::default()
-        },
-    })?;
+    let (ids, dry) = place_pair(s, id, 0, "Original with clicks")?;
     let before = s.p.blocks[&id].clone();
     settle(&mut r)?;
     press(&mut r, "channel-repair", false)?;
@@ -212,11 +149,11 @@ fn arrange(folder: &Path, source: &Path) -> Result<[Id; 3]> {
     need(r.app.notice().contains("No isolated"), r.app.notice())?;
     let p = &r.app.session.p;
     need(
-        p.blocks[&dry_id] == dry && p.uses(id) == 2 && p.media.len() == 1,
+        p.blocks[&dry.id] == dry && p.uses(id) == 2 && p.media.len() == 1,
         "A repair escaped to the deep copy",
     )?;
     storage::save(p, &folder.join(format!("{TITLE}.nest")))?;
-    Ok([a, b, c])
+    Ok(ids)
 }
 
 fn prints(p: &Project, dir: &Path, ids: [Id; 3]) -> Result<(usize, f32)> {
@@ -337,24 +274,7 @@ pub(super) fn verify(folder: &Path) -> Result<Value> {
         "Source or linked identity changed after reopening",
     )?;
     let (changed, error) = prints(&p, &folder.join("Phrases"), ids)?;
-    press(&mut r, "page-Export", false)?;
-    press(&mut r, "export-tail", false)?;
-    for (control, name) in [
-        ("export-float", "Mix.wav"),
-        ("export-wav", "Delivery.wav"),
-        ("export-flac", "Delivery.flac"),
-    ] {
-        press(&mut r, control, false)?;
-        excerpt_gate::deliver(&mut r, folder, name)?;
-    }
-    let heard = device::rehearse(&p, RATE, 217)?;
-    need(
-        heard.len() == 216000 && wave(&folder.join("Mix.wav"))? == heard.as_flattened(),
-        "Master differs from playback",
-    )?;
-    let stems = folder.join("Stems");
-    let n = formats::export(&p, &stems, Output::Stems, 0, &AtomicBool::new(false))?.files;
-    let stem = accept::reconstruction(&p, &stems, 0)?;
+    let (n, stem) = print_pair(&mut r, &p, folder, 216000)?;
     press(&mut r, "page-Arrange", false)?;
     check_combination(&mut r, ids[0])?;
     need(
@@ -365,7 +285,7 @@ pub(super) fn verify(folder: &Path) -> Result<Value> {
         "Verification changed the project or used a device",
     )?;
     Ok(
-        json!({"frames":heard.len(),"source_rate":RATE,"source_frames":FRAMES,"right_frame":RIGHT,"left_range":[LEFT,LEFT+4],
+        json!({"frames":216000,"source_rate":RATE,"source_frames":FRAMES,"right_frame":RIGHT,"left_range":[LEFT,LEFT+4],
         "source_sha256":hash,"previews":4,"linked":p.uses(block),"blocks":ids.len(),"tempo":[96,120],
         "changed_samples":changed,"repaired_error":error,"stems":n,"stem_error":stem,"monitor_matches":true,"version":5,"hardware":false}),
     )

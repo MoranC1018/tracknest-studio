@@ -102,6 +102,39 @@ def archive(folder, destination):
         if zipped.testzip() is not None:
             raise ValueError("Corrupt zip")
 
+def verify_reduction(proof, report, raw):
+    """Measure the independent block prints without using Tracknest's meter."""
+    import math
+    import struct
+
+    def pairs(path):
+        return struct.unpack("<192000f", raw(path))
+
+    original = pairs(proof / "Noise/Night duet.wav")
+    prints = [pairs(path) for path in (proof / "Noise/Phrases").glob("*.wav")]
+    if len(prints) != 3 or prints.count(original) != 1:
+        raise ValueError("Expected an untouched stereo take and two cleaned phrases")
+    wet = [x for x in prints if x != original]
+    if wet[0] != wet[1]:
+        raise ValueError("The linked reductions differ")
+    if [i for i in range(96000) if original[2*i] != wet[0][2*i]] != [45845]:
+        raise ValueError("The input with a repaired click changed elsewhere")
+
+    def levels(data):
+        room = math.sqrt(math.fsum(s*s for s in data[2*16800+1:2*28800:2]))
+        def component(f):
+            return math.fsum(data[2*i+1]*f(math.tau*220*i/48000) for i in range(33600, 55200))
+        return room, math.hypot(component(math.sin), component(math.cos))
+
+    before = levels(original)
+    after = levels(wet[0])
+    floor, voice = [20*math.log10(a/b) for a, b in zip(after, before)]
+    if not (floor < -7 and abs(voice) < 0.5 and abs(floor-report["room_db"]) < 1e-6
+            and abs(voice-report["voice_db"]) < 1e-6):
+        raise ValueError("Independent noise or voice measurement disagrees")
+    return {"background_db": floor, "tone_change_db": voice, "only_left_change": 45845}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -146,6 +179,10 @@ def verify_masters(proof, report):
         return subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path),
                                         "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"])
 
+    room = decode(proof / "Noise/Delivery.wav")
+    if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
+        raise ValueError("Cleaned duet changed between WAV and FLAC")
+    reduction = verify_reduction(proof, report["noise_reduction"], raw)
     dirty = raw(proof / "Clicks/Air duet.wav")
     prints = [raw(path) for path in (proof / "Clicks/Phrases").glob("*.wav")]
     if len(prints) != 3 or prints.count(dirty) != 1 or len(set(prints)) != 2:
@@ -181,6 +218,8 @@ def verify_masters(proof, report):
             "time_pitch_pcm_s24le_sha256": hashlib.sha256(answer).hexdigest(),
             "click_pcm_s24le_sha256": hashlib.sha256(clicks).hexdigest(),
             "changed_interleaved_samples": changed,
+            "noise_pcm_s24le_sha256": hashlib.sha256(room).hexdigest(),
+            "room_comparison": reduction,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -385,6 +424,18 @@ def main():
         raise ValueError("Click repair, audition or delivery changed")
     for view in ["Located click", "Repaired input", "Second input"]:
         shutil.copy2(proof / "Clicks" / (view+".png"), proof / (view+".png"))
+    reduced = report["noise_reduction"]
+    if (reduced["version"] != 9 or reduced["rate"] != 48000 or reduced["source_frames"] != 96000
+            or reduced["right_profile"] != [0, 14400] or reduced["depth_db"] != 15
+            or reduced["linked"] != 2 or reduced["files"] != 3 or reduced["changed_left"] != 1
+            or reduced["left_click"] != 45845 or reduced["tone_hz"] != 220
+            or reduced["clean_sha256"] == reduced["source_sha256"] or reduced["frames"] != 240000
+            or not 0 <= reduced["residual_error"] < 1e-6 or not 0 <= reduced["stem_error"] < 2e-6
+            or reduced["monitor_matches"] is not True or reduced["stems"] != 3 or reduced["hardware"] is not False
+            or (proof / "Noise/Room Light.nest").read_bytes()[:8] != b"TRACKN09"):
+        raise ValueError("Noise profile, comparison, channel isolation or export changed")
+    for view in ["Room tone", "Compare room noise", "Cleaned duet"]:
+        shutil.copy2(proof / "Noise" / (view+".png"), proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -395,9 +446,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Located click": "At 980 by 640, check the right input, a single selected frame and all three preview actions.",
-            "Repaired input": "Check the corrected sample, Repaired badge, two linked uses and undo.",
-            "Second input": "Check the left four-frame gap, the retained right repair and Back to range.",
+            "Room tone": "Check the highlighted room-only interval on the right input and the source selection labels.",
+            "Compare room noise": "At 980 by 640, compare the sample bounds with the listening interval and locate all three previews.",
+            "Cleaned duet": "After reopening, check the separate repair and reduced noise badges, two linked uses and the untouched take.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -410,7 +461,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -446,7 +497,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 15:
+    if len(installed_examples) != 16:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

@@ -299,7 +299,8 @@ pub fn analyse_block(
     else {
         return Err("Choose an audio block".into());
     };
-    let asset = p.media.get(source).ok_or("Missing source recording")?;
+    let input = p.blocks[&id].input_source().unwrap_or(source);
+    let asset = p.media.get(input).ok_or("Missing source recording")?;
     if to <= from || *to > asset.frames || to - from > 57_600_000 {
         return Err(format!(
             "Choose a trimmed part up to {} seconds at this rate. The original stays in Blocks.",

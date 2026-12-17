@@ -217,7 +217,8 @@ impl Plan {
         let Kind::Audio { source, .. } = &block.kind else {
             return Err("Choose an audio block.".into());
         };
-        let asset = s.p.media.get(source).ok_or("Missing audio.")?;
+        let input = block.input_source().unwrap_or(source);
+        let asset = s.p.media.get(input).ok_or("Missing audio.")?;
         if matches!(asset.data, Content::Offline) && settings != Settings::default() {
             return Err("Restore the original before analyzing pitch and duration.".into());
         }

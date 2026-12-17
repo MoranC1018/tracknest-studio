@@ -349,6 +349,7 @@ impl Block {
             to,
             speed,
             elastic,
+            reduction,
             channels,
         } = &self.kind
         else {
@@ -360,6 +361,7 @@ impl Block {
             to: t,
             speed: k,
             elastic: other_map,
+            reduction: other_reduction,
             channels: c,
         } = &other.kind
         else {
@@ -368,7 +370,8 @@ impl Block {
         matches!(
             (channels.layout, c.layout),
             (Layout::LeftPart, Layout::RightPart) | (Layout::RightPart, Layout::LeftPart)
-        ) && (source, from, to, speed, elastic) == (s, f, t, k, other_map)
+        ) && (source, from, to, speed, elastic, reduction)
+            == (s, f, t, k, other_map, other_reduction)
     }
     fn derived(&self, label: &str, route: Route) -> Self {
         let mut copy = self.clone();
@@ -431,7 +434,7 @@ pub(crate) fn derive(p: &mut Project, id: Id, action: Action) -> Result<Id> {
     if let Action::Join(id) = action {
         let other = p.blocks.get(&id).ok_or("Choose a second channel")?;
         if !b.can_join(other) {
-            return Err("Join opposite parts of the same source with matching trim, speed and time and pitch settings. Both blocks have been kept.".into());
+            return Err("Join opposite parts of the same source with matching trim, speed, noise, time and pitch settings. Both blocks have been kept.".into());
         }
         let joined = r.joined(other.route().unwrap());
         return Ok(p.add(b.derived("joined", joined)));

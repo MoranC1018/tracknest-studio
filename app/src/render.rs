@@ -599,8 +599,10 @@ impl Plan<'_> {
                 speed,
                 channels,
                 elastic,
+                reduction,
             } => {
-                let a = &p.media[source];
+                let key = reduction.as_ref().map_or(source, |x| &x.output);
+                let a = &p.media[key];
                 let sound = if let Some(map) = elastic {
                     Sound::Elastic(Box::new(crate::elastic::Playback::new(
                         a,

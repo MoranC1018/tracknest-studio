@@ -336,6 +336,11 @@ fn blocks(
         {
             entry["source_region"]["time_pitch"] = json!(map.settings());
         }
+        if let Some(noise) = b.noise() {
+            entry["source_region"]["noise_reduction"] = json!({
+                "unit":"native source frames", "inputs":noise.profiles
+            });
+        }
         if selection.is_some() || item.parent_muted {
             entry["parent_muted"] = json!(item.parent_muted);
             entry["rendered_muted"] = json!(actual.mute);

@@ -2,7 +2,7 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc16**
+**Windows x64 development source · 0.2.0-rc17**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
@@ -32,6 +32,8 @@ To send a take, select it in **Arrange**, then choose **Export → Blocks and gr
 To change the key or fit a recorded phrase to the tempo, double-click the clip and choose **Time & pitch**. Compare the original and changed sound before applying. **Examples/Answering Lines.nest** has two linked phrases and a shorter independent harmony.
 
 Try **Examples/Quiet Interval.nest** to fix a click. Open **Original with clicks** from Blocks and choose **Repair → Find click**. Compare **Hear current** with **Hear repair** before you choose **Heal right**. **Next click** continues the search on both inputs. The muted original is independent of the two repaired phrases.
+
+To reduce steady hiss or hum, open **Examples/Room Light.nest** and double-click **Untouched room take**. In **Noise**, sample the first 0.300 seconds on the right input. Select a longer phrase and compare **Original**, **Reduced** and **Removed**. If you hear the melody in **Removed**, lower **Depth** before applying.
 
 ## Audio and project formats
 

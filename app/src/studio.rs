@@ -187,7 +187,7 @@ impl Peaks {
                         else {
                             return None;
                         };
-                        Some(channels.waveform_key(source))
+                        Some(channels.waveform_key(b.input_source().unwrap_or(source)))
                     })
                     .collect();
                 if let Some(scan) = &self.work {
@@ -267,6 +267,8 @@ enum Outcome {
     Decoded(Project, u64, Id, usize),
     Pattern(Block),
     Repaired(crate::repair::Prepared),
+    Comparison(Id, u64, Box<Project>, &'static str),
+    Reduced(Box<crate::noise::Prepared>, &'static str),
     Located(Option<crate::repair::Candidate>),
     ClickPreview(crate::repair::Prepared, Option<usize>, std::ops::Range<u64>),
     Timed(crate::elastic::Prepared, bool),
@@ -979,14 +981,16 @@ impl Studio {
             p.refresh_locks(&Project::new());
             Ok(p)
         })();
+        if let Some(p) = self.checked(result) {
+            self.play_preview(p, tick);
+        }
+    }
+    fn play_preview(&mut self, p: Project, tick: u64) {
         if self.silent {
-            self.silent_preview = self.checked(result).map(Box::new);
+            self.silent_preview = Some(Box::new(p));
             return;
         }
-        self.start_audio(
-            result.and_then(|p| Device::play(&p, tick)),
-            Transport::Preview,
-        )
+        self.start_audio(Device::play(&p, tick), Transport::Preview)
     }
     fn stop(&mut self, keep_take: bool) {
         let Some(d) = self.device.take() else { return };
@@ -1528,3 +1532,7 @@ mod timing_controls;
 #[cfg(test)]
 #[path = "click_control_tests.rs"]
 mod click_controls;
+
+#[cfg(test)]
+#[path = "noise_control_tests.rs"]
+mod noise_controls;

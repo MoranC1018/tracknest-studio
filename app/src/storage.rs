@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06, TRACKN07 and TRACKN08 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06, TRACKN07, TRACKN08 and TRACKN09 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -55,8 +55,14 @@ pub(crate) fn check_capacity(p: &Project) -> Result<()> {
             Kind::Notes { notes, .. } => bytes += notes.len() * 384,
             Kind::Group { .. } => {}
             Kind::Audio {
-                elastic, channels, ..
+                elastic,
+                channels,
+                reduction,
+                ..
             } => {
+                if reduction.is_some() {
+                    bytes += 1024;
+                }
                 if let Some(map) = elastic {
                     bytes += map.maximum_bytes();
                 }
@@ -89,7 +95,11 @@ const REPAIRS: &[u8; 8] = b"TRACKN05";
 const LEVELS: &[u8; 8] = b"TRACKN06";
 const TAKE_TIMES: &[u8; 8] = b"TRACKN07";
 const TIME_PITCH: &[u8; 8] = b"TRACKN08";
+const REDUCTION: &[u8; 8] = b"TRACKN09";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.blocks.values().any(|b| b.noise().is_some()) {
+        return REDUCTION;
+    }
     if p.blocks.values().any(|b| {
         matches!(
             b.kind,
@@ -128,6 +138,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == LEVELS
         || magic == TAKE_TIMES
         || magic == TIME_PITCH
+        || magic == REDUCTION
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
@@ -607,6 +618,7 @@ pub fn migrate(old: song::Song) -> Result<Project> {
                             to,
                             speed,
                             elastic: None,
+                            reduction: None,
                             channels: Default::default(),
                         },
                     })

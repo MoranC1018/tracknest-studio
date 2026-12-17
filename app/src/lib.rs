@@ -12,6 +12,7 @@ pub mod fixture;
 pub mod formats;
 pub mod media;
 pub mod midi;
+pub mod noise;
 pub mod project;
 pub mod punch;
 pub mod render;

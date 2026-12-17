@@ -161,6 +161,8 @@ pub enum Kind {
         speed: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         elastic: Option<Arc<crate::elastic::Map>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reduction: Option<Arc<crate::noise::Layer>>,
         #[serde(default, skip_serializing_if = "crate::channels::Route::neutral")]
         channels: Arc<crate::channels::Route>,
     },
@@ -631,8 +633,12 @@ impl Project {
                     to,
                     speed,
                     elastic,
+                    reduction,
                     channels,
                 } => {
+                    if let Some(noise) = reduction {
+                        noise.validate(self, source)?;
+                    }
                     if let Some(map) = elastic {
                         map.validate(source, &self.media[source])?;
                     }
