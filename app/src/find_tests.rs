@@ -331,6 +331,61 @@ fn deep_copy_uses_shift_at_enter_press_even_when_released_in_the_same_frame() {
     }
 }
 
+// Windows can deliver both transitions before one egui frame. The control
+// key can already be up when Tracknest receives the letter's key-up event.
+fn quick_command(r: &mut Rig, key: Key, shift: bool) {
+    let press = Modifiers { shift, ..control() };
+    let event = |pressed| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers: if pressed { press } else { Modifiers::NONE },
+    };
+    r.frame(vec![event(true), event(false)]);
+}
+
+#[test]
+fn quick_save_writes_the_known_path_and_marks_only_the_saved_edit_clean() {
+    let (mut r, _, _) = arranged(980., 640.);
+    let dir = crate::scratch::dir("quick-save");
+    let path = dir.join("Phrase.nest");
+    r.app.path = Some(path.clone());
+    r.app.session.apply(Command::Name("Phrase".into())).unwrap();
+    // Only the known local path is enabled for this frame. No device action.
+    r.app.silent = false;
+    quick_command(&mut r, Key::S, false);
+    r.app.silent = true;
+    r.await_job().unwrap();
+    assert!(path.is_file(), "Quick Ctrl+S did not start a save");
+    assert_eq!(crate::storage::open(&path).unwrap().name, "Phrase");
+    assert!(!r.app.session.dirty());
+    quick_command(&mut r, Key::Z, false);
+    assert!(r.app.session.dirty());
+    quick_command(&mut r, Key::Y, false);
+    assert!(!r.app.session.dirty());
+}
+
+#[test]
+fn quick_undo_and_redo_preserve_linked_and_independent_copy_choices() {
+    let (mut r, first, block) = arranged(980., 640.);
+    run(&mut r, "Linked Copy");
+    let second = r.app.selected()[0];
+    quick_command(&mut r, Key::Z, false);
+    assert!(r.app.session.p.clip(second).is_none());
+    quick_command(&mut r, Key::Z, true);
+    assert_eq!(r.app.session.p.clip(second).unwrap().block, block);
+    r.app.select_clip(first, false);
+    quick_command(&mut r, Key::D, true);
+    let independent = r.app.selected()[0];
+    assert_ne!(r.app.focus(), block);
+    r.press("block-search").unwrap();
+    r.frame(vec![Event::Text("Night".into())]);
+    quick_command(&mut r, Key::Z, false);
+    assert!(r.app.session.p.clip(independent).is_some());
+    assert_eq!(r.app.session.p.clip(first).unwrap().block, block);
+}
+
 #[test]
 fn repeated_enter_never_passes_through_to_the_new_page() {
     let (mut r, clip, _) = arranged(980., 640.);

@@ -564,13 +564,28 @@ impl Studio {
         if self.had_edit_focus && ctx.input(|i| i.key_pressed(Key::Escape)) {
             return;
         }
-        // Buttons use focus too. Route command shortcuts to the project
-        // unless a text editor owns undo, including the field in DragValue.
+        // Windows may deliver a chord and its release between paints. Bind
+        // each command to the modifiers on its own press, in event order.
+        let commands = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.command || (modifiers.alt && *key == Key::ArrowLeft) => {
+                        Some((*key, *modifiers))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        });
+        // A button can pass commands through. A text field owns undo,
+        // including the editor inside a DragValue.
         if let Some(id) = ctx.memory(|m| m.focused()) {
-            if !ctx.input(|i| {
-                i.modifiers.command || (i.modifiers.alt && i.key_pressed(Key::ArrowLeft))
-            }) || egui::TextEdit::load_state(ctx, id).is_some()
-            {
+            if commands.is_empty() || egui::TextEdit::load_state(ctx, id).is_some() {
                 return;
             }
         }
@@ -605,52 +620,38 @@ impl Studio {
         if self.recording() {
             return;
         }
-        let mods = ctx.input(|i| i.modifiers);
-        if mods.alt && down(Key::ArrowLeft) && !self.parents.is_empty() {
-            self.back();
-            return;
-        }
-        if mods.command {
-            if down(Key::Z) {
-                self.history(mods.shift)
-            }
-            if down(Key::Y) {
-                self.history(true)
-            }
-            if down(Key::S) {
-                self.save(mods.shift, false)
-            }
-            if down(Key::N) {
-                self.request(Intent::New)
-            }
-            if down(Key::O) {
-                self.request(Intent::Open)
-            }
-            if down(Key::I) {
-                self.pick_audio()
-            }
-            if self.page == Page::Arrange {
-                if down(Key::L) && !mods.shift && !mods.alt {
-                    self.loop_selected();
+        if !commands.is_empty() {
+            for (key, mods) in commands {
+                let arrange = self.page == Page::Arrange;
+                match key {
+                    Key::ArrowLeft if mods.alt && !self.parents.is_empty() => self.back(),
+                    Key::Z => self.history(mods.shift),
+                    Key::Y => self.history(true),
+                    Key::S => self.save(mods.shift, false),
+                    Key::N => self.request(Intent::New),
+                    Key::O => self.request(Intent::Open),
+                    Key::I => self.pick_audio(),
+                    Key::L if arrange && !mods.shift && !mods.alt => self.loop_selected(),
+                    Key::D if arrange => self.copy_selected(mods.shift),
+                    Key::G if arrange => self.group_selected(),
+                    Key::A if arrange => {
+                        self.view.selected = self
+                            .session
+                            .p
+                            .tracks_in(self.scope())
+                            .unwrap_or_default()
+                            .iter()
+                            .flat_map(|t| t.clips.iter().map(|c| c.id))
+                            .collect()
+                    }
+                    _ => {}
                 }
-                if down(Key::D) {
-                    self.copy_selected(mods.shift)
-                }
-                if down(Key::G) {
-                    self.group_selected()
-                }
-                if down(Key::A) {
-                    self.view.selected = self
-                        .session
-                        .p
-                        .tracks_in(self.scope())
-                        .unwrap_or_default()
-                        .iter()
-                        .flat_map(|t| t.clips.iter().map(|c| c.id))
-                        .collect()
+                if self.busy() || self.intent.is_some() {
+                    return;
                 }
             }
         } else if self.page == Page::Arrange {
+            let mods = ctx.input(|i| i.modifiers);
             if !mods.alt && !mods.shift && down(Key::L) {
                 self.change_loop();
                 return;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed missed Save, Undo and Redo shortcuts when you release the modifier before the next screen refresh. Text fields keep their own undo history.
 - Find now uses the Shift key state at the moment you press Enter. A quick Shift+Enter on Deep Copy replaces the selected clip or group without leaving a second part playing over it.
 
 ## 0.2.0-rc27 | Private Windows x64 candidate | 17 December 2026
