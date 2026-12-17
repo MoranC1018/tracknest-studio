@@ -22,6 +22,8 @@ use std::{
 mod arrange;
 #[path = "channel_ui.rs"]
 mod channel_ui;
+#[path = "comp_ui.rs"]
+mod comp_ui;
 #[path = "console.rs"]
 mod console;
 #[path = "editor.rs"]
@@ -271,6 +273,7 @@ pub struct Studio {
     pub hits: BTreeMap<String, Rect>,
     silent: bool,
     view: View,
+    comp: Option<comp_ui::Draft>,
     parents: Vec<View>,
     focus: Id,
     drag: Option<Drag>,
@@ -331,6 +334,7 @@ impl Studio {
             hits: BTreeMap::new(),
             silent: false,
             view: View::default(),
+            comp: None,
             parents: vec![],
             focus: 0,
             drag: None,

@@ -74,7 +74,27 @@ pub(super) fn draw_peaks(
         );
     }
 }
-fn miniature(
+fn one_line(
+    painter: &egui::Painter,
+    at: Pos2,
+    width: f32,
+    label: String,
+    size: f32,
+    color: Color32,
+) {
+    if width < 12. {
+        return;
+    }
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(label, FontId::proportional(size), color);
+    job.wrap.max_width = width;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    let galley = painter.layout_job(job);
+    painter.galley(at, galley, color);
+}
+pub(super) fn miniature(
     painter: &egui::Painter,
     rect: Rect,
     peaks: &mut Peaks,
@@ -492,9 +512,16 @@ impl Studio {
         } else {
             format!("{count} selected")
         };
+        let compact = audio && self.scope() == 0 && count == 1 && ui.available_width() < 855.;
+        let summary = if compact {
+            format!("{}{}", short(&name, 12), if uses > 1 { " ↔" } else { "" })
+        } else {
+            title.clone()
+        };
         let mut action = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(title).strong().color(MINT));
+            if compact{ui.spacing_mut().item_spacing.x=4.;}
+            ui.label(RichText::new(summary).strong().color(MINT)).on_hover_text(&title);
             if count == 1 {
                 if ui.button("Edit").clicked() {
                     self.edit(c.block);
@@ -510,6 +537,11 @@ impl Studio {
                     if deep{button.on_hover_text("Create independent editable content on a new track. Shift-click to replace this placement in the same undo step.");}
                     else{button.on_hover_text("Another placement sharing this editable block.");}
                 }
+            }
+            if self.scope()==0 && audio {
+                let edit=ui.button("Comp takes").on_hover_text("Keep the best phrases from overlapping audio clips. Shift-click to select alternatives first.");
+                self.mark("comp-open",edit.rect);
+                if edit.clicked(){ self.open_comp(); action=true; }
             }
             let btn = ui.button("Group");
             self.mark("group", btn.rect);
@@ -531,11 +563,9 @@ impl Studio {
                     action = true
                 }
             }
-            if ui
-                .button("Remove")
-                .on_hover_text("Remove placement. Keep source blocks.")
-                .clicked()
-            {
+            let remove=ui.button("Remove").on_hover_text("Remove placement. Keep source blocks.");
+            self.mark("clip-remove",remove.rect);
+            if remove.clicked(){
                 self.remove_selected();
                 action = true
             }
@@ -827,11 +857,12 @@ impl Studio {
                     1.,
                     accent,
                 );
-                canvas.text(
+                one_line(
+                    &canvas,
                     header.min + vec2(11., 10.),
-                    Align2::LEFT_TOP,
-                    format!("{:02}   {}", first + row + 1, short(&t.name, 13)),
-                    FontId::proportional(14.),
+                    header.width() - 18.,
+                    format!("{:02}   {}", first + row + 1, t.name),
+                    14.,
                     TEXT,
                 );
                 for (i, (button, on, color)) in [("M", mix.mute, CORAL), ("S", mix.solo, GOLD)]
@@ -963,22 +994,30 @@ impl Studio {
                     ),
                     StrokeKind::Inside,
                 );
-                let name = format!(
-                    "{}{}",
-                    block.name,
-                    if use_counts.get(&block.id).copied().unwrap_or(0) > 1 {
-                        "   ↔"
-                    } else {
-                        ""
-                    }
-                );
-                art.text(
+                let status = if c.mute {
+                    "Muted  ·  "
+                } else if t.mix.mute {
+                    "Track muted  ·  "
+                } else {
+                    ""
+                };
+                let linked = if use_counts.get(&block.id).copied().unwrap_or(0) > 1 {
+                    "   ↔"
+                } else {
+                    ""
+                };
+                let caption = format!("{status}{}{linked}", block.name);
+                one_line(
+                    &art,
                     visible.min + vec2(7., 6.),
-                    Align2::LEFT_TOP,
-                    name,
-                    FontId::proportional(13.),
+                    visible.width() - 12.,
+                    caption,
+                    13.,
                     col,
                 );
+                if c.mute && visible.width() > 62. {
+                    hits.push((format!("clip-muted-{}", c.id), visible));
+                }
                 miniature(
                     &art,
                     Rect::from_min_max(r.min + vec2(5., 25.), r.max - vec2(5., 7.)),
@@ -1091,6 +1130,15 @@ impl Studio {
                 .find(|(_, r, _)| r.contains(pos))
                 .copied()
         };
+        if response.hovered() && !response.dragged() {
+            if let Some((id, _, _)) = pointer.and_then(clip_at) {
+                if let Some(c) = self.session.p.clip(id) {
+                    let b = &self.session.p.blocks[&c.block];
+                    let note = if c.mute { "Muted clip  /  " } else { "" };
+                    response.clone().on_hover_text(format!("{note}{}  /  {}\nDouble-click to edit. Shift-click to add to the selection.",b.name,usage_label(use_counts.get(&c.block).copied().unwrap_or(0))));
+                }
+            }
+        }
         if let Some(origin) = ui
             .input(|i| i.pointer.press_origin())
             .filter(|_| response.drag_started())
@@ -1248,7 +1296,7 @@ impl Studio {
                     if ui.button("Select all clips").clicked(){
                         self.view.selected=self.session.p.tracks_in(scope).unwrap_or_default().iter().flat_map(|t|t.clips.iter().map(|c|c.id)).collect();
                     }
-                    hint(ui,"Shift-click to select clips across tracks for a group.");
+                    hint(ui,"Shift-click to group clips or comp overlapping takes.");
                 });
             });
         } else if occupied {

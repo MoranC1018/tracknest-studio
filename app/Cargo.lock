@@ -3032,7 +3032,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "tracknest"
-version = "0.2.0-rc11"
+version = "0.2.0-rc12"
 dependencies = [
  "bincode",
  "cpal",

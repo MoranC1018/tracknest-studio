@@ -2,6 +2,14 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc12
+
+1. Open **Two performances.nest**. Select **Take 01** first, Shift-click **Take 02** and choose **Comp takes**. Repeat via **+ Add take**. Check the undo scope and cancel confirmation. At compact width, use Tab and Enter to select a lane, switch to **Frames**, type a boundary and try creating a track before applying the edit.
+2. Choose Take 02 from one to three seconds and five to seven seconds. Compare **Hear main** and **Hear comp**, with and without the backing. Inspect **To phrase** and **Fit**. Test a hard cut, then 5 ms blends. Check a new deep copy and a linked result separately, including whether edits follow the intended block.
+3. In **Morning Signal.nest** the two original placements are muted. The five new clips use two independent block definitions and share the original two audio sources. The first replacement starts at frame 47880 because its fade straddles frame 48000. Change tempo, save elsewhere and verify that the take starts stay put. Check the level of the keyboard backing separately.
+4. The automated rehearsal uses synthesized input at 48 kHz and 44.1 kHz, the second take 24 project frames later. Verify 384000 frames in WAV and FLAC. Independently compare both channels of the comp stem and all five isolated clips, including fade weights, source offsets and placement metadata. Sum all five direct tracks with the single wet return and apply master gain.
+5. With an informed singer, repeat by ear. Listen for doubled originals, clicks, phase cancellation, gaps and level jumps on breaths. Check the room tone on either side. Listen again after moving the group. Generated fixtures cannot establish musical quality.
+
 ## Changes to check in 0.2.0-rc11
 
 1. With no device access, open **Two inputs.nest**. Verify one backing track and one unused stereo take. Double-click **Take 01** before making a selection. The block should open without playing or placing it. Check at 980 × 640 and at a larger size.

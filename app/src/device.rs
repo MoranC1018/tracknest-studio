@@ -157,6 +157,7 @@ struct Adapter {
     n: u64,
     count: u64,
     read: u64,
+    boundary: u64,
     a: Stereo,
     b: Stereo,
 }
@@ -183,6 +184,7 @@ impl Adapter {
             n: 0,
             count,
             read: 0,
+            boundary: lead + length,
             a: [0.; 2],
             b: [0.; 2],
         })
@@ -202,6 +204,10 @@ impl Adapter {
             }
         }
         self.read += 1;
+        // A fractional final sample must not borrow audio from outside the chosen range.
+        if self.origin.is_none() && i >= self.boundary {
+            return Ok([0.; 2]);
+        }
         if i >= self.lead {
             return self.render.next_frame();
         }
@@ -254,6 +260,29 @@ impl Adapter {
         Ok(())
     }
 }
+/// A bounded, device-free listen through the production renderer, rate
+/// converter, playback queue and sample transfer callback.
+pub fn rehearse_window(
+    p: &Project,
+    window: std::ops::Range<u64>,
+    hz: u32,
+    buffer: usize,
+) -> Result<Vec<Stereo>> {
+    let len = window.end.saturating_sub(window.start);
+    if len == 0 || window.end > RATE as u64 * 180 {
+        return Err("Choose a range inside the first three minutes of the rehearsal.".into());
+    }
+    let mut r = Renderer::isolated(p, 0)?;
+    if window.end > r.end {
+        return Err("Outside the arrangement.".into());
+    }
+    r.cursor = r.cursor.min(window.start);
+    r.seek_forward(window.start)?;
+    let adapter = Adapter::new(r, hz, 0, len)?;
+    let count = adapter.count;
+    drain(adapter, hz, buffer, count, false)
+}
+
 pub fn rehearse(p: &Project, hz: u32, buffer: usize) -> Result<Vec<Stereo>> {
     if buffer == 0 || buffer > 2048 {
         return Err("Invalid rehearsal buffer".into());
@@ -446,6 +475,20 @@ impl Device {
         }
         Self::start(p, start, 0, None, None, repeat)
     }
+    pub(crate) fn play_window(p: &Project, window: std::ops::Range<u64>) -> Result<Self> {
+        if window.is_empty() || window.end > u64::from(RATE) * 86400 * 64 {
+            return Err("Choose a nonempty preview within the song.".into());
+        }
+        Self::start(
+            p,
+            window.start,
+            0,
+            Some(window.end - window.start),
+            None,
+            false,
+        )
+    }
+
     pub fn record(p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Self> {
         Self::record_routed(p, at, bars, verified, InputRoute::Mix)
     }

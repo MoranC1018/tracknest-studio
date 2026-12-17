@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc12 | Private Windows x64 candidate | 17 December 2026
+
+- Combine phrases from overlapping song clips in **Comp takes**. Compare against the main performance, with or without backing. Drag, type exact positions or use Tab and Enter. Choose cuts or short crossfades.
+- Create an editable track in one undo step. Use original linked blocks or independent copies. Keep the backing recordings intact. Draft choices last until creation or cancellation.
+- Show clip mute status in words. Fit the common audio actions at compact widths and give repeated independent comps distinct names.
+- Use **Two performances.nest** and **Morning Signal.nest** to inspect the input and output of the recording rehearsal. The native .nest format is unchanged.
+
 ## 0.2.0-rc11 | Private Windows x64 candidate | 17 December 2026
 
 - Choose a mono mix, an individual input or a stereo pair. Inspect both waveforms and held peaks. Emergency WAVs preserve the selected channels.

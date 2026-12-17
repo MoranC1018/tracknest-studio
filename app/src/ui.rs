@@ -149,7 +149,7 @@ pub fn theme(ctx: &Context) {
     ctx.set_style(s)
 }
 impl Studio {
-    fn logo(&mut self, ui: &mut Ui) {
+    pub(super) fn logo(&mut self, ui: &mut Ui) {
         let side = crate::brand::header_size(ui.ctx().pixels_per_point());
         if self.header_mark.as_ref().map(|m| m.0) != Some(side) {
             let data = crate::brand::header(side);
@@ -217,7 +217,7 @@ impl Studio {
             self.apply(Command::Name(name));
         }
     }
-    fn session_title(&self) -> String {
+    pub(super) fn session_title(&self) -> String {
         let title = self
             .path
             .as_deref()
@@ -659,10 +659,28 @@ impl Studio {
         self.clean_selection();
         if !self.closing && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.request(Intent::Close)
+            if let Some(draft) = self.comp.as_mut() {
+                draft.close = true;
+                draft.confirm = true;
+                self.stop(false)
+            } else {
+                self.request(Intent::Close)
+            }
         }
         if self.closing {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        if self.comp.is_some() {
+            self.comp_editor(ctx);
+            if ctx.input(|i| !i.pointer.any_down()) {
+                self.session.end_gesture();
+            }
+            if self.active() || self.working() {
+                ctx.request_repaint_after(Duration::from_millis(24))
+            } else if self.path.is_some() && self.session.dirty() {
+                ctx.request_repaint_after(Duration::from_secs(10))
+            }
             return;
         }
         self.keys(ctx);

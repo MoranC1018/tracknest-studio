@@ -38,6 +38,18 @@ Audio must be 8 to 192 kHz. Imports have a two-hour limit and use temporary loca
 4. In **Arrange**, select a song-level audio clip. Type a **Start frame** at 48,000 frames per second, or use **−** and **+** to move one frame. Hold Shift for 1 ms. The clip stays locked to this time across tempo changes. Inside a group, edit its relative musical position instead.
 5. You can also drag the block onto a track or use **Place at cursor**. These use the chosen position. The first placement replaces the pending cue. Undo restores it. Save a separate copy first if you want to keep the unplaced cue.
 
+### Keep the best parts of different takes
+
+1. Place the takes where they belong in the song. They must overlap. Select the main audio clip in **Arrange**, then choose **Comp takes**. Add another recording with **+ Add take**, or Shift-click alternatives before opening the editor. The first selection sets the result's length, track mix and volume automation.
+2. Drag across an alternate lane, in either direction. The coloured strip shows which take supplies each phrase. Drag on **Main** to restore part of the original. Replacing a range keeps the parts outside it. Use **Undo** and **Redo** to compare choices.
+3. For precise edits, click the phrase in the top strip. Change **From** and **To**, then choose **Use range** or **Reset range**. **Frames** uses the song's 48 kHz clock. The end frame lies outside the selection. You can also Tab to a take name and press Enter to start a range. **To phrase** zooms in. **Fit** returns to the full main take.
+4. Compare **Hear main** with **Hear comp**. The selected phrase includes up to half a second on each side. **Whole take** previews the full performance. **With backing** includes the rest of the song. The comparison excludes the other selected takes. If you hear nothing with the backing, check track mute and solo.
+5. Try the default **5 ms** crossfade, a longer transition or **Hard cut**. Crossfades use real overlapping audio. A join can move to one side of the cut to stay within a recording. If there is too little room, shorten the fade or move the boundary.
+6. **Deep Copy** makes new blocks. Edits to an original will leave those blocks alone. Repeated slices from the same block still share one definition inside the new performance. **Linked Copy** keeps using the original blocks. By default the selected original clips will be muted. Clear the mute checkbox if you want layers. Listen for doubling.
+7. Choose **Create track**. The new track keeps each clip's gain, pan and source edits. It uses the main clip's outside fades and the chosen transitions for the internal joins. The original recordings and other clips stay intact. One song undo removes the new track and restores the previous mute settings.
+
+The lane view is a temporary draft. The project saves the finished track as editable clips with their exact positions, trims and fades. Create the track before saving. To try a different performance later, select the original muted clips again. Check that the previous result is muted if you want to hear the new one alone.
+
 ### Turn a melody into notes
 
 1. Sing or import one clearly pitched part. Leave a short separation between repeated notes. The pitch detector is monophonic.

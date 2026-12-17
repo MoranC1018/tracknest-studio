@@ -4,6 +4,7 @@ pub mod brand;
 pub mod capture;
 pub mod channels;
 pub mod commands;
+pub mod comp;
 mod decode;
 pub mod device;
 pub mod fixture;
