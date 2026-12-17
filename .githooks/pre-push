@@ -1,0 +1,23 @@
+#!/bin/sh
+# Git supplies the actual remote before/after IDs. Refuse an unrelated push.
+set -eu
+fail() {
+    echo "Tracknest checkpoint: $1" >&2
+    exit 1
+}
+[ "$1" = origin ] || fail "expected origin"
+case "$2" in
+    https://github.com/MoranC1018/tracknest-studio|https://github.com/MoranC1018/tracknest-studio.git|git@github.com:MoranC1018/tracknest-studio.git) ;;
+    *) fail "check the repository URL" ;;
+esac
+read -r local_ref proposed remote_ref base || exit 0
+if read -r extra; then fail "push one branch at a time"; fi
+branch=refs/heads/dev/tracknest
+[ "$remote_ref" = "$branch" ] && [ "$(git symbolic-ref -q HEAD)" = "$branch" ] ||
+    fail "only the checked-out dev/tracknest branch may update dev/tracknest"
+[ "$local_ref" = "$branch" ] || [ "$local_ref" = HEAD ] ||
+    fail "push the active branch or HEAD"
+[ "$proposed" = "$(git rev-parse --verify HEAD)" ] ||
+    fail "the proposed commit must be HEAD"
+exec pwsh -NoLogo -NoProfile -NonInteractive -File ./packaging/verify-windows.ps1 \
+    -Checkpoint -BaseCommit "$base" -HeadCommit "$proposed"

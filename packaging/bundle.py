@@ -2,16 +2,18 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import zipfile
 from check_icon import audit as audit_icon
 
 ROOT = Path(__file__).resolve().parents[1]
 PROOF = ROOT / ".build/proof"
-TARGET = ROOT / ".build/target/release/Tracknest.exe"
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / ".build/target")) / "release/Tracknest.exe"
 TARGET_TRIPLE = "x86_64-pc-windows-msvc"
 
 
@@ -1201,6 +1203,7 @@ def main():
     parser.add_argument("tag")
     parser.add_argument("--test-evidence", action="store_true")
     parser.add_argument("--log-directory", type=Path, default=PROOF)
+    parser.add_argument("--checkpoint", action="store_true", help="Validate a disposable package")
     parser.add_argument("--licenses-only", action="store_true")
     parser.add_argument("--screenshots", action="store_true", help="Include labelled offscreen images only for a UI change")
     cli = parser.parse_args()
@@ -1211,8 +1214,22 @@ def main():
         return
     if run("git", "status", "--porcelain", "--untracked-files=normal"):
         raise ValueError("Build from a clean repository")
+    if cli.checkpoint:
+        logs = cli.log_directory.resolve(strict=True)
+        if not cli.test_evidence or logs.parent != PROOF.resolve():
+            raise ValueError("A checkpoint needs its own verification log directory")
+        # Never touch a staged candidate or reuse a previous extraction directory.
+        with tempfile.TemporaryDirectory(dir=logs, prefix="package-") as directory:
+            scratch = Path(directory).resolve(strict=True)
+            if scratch.parent != logs:
+                raise ValueError("Unexpected checkpoint directory")
+            package(cli, scratch / cli.tag, scratch / "unpacked")
+    else:
+        package(cli, ROOT / "out" / cli.tag, PROOF / f"unpacked-{cli.tag}")
+
+
+def package(cli, root, extracted):
     revision = run("git", "rev-parse", "HEAD")
-    root = ROOT / "out" / cli.tag
     root.mkdir(parents=True, exist_ok=False)
     app = root / "Tracknest"
     app.mkdir()
@@ -1494,8 +1511,7 @@ def main():
     run("git", "archive", "--format=zip", "--prefix=Tracknest/", "--output="+str(source),
         "HEAD", "app", "core", "bank", "mixer", "packaging", "README.md", "CHANGELOG.md",
         "docs/Guide.md","docs/Third-party.md","docs/Architecture.md","docs/Validation.md","docs/Workflows.md",
-        "dev.ps1",".gitignore")
-    extracted = PROOF / f"unpacked-{cli.tag}"
+        "dev.ps1", ".gitignore", ".gitattributes", "AGENTS.md", "docs/Development.md", ".githooks")
     extracted.mkdir()
     for z in [binary, source, evidence]:
         with zipfile.ZipFile(z) as handle:

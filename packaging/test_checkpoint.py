@@ -53,6 +53,22 @@ class SourceCheck(unittest.TestCase):
                     "<tracknest-development@tracknest.invalid>")
         self.check("1 outgoing", 0)
 
+    def test_push_refused_before_build(self):
+        plan = self.root / "proposed-refs"
+        plan.write_text(
+            f"refs/heads/dev/test {self.base} refs/heads/main {self.base}\n",
+            encoding="ascii",
+        )
+        hooks = CHECK.parents[1] / ".githooks"
+        run = subprocess.run(
+            ["git", "-c", f"core.hooksPath={hooks}", "hook", "run",
+             f"--to-stdin={plan}", "pre-push", "--", "origin",
+             "https://github.com/MoranC1018/tracknest-studio"],
+            cwd=self.root, env=self.env, text=True, capture_output=True,
+        )
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("dev/tracknest", run.stderr)
+
     def test_recording_removed_before_push(self):
         self.write("clip.wav", "Synthetic placeholder")
         self.commit("Accidentally include audio")
