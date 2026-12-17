@@ -9,6 +9,16 @@ Work on **dev/tracknest**. Keep **main** stable and review any merge separately.
 - Use original synthesized fixtures or material with documented permission. The verification command creates its own projects and audio locally. Keep personal recordings and reference music outside this checkout.
 - Update the guide, workflow coverage, changelog and third-party notices when their subject changes. Keep the product name Tracknest in the app and Tracknest Studio in formal documentation.
 
+## Commit credit
+
+Conor Power-Moran (`MoranC1018`) directs the project and is the accountable maintainer. On work he co-develops with a coding agent, record him as the primary Git author using his verified GitHub no-reply address. After a blank line at the end of the message, add this trailer only when an agent contributed to the implementation or repository work.
+
+```text
+Co-authored-by: Tracknest Development <tracknest-development@tracknest.invalid>
+```
+
+Tracknest Development is a disclosure of agent participation. It has no mailbox or separate GitHub account. The trailer remains part of the commit even when GitHub displays only one linked profile. Human-only commits omit it. Other contributors use their own identities. The account used to push is independent of commit credit. This convention describes participation and changes no licence or ownership terms.
+
 ## Share a checkpoint
 
 Aim for a tested source checkpoint about every ten focused commits, or earlier for a meaningful verified milestone. If testing or provenance is incomplete, finish that work before pushing.
