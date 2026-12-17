@@ -1,5 +1,11 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc25 | Private Windows x64 candidate | 17 December 2026
+
+- Find **Check wired timing** in recording setup or search for **input delay**. A separate acknowledgement starts each optional six-second test. No temporary recording enters the song.
+- Compare the last ten wired runs. Review a measured delay on a subsequent single take, reset it or confirm its placement. The source, other clips and existing project format stay unchanged.
+- Open **Between Lines.nest** to check a generated guide against two markers across tempo changes. Windows hardware timing and listening still need hands-on validation.
+
 ## 0.2.0-rc24 | Private Windows x64 candidate | 17 December 2026
 
 - Set headphone level, mute playback or listen in mono from **Monitor**. Each window remembers these controls across project changes. Use Find and type **headphones**.

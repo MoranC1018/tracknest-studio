@@ -94,7 +94,7 @@ impl Studio {
             || self.waiting_save.is_some()
             || self.job.as_ref().is_some_and(|j| !j.background)
     }
-    fn launch(
+    pub(super) fn launch(
         &mut self,
         title: &str,
         background: bool,
@@ -260,6 +260,7 @@ impl Studio {
                         }
                     }
                 }
+                Ok(Outcome::Wired(route, result)) => self.timing_result(route, result),
                 Ok(Outcome::Located(found)) => {
                     if job.abort.load(Ordering::Acquire) {
                         self.tell("Search cancelled. Selection and audio unchanged.")

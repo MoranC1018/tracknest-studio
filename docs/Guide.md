@@ -11,6 +11,7 @@ Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K 
 | Try typing | What happens |
 | --- | --- |
 | `record a vocal` | Opens input setup with the mic off. Choose the source and start the take yourself |
+| `latency` or `input delay` | Opens wired timing setup. Input stays off |
 | `headphones` | Opens Monitor. Set a listening level or hear the mix in mono |
 | `drum grid` | Starts an empty beat. Choose the hits and place the beat yourself |
 | `hum to notes` | Turns the selected recording into an editable melody. The dry recording stays in Blocks |
@@ -43,16 +44,28 @@ Audio must be 8 to 192 kHz. Imports have a two-hour limit and use temporary loca
 
 - Use headphones and set the Windows default input and output before recording. Choose **Record** and **Check devices**. Check the names, rates and number of channels. Neither step opens a stream.
 - **Mono mix** averages the input channels. Choose **One input** to sing through a microphone on just one port. For two microphones or a stereo instrument, choose **Stereo pair** and pick different ports for **L** and **R**. **Swap L/R** reverses the assignments. After a device change, check the names and routing again.
-- Choose one to 32 bars, within the two-minute limit, and check the playhead. **Start recording** is the action that opens the microphone. Four beats count you in. The existing arrangement plays during the take. Dry input monitoring is off.
+- Choose one to 32 bars, within the two-minute limit, and check the playhead. Choose **Start recording** to open the input for a performance. Four beats count you in. The existing arrangement plays during the take. Dry input monitoring is off.
 - Watch the meters during the count-in. The waveforms and held peaks start on the downbeat. A stereo pair has its own left and right meters. If a channel reaches full scale, lower its input gain and check the take for distortion. If one side is silent, check the port number.
 - Choose **Stop + keep**, Space or Escape for a partial take. If you stop during the count-in there is no performance to keep. A finished take goes to **Blocks**. To abandon the recording, choose **Discard take**, then **Discard permanently**. Closing the window stops the microphone and asks about unsaved edits.
 - If Tracknest cannot add a take to the project, keep the window open and choose **Save take as WAV**. Choose a new filename. Tracknest checks every sample before releasing the in-memory copy. The WAV keeps the selected mono channel or stereo pair in 32-bit float at the input rate. Cancelling or choosing an occupied path retains the take in memory. An unsaved in-memory take cannot survive a process or power failure.
 - Click a block and choose **Hear** to audition it. Play and Stop use the default Windows output. Tracknest leaves Windows volume alone.
 
+### Measure delay through a cable
+
+Use this optional check when a recorded part consistently arrives late or early. It measures the round trip through the current output and input. You can still record without it.
+
+1. Only use compatible line-level connections. Turn speakers, direct monitoring and phantom power off. Start at low level. Connect a line output to a line input on the interface. Never connect a powered speaker output or use a microphone input. If unsure, skip the cable check.
+2. Choose **Record** and **Check devices**. Confirm both names, sample rates and channels. On a multi-input interface choose **One input** and select the connected port. Choose **Check timing**, or press **Ctrl+K** and find **input delay**. Setup leaves both streams closed.
+3. Read the connection reminder. Confirm the wiring and choose **Start timing test**. Tracknest opens the checked route and sends five short pulses over six seconds. It never plays the input back through the output. **Stop test**, Space or Esc cancels. The temporary audio is discarded after each check.
+4. Repeat on the same route to compare up to ten runs. **Median** is the middle delay across runs. **Spread** beside it is the difference between the smallest and largest results. **Drift** compares the first and last pulse of the latest run. A weak, clipped, ambiguous or unstable return prevents a suggestion. Check the connections and level before repeating.
+5. Disconnect the return. Restore your normal low listening level and use headphones before recording. Choose **Back to recording**. For a new single take on the same route, **Use measured** previews the delay and **Reset delay** removes it. Review any trim before zero. **Place take** confirms the position on a new track. Undo keeps the dry source.
+
+Measure again after changing hardware, channel selection, driver buffers or clock settings. Two devices can report the same name. Results are local to the current session window and disappear on reopen. The saved placement persists. This check cannot decide where you meant to sing, and does not shift old performances, punch passes, groups or imported files.
+
 ### Put a take back on time
 
 1. Double-click the new block. For a take recorded in the song, **Take start** shows where its first retained sample belongs, even after saving and reopening. Trimming the left edge moves this cue with the retained audio. Set speed to 1× to use the cue. Recording inside a group leaves a block for manual placement.
-2. Leave **Input delay** at zero unless you know the offset. For a recording that arrived 7.5 ms late, type **7.5** and press Enter. Positive values place the clip earlier. Negative values place it later. Drag by one project frame, or type milliseconds from −1000 to 1000. Tracknest does not measure the delay. This adjustment is a draft until you place the clip.
+2. Leave **Input delay** at zero unless you know the offset. For a recording that arrived 7.5 ms late, type **7.5** and press Enter. Positive values place the clip earlier. Negative values place it later. Drag by one project frame, or type milliseconds from −1000 to 1000. You can also preview a result from **Check timing** for a take on the measured route. This adjustment is a draft until you place the clip.
 3. Choose **Place take** to add a separate track. If the correction would put sound before the start, review the trim checkbox. It shortens only this placement. Tracknest blocks a trim that would hide the entire take. The source stays intact.
 4. In **Arrange**, select a song-level audio clip. Type a **Start frame** at 48,000 frames per second, or use **−** and **+** to move one frame. Hold Shift for 1 ms. The clip stays locked to this time across tempo changes. Inside a group, edit its relative musical position instead.
 5. You can also drag the block onto a track or use **Place at cursor**. These use the chosen position. The first placement replaces the pending cue. Undo restores it. Save a separate copy first if you want to keep the unplaced cue.

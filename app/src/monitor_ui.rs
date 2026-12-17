@@ -185,6 +185,7 @@ impl Studio {
             }
         });
         if self.listen.settings != settings {
+            self.test_change_monitor();
             self.listen.settings = settings;
             if let Some(d) = &self.device {
                 d.set_monitor(settings);

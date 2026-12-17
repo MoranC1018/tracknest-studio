@@ -64,6 +64,7 @@ fn meter(ui: &mut Ui, level: capture::InputLevel) -> Rect {
 pub(super) struct TakeCue {
     pub delay: i64,
     pub accepted: Option<u64>,
+    pub measured: Option<i64>,
 }
 impl Studio {
     pub(super) fn cue_row(&mut self, ui: &mut Ui, block: &Block) {
@@ -107,6 +108,7 @@ impl Studio {
             self.mark("take-delay",delay.rect);
             if delay.changed(){cue.accepted=None}
             delay.on_hover_text("Type a known delay in milliseconds. Positive values place the take earlier. Drag by one project frame. The recorded source remains intact.");
+            self.offer_timing(ui,&mut cue);
             let shifted=origin as i64-cue.delay;
             let frame=shifted.max(0) as u64;
             let trim=(-shifted).max(0) as u64;
@@ -154,8 +156,10 @@ impl Studio {
         if self.endpoint.as_ref() != Some(&info)
             || self.input_route.validate(info.input_channels).is_err()
         {
+            self.changed_io();
             self.input_route = Default::default()
         }
+        self.clear_test_setup();
         self.endpoint = Some(info);
     }
     pub(crate) fn simulate_checked_take(&mut self, samples: &[f32]) -> Result<()> {
@@ -191,6 +195,7 @@ impl Studio {
         let Some(snapshot) = device.input_snapshot((ui.available_width() / 2.) as usize) else {
             return;
         };
+        let timing = self.transport == Transport::Timing;
         let cue = device.elapsed() < device.lead;
         let passage = device.passage;
         let backing = passage.is_some_and(|plan| plan.range.lead == crate::punch::Lead::Backing);
@@ -202,7 +207,19 @@ impl Studio {
         let progress = level.frames as f32 / level.capacity as f32;
         ui.add_space(8.);
         ui.horizontal(|ui| {
-            if let Some(plan) = passage {
+            if timing {
+                let title = ui.heading("Wired timing");
+                self.mark("timing-live", title.rect);
+                ui.separator();
+                hint(
+                    ui,
+                    format!(
+                        "{} Hz   /   {}   /   Waveform +20 dB",
+                        level.rate,
+                        snapshot.route.title()
+                    ),
+                );
+            } else if let Some(plan) = passage {
                 let current = plan
                     .boundaries(level.rate)
                     .unwrap_or_default()
@@ -256,7 +273,20 @@ impl Studio {
             egui::Color32::from_rgb(44, 34, 41),
         );
         p.hline(outer.x_range(), wave.top(), Stroke::new(1.0_f32, EDGE));
-        if let Some(plan) = passage {
+        if timing {
+            for i in 0..5 {
+                let pulse = wave.left() + wave.width() * (0.1 + i as f32 * 0.2);
+                let ink = if pulse <= now { MINT } else { MUTED };
+                p.vline(pulse, wave.y_range(), Stroke::new(1.0_f32, EDGE));
+                p.text(
+                    pos2(pulse, outer.top() + 12.),
+                    Align2::CENTER_CENTER,
+                    format!("Pulse {}", i + 1),
+                    FontId::proportional(12.),
+                    ink,
+                );
+            }
+        } else if let Some(plan) = passage {
             for i in 0..plan.range.passes {
                 let width = wave.width() / f32::from(plan.range.passes);
                 let at = wave.left() + width * f32::from(i);
@@ -318,7 +348,9 @@ impl Studio {
                 if x > now + dx {
                     break;
                 }
-                let size = (peak.min(1.) * (lane.height() * 0.46)).max(0.6);
+                // The probe is quiet. Enlarge the drawing only. Meters and return PCM stay dry.
+                let shown = if timing { peak * 10. } else { peak };
+                let size = (shown.min(1.) * (lane.height() * 0.46)).max(0.6);
                 if peak > 0. {
                     p.vline(
                         x,
@@ -393,7 +425,11 @@ impl Studio {
                             }
                             .to_owned()
                         } else {
-                            format!("Take peak   {}", dbfs(level.peak))
+                            format!(
+                                "{} peak   {}",
+                                if timing { "Return" } else { "Take" },
+                                dbfs(level.peak)
+                            )
                         };
                         let r = ui.label(
                             RichText::new(label)
@@ -443,7 +479,9 @@ impl Studio {
         if issues.is_empty() {
             hint(
                 ui,
-                if pair {
+                if timing {
+                    "The return stays in memory during the test. It is never sent to the output."
+                } else if pair {
                     "Dry stereo recording. Neither input is sent to the speakers."
                 } else {
                     "Dry mono recording. The microphone is never sent to the speakers."
@@ -455,7 +493,9 @@ impl Studio {
         ui.add_space(6.);
         hint(
             ui,
-            if passage.is_some() {
+            if timing {
+                "Stop test or press Esc to cancel. All temporary audio is discarded."
+            } else if passage.is_some() {
                 "Stop + keep saves each pass on a new track, including a partial last pass. The lead-in is excluded."
             } else {
                 "Stop + keep adds a separate block. The count-in stays out of the recording."

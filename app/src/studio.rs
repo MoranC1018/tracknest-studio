@@ -68,12 +68,19 @@ mod range_panel;
 mod recording;
 #[path = "ruler.rs"]
 mod ruler;
+#[path = "timing_series.rs"]
+mod timing_series;
+#[path = "timing_ui.rs"]
+mod timing_ui;
 #[path = "ui.rs"]
 mod ui;
 #[path = "volume_ui.rs"]
 mod volume_ui;
 #[path = "wave.rs"]
 mod wave;
+#[cfg(test)]
+#[path = "timing_controls.rs"]
+mod wired_controls;
 pub use ui::theme;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -129,6 +136,7 @@ enum Transport {
     Song,
     Preview,
     Recording,
+    Timing,
 }
 #[derive(Clone, Copy)]
 enum Stroke {
@@ -304,6 +312,7 @@ enum Outcome {
     Comparison(Id, u64, Box<Project>, &'static str),
     Reduced(Box<crate::noise::Prepared>, &'static str),
     Located(Option<crate::repair::Candidate>),
+    Wired(timing_series::Route, Result<crate::timing::Measurement>),
     ClickPreview(crate::repair::Prepared, Option<usize>, std::ops::Range<u64>),
     Timed(crate::elastic::Prepared, bool),
     Finished(String),
@@ -363,6 +372,7 @@ pub struct Studio {
     held_take: Option<HeldTake>,
     discard_pending: bool,
     transport: Transport,
+    timing: timing_ui::Timing,
     endpoint: Option<Endpoints>,
     input_route: capture::InputRoute,
     take_cues: BTreeMap<Id, recording::TakeCue>,
@@ -434,6 +444,7 @@ impl Studio {
             discard_pending: false,
             transport: Transport::Song,
             endpoint: None,
+            timing: Default::default(),
             input_route: Default::default(),
             take_cues: BTreeMap::new(),
             bars: 4,
@@ -532,7 +543,7 @@ impl Studio {
         self.warning = true
     }
     fn recording(&self) -> bool {
-        self.active() && self.transport == Transport::Recording
+        self.active() && matches!(self.transport, Transport::Recording | Transport::Timing)
     }
     fn clean_selection(&mut self) {
         while self.session.p.tracks_in(self.scope()).is_none() {
@@ -1031,13 +1042,14 @@ impl Studio {
                         "Headphones recommended. Each take stays separate from the backing."
                     }
                     Transport::Preview => "Preview only. The song is unchanged.",
+                    Transport::Timing => "Timing test. Input is temporary.",
                 })
             }
             Err(e) => self.warn(e),
         }
     }
     fn record(&mut self) {
-        if self.silent || self.active() {
+        if self.silent || self.active() || self.timing.open {
             return;
         }
         let Some(endpoints) = &self.endpoint else {
@@ -1119,6 +1131,11 @@ impl Studio {
         let passage = d.passage;
         let report = d.playback_report();
         self.listen.last = Some(report);
+        if self.transport == Transport::Timing {
+            // Stop, Escape and Close discard temporary input even on the last frame.
+            self.reject_timing("Timing test cancelled. Temporary audio discarded.");
+            return;
+        }
         let take = d.stop_measured();
         self.discard_pending = false;
         self.levels = Levels::default();
@@ -1156,6 +1173,21 @@ impl Studio {
                 match inserted {
                     Ok(id) => {
                         self.clean_selection();
+                        if song
+                            && issue.is_none()
+                            && !level.invalid
+                            && !level.clipped
+                            && report.missing_frames == 0
+                            && report.invalid_frames == 0
+                            && self
+                                .endpoint
+                                .as_ref()
+                                .is_some_and(|p| p.input_rate == level.rate)
+                        {
+                            if let Some(measured) = self.measured_delay() {
+                                self.take_cues.entry(id).or_default().measured = Some(measured);
+                            }
+                        }
                         self.edit(id);
                         if level.invalid {
                             self.warn("Take kept. The input supplied invalid samples. Check the recording and device.");
@@ -1198,6 +1230,10 @@ impl Studio {
     }
     fn poll_audio(&mut self) {
         let Some(d) = &self.device else { return };
+        if self.transport == Transport::Timing {
+            self.poll_timing();
+            return;
+        }
         if self.transport != Transport::Preview {
             let cursor = self.session.p.tick(d.frame()).saturating_sub(self.view.at);
             if self.view.cycle.repeat && cursor < self.view.cursor && cursor < self.view.first {

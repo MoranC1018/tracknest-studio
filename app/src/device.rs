@@ -48,6 +48,8 @@ pub enum Change {
     Strip(Id, Mix),
     Output(f32, f32),
 }
+#[path = "cable.rs"]
+pub(crate) mod cable;
 #[path = "health.rs"]
 mod health;
 #[path = "monitor.rs"]

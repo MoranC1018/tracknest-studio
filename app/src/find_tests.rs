@@ -561,3 +561,25 @@ fn find_all_four_clip_edges_with_a_real_playhead_and_no_source_edits() {
     find(&mut r, "fade in to playhead");
     assert!(r.hit("find-blocked-fade-in").is_ok());
 }
+
+#[test]
+fn finding_input_delay_is_setup_only_and_held_enter_cannot_enable_input() {
+    for (w, h) in [(980., 640.), (1420., 850.)] {
+        for words in ["latency", "input delay", "wired timing"] {
+            let mut r = Rig::new(w, h);
+            r.frame(vec![]);
+            run(&mut r, words);
+            assert_eq!(r.app.page, Page::Create);
+            assert!(r.hit("timing-start").unwrap().bottom() < h - 31.);
+            assert!(r.hit("check-devices").is_ok());
+            assert!(r.hit("record-confirm").is_err());
+            for _ in 0..3 {
+                key(&mut r, Key::Enter, Modifiers::NONE);
+            }
+            assert!(!r.app.recording() && !r.app.session.dirty() && r.app.endpoint.is_none());
+            assert!(r.hit("timing-start").is_ok());
+            key(&mut r, Key::Escape, Modifiers::NONE);
+            assert!(r.hit("timing-start").is_err() && r.hit("record-confirm").is_ok());
+        }
+    }
+}

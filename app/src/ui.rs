@@ -323,7 +323,13 @@ impl Studio {
         let button = if self.active() {
             primary(
                 ui,
-                if recording { "Stop + keep" } else { "Stop" },
+                if self.transport == Transport::Timing {
+                    "Stop test"
+                } else if recording {
+                    "Stop + keep"
+                } else {
+                    "Stop"
+                },
                 if recording { CORAL } else { MINT },
             )
         } else {
@@ -347,6 +353,11 @@ impl Studio {
         }
         if let Some(d) = self.device.as_ref().filter(|_| recording) {
             let pos = d.elapsed();
+            if self.transport == Transport::Timing {
+                ui.colored_label(CORAL, "TIMING TEST");
+                hint(ui, "Space or Esc cancels and discards the input.");
+                return;
+            }
             ui.colored_label(
                 CORAL,
                 if let Some(plan) = d.passage {
@@ -539,6 +550,13 @@ impl Studio {
             return;
         }
         if self.escape_monitor(ctx) {
+            return;
+        }
+        if self.timing.open
+            && !self.active()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            self.leave_timing();
             return;
         }
         // Escape clears egui's focus before this frame. Leave the event for
@@ -769,6 +787,9 @@ impl Studio {
         self.hits.clear();
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.session.begin_gesture()
+        }
+        if self.timing.open && !self.timing_screen() && !self.recording() {
+            self.leave_timing();
         }
         self.poll_audio();
         self.poll_job();

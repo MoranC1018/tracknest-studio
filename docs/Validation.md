@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc25
+
+1. From a blank project use **Ctrl+K** and find **latency**. Check the input is off and no song changes. With no device selected, pressing Enter must leave the input off. Escape returns to recording setup. Try both compact and wide windows. Keep the separate blank-to-export Windows picker and listening checks below.
+2. Only with an informed participant and a compatible interface, follow the wiring instructions in **Guide.md**. Check mute and route changes before starting. Observe ten explicitly started wired runs and independently record the offset, variation, polarity, rate and buffer size. Compare the first and last markers against an independent clock. Check cancellation and disconnection. No temporary audio should appear in Blocks, recovery or the project. Disconnect the cable before a person records. Separately test microphone permission denial, visible recording, early stop and take rescue.
+3. **Verification/Timing** starts blank, cancels a partial synthetic run and checks ten generated returns from 48 kHz to 44.1 kHz. The median is 1,440 project frames. A late guide starts at 120,000 frames. Preview the shift, place it at 118,560, undo and redo, change tempo twice, save and reopen. In **Examples/Between Lines.nest**, check that the dry take spans the change and retains both cues.
+4. Compare both channels at frames 124,800 and 220,800. **Master.json** checks all 344,000 aligned frames, all 144,000 frames of the reusable vocal, the source hash, the stem sum and the decoded 24-bit WAV and FLAC samples. These are synthetic measurements. They do not establish the physical interface delay.
+
 ## Changes to check in 0.2.0-rc24
 
 1. Start blank, open Monitor and set a low level with Mute on. Confirm all four starting actions remain available at compact width. Use the native Windows picker to save a disposable beat. Reopen and export it in the same window. Check Ctrl+K, type headphones and use the arrow keys. Confirm another window starts with its own controls.

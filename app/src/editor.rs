@@ -138,7 +138,34 @@ impl Studio {
             self.record()
         }
     }
+    pub(super) fn inspect_devices(&mut self, ui: &mut Ui) {
+        let check = ui.add_enabled(!self.active(), Button::new("Check devices"));
+        self.mark("check-devices", check.rect);
+        if check
+            .on_hover_text("Read the Windows default devices and channel counts. No stream opens.")
+            .clicked()
+            && !self.silent
+        {
+            match device::endpoints() {
+                Ok(info) => {
+                    self.checked_ports(info);
+                    self.tell("Devices checked. The microphone is still off.")
+                }
+                Err(e) => {
+                    self.endpoint = None;
+                    self.input_route = capture::InputRoute::Mix;
+                    self.changed_io();
+                    self.warn(e)
+                }
+            }
+        }
+    }
     fn microphone(&mut self, ui: &mut Ui) {
+        if self.timing.open && self.timing_screen() {
+            self.timing_panel(ui);
+            return;
+        }
+        let old_route = self.input_route;
         use capture::InputRoute as Route;
         if self.punch.is_some() && self.scope() != 0 {
             self.punch = None;
@@ -155,6 +182,14 @@ impl Studio {
                     if b.clicked() {
                         self.start_punch(None);
                     }
+                    let test = ui.add_enabled(!self.active(), Button::new("Check timing"));
+                    self.mark("timing-setup", test.rect);
+                    if test
+                        .on_hover_text("Measure a wired line return. Setup alone opens no stream.")
+                        .clicked()
+                    {
+                        self.open_timing();
+                    }
                 }
             });
             hint(
@@ -167,26 +202,7 @@ impl Studio {
         }
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Check devices")
-                .on_hover_text(
-                    "Read the Windows default devices and channel counts. No stream opens.",
-                )
-                .clicked()
-                && !self.silent
-            {
-                match device::endpoints() {
-                    Ok(info) => {
-                        self.checked_ports(info);
-                        self.tell("Devices checked. The microphone is still off.")
-                    }
-                    Err(e) => {
-                        self.endpoint = None;
-                        self.input_route = Route::Mix;
-                        self.warn(e)
-                    }
-                }
-            }
+            self.inspect_devices(ui);
             if let Some(setup) = self.punch {
                 if let Ok(plan) = setup.validate(self) {
                     let preview = ui
@@ -307,6 +323,23 @@ impl Studio {
                 );
             }
         }
+        if old_route != self.input_route {
+            self.changed_io();
+        }
+        if self.punch.is_none() && !self.timing.open {
+            if let Some(frames) = self.measured_delay() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(
+                        MINT,
+                        format!("Measured delay   {:.3} ms", frames as f64 / 48.),
+                    );
+                    hint(
+                        ui,
+                        "Disconnect the return before recording. Apply after the take.",
+                    );
+                });
+            }
+        }
     }
     fn sounds(&mut self, ui: &mut Ui) {
         let name =
@@ -342,7 +375,7 @@ impl Studio {
             .show(ui, |ui| {
                 let Some(mut block) = self.session.p.blocks.get(&self.focus).cloned() else {
                     ui.add_space(4.);
-                    if self.punch.is_none() {
+                    if self.punch.is_none() && !self.timing.open {
                         ui.heading("Create a block");
                         hint(
                             ui,
@@ -354,7 +387,7 @@ impl Studio {
                         ui.set_min_width(ui.available_width());
                         self.microphone(ui);
                     });
-                    if self.punch.is_some() {
+                    if self.punch.is_some() || self.timing.open {
                         return;
                     }
                     ui.add_space(5.);

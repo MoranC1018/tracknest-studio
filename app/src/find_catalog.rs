@@ -114,6 +114,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        Wired,
+        "wired",
+        "Create",
+        "Check wired timing",
+        "Prepare a six-second wired return test. Input stays off.",
+        "latency round trip loopback cable record input delay calibrate timing",
+        "",
+    ),
+    entry(
         Punch,
         "punch",
         "Create",

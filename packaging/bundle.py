@@ -768,6 +768,91 @@ def verify_listening(proof, raw, report):
             "stereo_print_identical": True, "hardware": False}
 
 
+def verify_wired(proof, raw, decode, report):
+    """Independently derive the median, location and every dry output sample."""
+    from math import isfinite, sqrt
+    from statistics import median
+    from struct import pack, unpack, iter_unpack
+
+    folder = proof / "Timing"
+    probes = [1440, 1438, 1444, 1440, 1439, 1441, 1442, 1440, 1436, 1439]
+    actual = report["probes"]
+    if (report["hardware"] is not False or probes != report["requested"] or len(actual) != 10
+            or any(abs(a - b) > 1 for a, b in zip(probes, actual, strict=True))
+            or median(actual) != 1440 or report["median_frames"] != 1440):
+        raise ValueError("Expected ten stable generated returns")
+    at = 120000 - int(median(actual))
+    total = 344000
+    marks = [124800, 220800]
+    expected = {"original_start": 120000, "start": at, "source_rate": 44100,
+                "source_frames": 132300, "frames": total, "markers": marks, "tempo": [96, 120, 90]}
+    if any(report[k] != v for k, v in expected.items()) or not 0 <= report["stem_error"] < 1e-6:
+        raise ValueError("Changed recording position, tempo or output")
+
+    data = (folder / "Between Lines.nest").read_bytes()
+    end = 48 + int.from_bytes(data[8:16], "little")
+    if (data[:8] != b"TRACKN02" or hashlib.sha256(data[48:end]).digest() != data[16:48]
+            or b"Generated return" in data[:end] or b"Silent output" in data[:end]):
+        raise ValueError("Unexpected file version, manifest hash or device preference")
+    doc = json.loads(data[48:end])
+    source = hashlib.sha256(pack("<IHQ", 44100, 1, 132300) + data[end:]).hexdigest()
+    if (source != report["dry_sha256"] or len(data[end:]) != 4 * 132300 or doc.get("pending_takes")
+            or doc["media"] != {source: {"rate": 44100, "channels": 1, "frames": 132300}}
+            or doc["tempos"] != [{"at": 3840*i, "bpm": 1000*b} for i, b in enumerate(expected["tempo"])]
+            or doc["master_db"] != -6 or len(doc["tracks"]) != 2):
+        raise ValueError("The test retained temporary audio or changed the dry source")
+    rhythm, line = doc["tracks"]
+    clip, = line["clips"]
+    if (line["id"] != report["track"] or clip["block"] != report["block"]
+            or clip["id"] != report["clip"] or clip["locks"] != {"": at} or clip["offset"] != 0):
+        raise ValueError("The saved placement lost its time lock")
+    lead = unpack("<132300f", data[end:])
+    if abs(lead[5733] - 0.56) > 1e-6 or abs(lead[93933] + 0.60) > 1e-6:
+        raise ValueError("Dry source landmarks shifted")
+
+    def samples(path, length):
+        payload = raw(path)
+        if len(payload) != length * 8:
+            raise ValueError("Wrong frame count in " + path.name)
+        for pair in iter_unpack("<ff", payload):
+            if not all(map(isfinite, pair)):
+                raise ValueError("Invalid waveform in " + path.name)
+            yield pair
+
+    name = f"item-{clip['id']}-block-{clip['block']}.wav"
+    manifest = json.loads((folder / "Blocks/manifest.json").read_bytes())
+    item, = [x for x in manifest["files"] if x["file"] == name]
+    if (item["start_frame"], item["frames"], item["tracks"]) != (at, 144000, [line["id"]]):
+        raise ValueError("The reusable vocal has incorrect metadata")
+    child = samples(folder / "Blocks" / name, 144000)
+    dry = samples(folder / "Stems" / f"track-002-{line['id']}.wav", total)
+    pulse = samples(folder / "Stems" / f"track-001-{rhythm['id']}.wav", total)
+    ret = samples(folder / "Stems/return-delay.wav", total)
+    master = samples(folder / "Delivery.wav", total)
+    printed = decode(folder / "Delivery.wav")
+    if len(printed) != total * 6 or decode(folder / "Delivery.flac") != printed:
+        raise ValueError("Timed 24-bit WAV and FLAC differ")
+    gain = 10 ** (-6 / 20)
+    direct_error = mix_error = 0.0
+    for i, (vocal, beat, shared, mix) in enumerate(zip(dry, pulse, ret, master, strict=True)):
+        value = 0.0
+        if at <= i < at + 144000:
+            n, rest = divmod((i - at) * 147, 160)
+            a, b = lead[n], lead[min(n+1, len(lead)-1)]
+            value = (a + (b-a) * rest / 160) / sqrt(2)
+            for v in next(child):
+                direct_error = max(direct_error, abs(v-value))
+        for d, r, s, out in zip(vocal, beat, shared, mix, strict=True):
+            direct_error = max(direct_error, abs(d-value))
+            mix_error = max(mix_error, abs((d+r+s) * gain - out))
+    if direct_error > 2e-6 or mix_error > 2e-6:
+        raise ValueError("A channel, cue or aligned stem changed in the timed export")
+    return {"probes": actual, "median_frames": int(median(actual)), "markers": marks,
+            "frames": total, "block_frames": 144000, "start_frame": at, "dry_error": direct_error,
+            "master_error": mix_error, "pcm_s24le_sha256": hashlib.sha256(printed).hexdigest(),
+            "hardware": False}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -841,6 +926,7 @@ def verify_masters(proof, report):
         raise ValueError("The named passage changed between 24-bit WAV and FLAC")
     ranges = verify_ranges(proof, raw, report["rehearsal"])
     listening = verify_listening(proof, raw, report["listening"])
+    wired = verify_wired(proof, raw, decode, report["wired_return"])
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -894,6 +980,7 @@ def verify_masters(proof, report):
             "marked_pcm_s24le_sha256": hashlib.sha256(selected).hexdigest(),
             "range_comparison": ranges,
             "listening_comparison": listening,
+            "wired_comparison": wired,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -1176,6 +1263,8 @@ def main():
         shutil.copy2(proof / "Ranges" / (view + ".png"), proof / (view + ".png"))
     for view in ["Quiet start", "Check the guide in mono"]:
         shutil.copy2(proof / "Monitor" / (view + ".png"), proof / (view + ".png"))
+    for view in ["Wired return", "Compare ten runs", "Place the guide"]:
+        shutil.copy2(proof / "Timing" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -1186,9 +1275,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Quiet start": "Check that Mute and the headphone level are visible beside all four compact starter actions.",
-            "Check the guide in mono": "Check the pan curve, the listening level and the separate nine-second playback report.",
-        }
+            "Wired return": "Look for the temporary input label, pulse markers and a single elapsed time. Stop must discard the check.",
+            "Compare ten runs": "Check the median, spread, last drift and explicit acknowledgement before every run.",
+            "Place the guide": "Compare the recorded start and proposed position. Reset delay should leave the take unplaced.",        }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
                   "views":[]}
@@ -1201,7 +1290,7 @@ def main():
     examples = app / "Examples"
     examples.mkdir()
     expected_examples = {}
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest", "Edges/Window Seat.nest", "Ranges/Window Seat rehearsal.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest", "Edges/Window Seat.nest", "Ranges/Window Seat rehearsal.nest", "Timing/Between Lines.nest"]:
         project = examples / Path(rel).name
         if project.name.casefold() in expected_examples:
             raise ValueError(f"Duplicate example filename: {project.name}")

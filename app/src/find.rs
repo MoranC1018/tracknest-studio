@@ -12,6 +12,7 @@ enum Task {
     Beat,
     Import,
     MidiBlocks,
+    Wired,
     Punch,
     Extract,
     Comp,
@@ -124,7 +125,8 @@ impl Studio {
         let group = block.is_some_and(|b| matches!(b.kind, Kind::Group { .. }));
         let at_song = self.scope() == 0;
         match task {
-            Route | AddBus | Punch | Comp | SongTempo if !at_song => {
+            Wired if self.active() => Some("Stop playback before checking input timing."),
+            Wired | Route | AddBus | Punch | Comp | SongTempo if !at_song => {
                 Some("Go back to the song first.")
             }
             AddBus if p.buses().len() >= crate::bus::MAX_BUSES => {
@@ -260,6 +262,7 @@ impl Studio {
     }
 
     pub(super) fn prepare_vocal(&mut self) {
+        self.leave_timing();
         self.punch = None;
         self.page = Page::Create;
         self.focus = 0;
@@ -292,6 +295,7 @@ impl Studio {
             Beat => self.new_beat(),
             Import => self.pick_audio(),
             MidiBlocks => self.pick_midi_blocks(),
+            Wired => self.open_timing(),
             Punch => self.start_punch(None),
             Comp => self.open_comp(),
             Extract => self.extract(),

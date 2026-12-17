@@ -27,6 +27,7 @@ pub mod repair;
 mod scratch;
 pub mod song;
 pub mod storage;
+pub mod timing;
 
 pub mod accept;
 
