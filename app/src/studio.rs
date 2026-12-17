@@ -75,6 +75,8 @@ struct View {
     at: u64,
     track: Id,
     volume: bool,
+    parameter: crate::automation::Parameter,
+    automation_bus: Option<Id>,
     level: Option<(Id, u64)>,
 }
 impl View {
@@ -507,8 +509,18 @@ impl Studio {
         if !p.blocks.contains_key(&self.focus) {
             self.focus = 0
         }
+        if !self.view.volume {
+            self.view.automation_bus = None;
+        }
+        let gone = self
+            .view
+            .automation_bus
+            .is_some_and(|id| self.view.scope != 0 || p.bus(id).is_none());
         if p.track(self.view.track).is_none() {
-            self.view.track = 0;
+            self.view.track = 0
+        }
+        if gone || (self.view.automation_bus.is_none() && self.view.track == 0) {
+            self.view.automation_bus = None;
             self.view.volume = false;
             self.view.level = None;
         }
@@ -616,6 +628,7 @@ impl Studio {
                 self.focus = c.block;
             }
             if let Some(t) = self.session.p.owner(id) {
+                self.view.automation_bus = None;
                 self.view.track = t.id;
                 self.view.reveal = Some(t.id);
             }

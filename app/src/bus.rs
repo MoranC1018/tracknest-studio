@@ -12,6 +12,10 @@ pub struct Bus {
     pub id: Id,
     pub name: String,
     pub mix: Mix,
+    #[serde(default, skip_serializing_if = "crate::automation::Volume::empty")]
+    pub volume: crate::automation::Volume,
+    #[serde(default, skip_serializing_if = "crate::automation::Motion::empty")]
+    pub motion: crate::automation::Motion,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -74,6 +78,10 @@ impl Project {
         }
         for b in self.buses() {
             check_id(b.id)?;
+            b.motion.check()?;
+            if !b.volume.valid() {
+                return Err("Use up to 4096 ordered bus levels between silence and 400%.".into());
+            }
             if b.name.len() > 512 || !b.mix.valid() {
                 return Err("Invalid bus name or settings.".into());
             }
@@ -133,6 +141,8 @@ impl Project {
             id,
             name,
             mix: Mix::default(),
+            volume: Default::default(),
+            motion: Default::default(),
         });
         if let Some(target) = parent {
             self.routing.routes.insert(id, target);

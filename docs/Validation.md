@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc20
+
+1. Draw beats from blank. Drag a pattern into Arrange and add a bass part and a dry vocal. Make four linked uses of the beat. Add a tempo change in the middle and a melodic answer in the second half. Check by ear and on the meter that the first beat after the change stays aligned.
+2. Try **Side Street.nest**. Test the guide pan at 980 × 640 and at full width. Drag the first and last points, type a level, move by a tenth and bypass. The edited control should hold its end values while the fader stays available. Check each echo, the last tail and a repeated shaker pan. Deep Copy one beat and change just its shaker. Undo, redo, use Save As and reopen.
+3. Change the volume of **Groove** over time, then compare **Aligned stems** and **Tracks before buses**. Export each beat as a group and as three parts. Test cancellation and selection of a different track or bus. Try Ctrl+K while editing a nested track.
+4. In **Verification/Motion** a four-bar rehearsal draws the first kick pattern, adds backing through edit commands and records a generated guide. It checks the automatic stop, tempo change at frame 240,000, 432,000-frame playback, aligned and separate files, undo and reopening. Independent decoding rebuilds the mix from dry clips using the intended points and verifies 24-bit WAV and FLAC agreement. Hardware timing, audible quality and first-use success still need hands-on review.
+
 ## Changes to check in 0.2.0-rc19
 
 1. Start blank. Open **Find** with Ctrl+K, with the top bar and through File. Search for `record a vocal`. The preparation view must keep the microphone off. Try `piano roll`, then Undo. Repeat at 980 × 640 with a keyboard, including Tab, Shift+Tab and Esc.
@@ -69,7 +76,7 @@ This Windows x64 development build needs hands-on review. **Build.json** records
 
 ## Changes to check in 0.2.0-rc10
 
-1. Open **Tidal Lines.nest** with the new executable. From **Mixer**, choose **Volume** on **Backing**. Check the selected track, join at bar three and fade to silence. Find the same lane in Arrange with A. Try a smaller window, a long name and the keyboard. Compare playback with and without **Bypass**. Move the fader while playing. Point edits stop playback.
+1. Open **Tidal Lines.nest** with the new executable. From **Mixer**, choose **Automate** on **Backing**, then **Volume**. Check the selected track, join at bar three and fade to silence. Find the same lane in Arrange with A. Try a smaller window, a long name and the keyboard. Compare playback with and without **Bypass**. Move the fader while playing. Point edits stop playback.
 2. Add a point, drag across a beat, undo once, redo and type a precise position. Delete a point with a clip selected. The clip must remain. Compare a linked group, its independent copy and an isolated bounce after reopening. Keep the earlier file when testing an older reader. Version 6 must be rejected intact.
 3. In **Verification/Automation**, the blank-session rehearsal retains 430,800 dry mono samples, extracts 16 notes and adds two editable groups. Eight points shape the backing through a 96 to 120 BPM step at frame 240,000. Check all 528,000 frames including two seconds of release. The three direct stems and one shared return reconstruct the master. The portable backing omits the outer −3 dB fader, volume lane and send. WAV and FLAC should decode to identical 24-bit samples.
 4. **Verification/report.json** records the independent level and delayed-signal comparison under `automation`. **Master.json** records the decoded PCM hash when packaged with full test evidence. The guide uses generated samples injected into the capture path. The rehearsal uses actual editor input events and direct edit commands. Use a real singer and the device checks below to judge timing and the musical result.

@@ -1,5 +1,9 @@
 //! Frame-accurate stereo scheduling. Render on a worker, never on a device callback.
-use crate::{media::Reader, project::*};
+use crate::{
+    automation::{Clock, Curve, Motion, Parameter, Reader as LaneReader},
+    media::Reader,
+    project::*,
+};
 use looproom_instruments::{preset, Voice};
 use looproom_mixer::{polarity, Compressor, Delay, Eq, Fader, Meter, Pan, Stereo};
 use std::collections::BTreeMap;
@@ -91,7 +95,11 @@ struct Channel {
     id: Id,
     parent: Option<usize>,
     value: Mix,
-    automation: Option<Box<crate::automation::Reader>>,
+    volume: Option<Box<LaneReader>>,
+    balance: Option<Box<LaneReader>>,
+    send: Option<Box<LaneReader>>,
+    pan_frame: u64,
+    position: f32,
     pan: Pan,
     eq: Eq,
     comp: Compressor,
@@ -106,25 +114,26 @@ struct Channel {
 }
 impl Channel {
     fn new(t: &Track, parent: Option<usize>, origin: u64) -> Self {
-        Self::strip(
-            t.id,
-            t.mix,
-            parent,
-            crate::automation::Reader::new(&t.volume, origin),
-        )
+        Self::strip(t.id, t.mix, parent, &t.volume, &t.motion, origin)
     }
     fn strip(
         id: Id,
         value: Mix,
         parent: Option<usize>,
-        automation: Option<Box<crate::automation::Reader>>,
+        volume: &Curve,
+        motion: &Motion,
+        origin: u64,
     ) -> Self {
         let mut ch = Self {
             through: 0,
             id,
             parent,
             value,
-            automation,
+            volume: LaneReader::new(volume, Parameter::Volume, origin),
+            balance: LaneReader::new(&motion.pan, Parameter::Pan, origin),
+            send: LaneReader::new(&motion.delay, Parameter::Delay, origin),
+            pan_frame: u64::MAX,
+            position: 0.,
             pan: Pan::new(0.),
             eq: Eq::new(RATE),
             comp: Compressor::new(RATE),
@@ -142,10 +151,27 @@ impl Channel {
     }
     fn configure(&mut self, m: Mix) {
         self.value = m;
+        self.pan_frame = u64::MAX;
+        self.position = m.pan;
         self.pan = Pan::new(m.pan);
         self.eq.set_db(m.eq);
         self.comp.set(m.threshold, 3., 10., 140.);
         self.comp.set_bypass(!m.compression);
+    }
+    /// Resolve the position before mixing a source or child strip, once
+    /// per active frame even when several voices feed the same channel.
+    fn prepare_pan(&mut self, frame: u64, clock: &Clock) {
+        let Some(lane) = self.balance.as_deref_mut() else {
+            return;
+        };
+        if self.pan_frame != frame {
+            self.pan_frame = frame;
+            let next = lane.sample(frame, clock);
+            if self.position != next {
+                self.position = next;
+                self.pan = Pan::new(next);
+            }
+        }
     }
     fn sync_fade(&mut self, clock: u64) {
         self.fade.advance_silent(clock - self.through);
@@ -250,9 +276,13 @@ impl Event {
             out = e.apply(frame, out)
         }
         if let Some((clip, previous, gains)) = &mut self.mono_pan {
-            if *previous != strip.value.pan {
-                *previous = strip.value.pan;
-                *gains = Pan::new(*clip + *previous).mono(1.);
+            if *previous != strip.position {
+                *previous = strip.position;
+                *gains = if *clip == 0. {
+                    strip.pan.mono(1.)
+                } else {
+                    Pan::new(*clip + *previous).mono(1.)
+                };
             }
             Ok([out[0] * gains[0], out[1] * gains[1]])
         } else {
@@ -400,8 +430,14 @@ impl Renderer {
             plan.channels.push(Channel::new(t, None, 0));
         }
         for bus in p.buses() {
-            plan.channels
-                .push(Channel::strip(bus.id, bus.mix, None, None));
+            plan.channels.push(Channel::strip(
+                bus.id,
+                bus.mix,
+                None,
+                &bus.volume,
+                &bus.motion,
+                0,
+            ));
         }
         let outputs = Outputs::compile(p);
         for (index, t) in p.tracks.iter().enumerate() {
@@ -539,8 +575,10 @@ impl Renderer {
             if e.channel >= root_count {
                 self.ready.add(e.channel)
             }
-            let v = e.frame(frame, &self.channels[e.channel])?;
-            add(&mut self.channels[e.channel].input, v);
+            let channel = &mut self.channels[e.channel];
+            channel.prepare_pan(frame, &self.musical_time);
+            let v = e.frame(frame, channel)?;
+            add(&mut channel.input, v);
         }
         let mut sends = [0.; 2];
         let mut sum = [0.; 2];
@@ -554,15 +592,19 @@ impl Renderer {
             }
             ch.through = self.clock + 1;
             let mut signal = ch.process();
-            if let Some(reader) = &mut ch.automation {
-                let gain = reader.gain(frame, &self.musical_time);
+            if let Some(reader) = &mut ch.volume {
+                let gain = reader.sample(frame, &self.musical_time);
                 signal = signal.map(|x| x * gain);
             }
             if ch.parent.is_some() && ch.ringing() {
                 self.tailing.push(i)
             }
-            if ch.value.send > 0. && !ch.muted_by_parent {
-                add(&mut sends, signal.map(|x| x * ch.value.send));
+            let amount = ch
+                .send
+                .as_mut()
+                .map_or(ch.value.send, |lane| lane.sample(frame, &self.musical_time));
+            if amount > 0. && !ch.muted_by_parent {
+                add(&mut sends, signal.map(|x| x * amount));
             }
             add(&mut self.meter_frame[ch.meter], signal);
             let output = if let Some(group) = ch.parent {
@@ -580,6 +622,7 @@ impl Renderer {
                     self.ready.add(parent)
                 }
                 let target = &mut self.channels[parent];
+                target.prepare_pan(frame, &self.musical_time);
                 let balanced = target.pan.stereo(signal);
                 add(&mut target.input, balanced);
             } else {

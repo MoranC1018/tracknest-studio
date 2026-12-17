@@ -82,6 +82,8 @@ pub struct Track {
     pub mix: Mix,
     #[serde(default, skip_serializing_if = "crate::automation::Volume::empty")]
     pub volume: crate::automation::Volume,
+    #[serde(default, skip_serializing_if = "crate::automation::Motion::empty")]
+    pub motion: crate::automation::Motion,
     pub clips: Vec<Placement>,
 }
 impl Track {
@@ -91,6 +93,7 @@ impl Track {
             name: name.into(),
             mix: Mix::default(),
             volume: Default::default(),
+            motion: Default::default(),
             clips: vec![],
         }
     }
@@ -663,6 +666,7 @@ impl Project {
         self.check_routing(&mut check)?;
         for t in self.all_tracks() {
             check(t.id)?;
+            t.motion.check()?;
             if !t.volume.valid() {
                 return Err("Track volume needs up to 4096 ordered positions and levels between silence and 400%.".into());
             }

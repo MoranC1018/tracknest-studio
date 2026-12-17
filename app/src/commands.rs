@@ -67,6 +67,12 @@ pub enum Command {
         clips: Vec<Id>,
         name: String,
     },
+    Automate {
+        strip: Id,
+        parameter: crate::automation::Parameter,
+        #[serde(with = "crate::automation::values")]
+        curve: crate::automation::Curve,
+    },
     Volume {
         track: Id,
         value: crate::automation::Volume,
@@ -419,6 +425,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                 let old_track = p.track(original).ok_or("Missing track")?;
                 let mix = old_track.mix;
                 let volume = old_track.volume.clone();
+                let motion = old_track.motion.clone();
                 c.block = p.fork(c.block, &mut ids)?;
                 let b = p.blocks.get_mut(&c.block).ok_or("Missing copy")?;
                 b.name.push_str(" copy");
@@ -427,6 +434,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                 let target = p.track_mut(dst)?;
                 target.mix = mix;
                 target.volume = volume;
+                target.motion = motion;
                 p.inherit_output(original, dst);
                 dst
             } else {
@@ -443,6 +451,19 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             let id = c.id;
             p.track_mut(dest)?.clips.push(c);
             Ok(id)
+        }
+        Automate {
+            strip,
+            parameter,
+            curve,
+        } => {
+            if let Some(bus) = p.bus_mut(strip) {
+                parameter.set(&mut bus.volume, &mut bus.motion, curve);
+            } else {
+                let track = p.track_mut(strip)?;
+                parameter.set(&mut track.volume, &mut track.motion, curve);
+            }
+            Ok(strip)
         }
         Volume { track, value } => {
             p.track_mut(track)?.volume = value;
@@ -529,6 +550,7 @@ fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
         let mut row = Track::new(0, t.name.clone());
         row.mix = t.mix;
         row.volume = t.volume.clone();
+        row.motion = t.motion.clone();
         for c in t.clips.iter().filter(|c| ids.contains(&c.id)) {
             chosen += 1;
             let (a, b) = p.visible_ticks(c);
@@ -555,6 +577,7 @@ fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
     for row in &mut rows {
         row.id = p.alloc();
         row.volume = row.volume.region(start, end);
+        row.motion = row.motion.region(start, end);
         for c in &mut row.clips {
             c.at -= start;
         }

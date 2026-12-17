@@ -246,6 +246,134 @@ def verify_opening(proof, raw):
             "level_delta_db": -6, "shared_voice_unchanged": True}
 
 
+def verify_motion(proof, raw):
+    """Rebuild the four-bar mix from dry clips and an independent tempo clock."""
+    import math
+    import sys
+    from array import array
+    from bisect import bisect_right
+
+    root = proof / "Motion"
+    frames = 432000
+    tempo = [{"at": 0, "bpm": 96000}, {"at": 7680, "bpm": 120000}]
+
+    def floats(path, length=frames):
+        pcm = array("f")
+        pcm.frombytes(raw(path))
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        if len(pcm) != 2 * length or not all(map(math.isfinite, pcm)):
+            raise ValueError("Bad sample or length in " + path.name)
+        return pcm
+
+    def load(folder, version, count):
+        base = root / folder
+        m = json.loads((base / "manifest.json").read_bytes())
+        files = m["files"]
+        if (m["version"] != version or m["sample_rate"] != 48000 or m["ppq"] != 960
+                or m["tail_frames"] or m["tempo_millibpm"] != tempo or len(files) != count
+                or len(set(item["file"] for item in files)) != count
+                or {item["file"] for item in files} != {path.name for path in base.glob("*.wav")}):
+            raise ValueError("Incorrect tempo, file count or export policy in " + folder)
+        if version == 5 and (m["return_db"] != -6 or m["master_db"] != -6
+                             or files[-1]["file"] != "return-delay.wav"
+                             or any(item["frames"] != frames or item["start_frame"] for item in files)):
+            raise ValueError("Shared effect, alignment or trim changed")
+        return m, [floats(base / row["file"], row["frames"]) for row in files]
+
+    m, stems = load("Stems", 5, 4)
+    f, feeds = load("Feeds", 5, 5)
+    g, groups = load("Groups", 2, 7)
+    p, parts = load("Parts", 2, 15)
+    master = floats(root / "Mix.wav")
+    if (m["mode"] != "master-inputs" or f["mode"] != "track-feeds"
+            or m["routing"] != f["routing"] or m["automation"] != f["automation"]
+            or feeds[2:] != [stems[0], stems[1], stems[-1]] or groups[4:] != parts[12:]):
+        raise ValueError("Bus routing, printed direct tracks or isolated clips disagree")
+    channels = [item["track"] for item in f["files"][:-1]]
+    bus, = m["routing"]["buses"]
+    if (m["routing"]["routes"] != {str(key): bus["id"] for key in channels[:2]}
+            or m["files"][2]["bus"] != bus["id"]
+            or (m["files"][0]["track"], m["files"][1]["track"]) != tuple(channels[2:])
+            or [item["name"] for item in f["files"][:-1]] != ["Street beat", "Low line", "Answer", "Guide"]
+            or not (m["session_id"] == g["session_id"] == p["session_id"] == f["session_id"])):
+        raise ValueError("Wrong channel identity or destination")
+
+    # Musical intent is specified here independently of the manifest.
+    shaker = [(0, -0.5), (2, 0.5), (4, -0.5)]
+    pan = [(0, 0), (2, -0.5), (4, 0), (7, 0.75), (8, 0), (12, -0.5), (14, 0.5), (16, 0)]
+    send = [(0, 0), (3, 0), (3.5, 0.625), (4, 0), (7, 0), (7.75, 0.75),
+            (8.5, 0), (14, 0), (15, 0.5), (16, 0)]
+    trim = [(0, 0.5625), (6, 0.5625), (7, 0.25), (8, 1), (14, 1), (16, 0.25)]
+
+    def lane(curve, key="value"):
+        return {"bypass": False, "points": [{"at": int(at * 960), key: value} for at, value in curve]}
+
+    def sample(curve, beat):
+        right = bisect_right(curve, (beat, math.inf))
+        a, x = curve[right-1]
+        b, y = curve[right]
+        return x + (y-x) * (beat-a) / (b-a)
+
+    tracks = m["automation"]["tracks"]
+    rhythm = tracks[str(p["files"][2]["tracks"][1])]
+    if (rhythm["group"] != g["files"][0]["definition"] or rhythm["motion"] != {"pan": lane(shaker)}
+            or tracks[str(channels[3])]["motion"] != {"pan": lane(pan), "delay": lane(send)}
+            or bus["volume"] != lane(trim, "gain")):
+        raise ValueError("Printed automation metadata differs from the edited lanes")
+
+    def amplitude(db):
+        return 10 ** (db / 20)
+
+    def mono(dry, angle):
+        return dry * math.sqrt(2) * math.cos(angle), dry * math.sqrt(2) * math.sin(angle)
+
+    kick_gain, clap_gain, shake_gain = map(amplitude, (-8, -10, -13))
+    bass_gain, answer_gain, master_gain = map(amplitude, (-7, -9, -6))
+    errors = dict.fromkeys(["pan", "shaker", "beat", "bass", "answer", "bus", "return", "master"], 0.)
+    answer_pan = mono(answer_gain, math.pi * 1.3 / 4)  # Wood mallet stays 30% right.
+    delay = [0.] * 24000
+    boundaries = [0, 120000, 240000, 336000, frames]
+    for bar, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
+        block = g["files"][bar]
+        rows = p["files"][3*bar:3*bar+3]
+        if (block["definition"] != rhythm["group"] or block["placements"] != rows[0]["placements"][:1]
+                or [row["name"] for row in rows] != ["Tight kick", "Clap", "Shaker"]
+                or any(row["start_frame"] != start or row["frames"] != end - start
+                       or row["placements"][0] != block["placements"][0] for row in [block] + rows)):
+            raise ValueError("A linked beat failed to follow the song tempo")
+        kick, clap, shake = parts[3*bar:3*bar+3]
+        for i in range(start, end):
+            beat = i / 30000 if i < 240000 else 8 + (i-240000) / 24000
+            level = sample(trim, beat)
+            amount = sample(send, beat)
+            voice = mono(groups[6][2*i], math.pi * (1+sample(pan, beat)) / 4)
+            hat = mono(shake[2*(i-start)], math.pi * (1+sample(shaker, beat-4*bar)) / 4)
+            for c in range(2):
+                k = 2*i+c
+                j = 2*(i-start)+c
+                drums = kick[j]*kick_gain + clap[j]*clap_gain + hat[c]*shake_gain
+                bass = groups[4][k] * bass_gain
+                answer = groups[5][k-480000] * answer_pan[c] if i >= 240000 else 0.
+                bus_value = (drums + bass) * level
+                slot = k % len(delay)
+                wet = delay[slot] * master_gain
+                delay[slot] = voice[c] * amount + delay[slot] * 0.25
+                output = (voice[c] + answer + bus_value + wet) * master_gain
+                errors["pan"] = max(errors["pan"], abs(voice[c] - stems[1][k]))
+                errors["shaker"] = max(errors["shaker"], abs(drums - groups[bar][j]))
+                errors["beat"] = max(errors["beat"], abs(drums - feeds[0][k]))
+                errors["bass"] = max(errors["bass"], abs(bass - feeds[1][k]))
+                errors["answer"] = max(errors["answer"], abs(answer - stems[0][k]))
+                errors["bus"] = max(errors["bus"], abs(bus_value - stems[2][k]))
+                errors["return"] = max(errors["return"], abs(wet - stems[3][k]))
+                errors["master"] = max(errors["master"], abs(output - master[k]))
+    wet_peak = max(map(abs, stems[3]))
+    if max(errors.values()) >= 2e-6 or wet_peak < 0.005 or not 0.04 < max(map(abs, master)) < 0.89:
+        raise ValueError("Mismatch in the mix from independent dry parts: " + str(errors))
+    return {"frames": frames, "peak_wet": wet_peak, "max_errors": errors}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -295,6 +423,17 @@ def verify_masters(proof, report):
         raise ValueError("Mixed bus WAV and FLAC differ")
     routed = verify_buses(proof, raw)
     opening = verify_opening(proof, raw)
+    side = decode(proof / "Motion/Delivery.wav")
+    if len(side) != 6*432000 or side != decode(proof / "Motion/Delivery.flac"):
+        raise ValueError("Automated mix differs between WAV and FLAC")
+    for name, codec in (("Delivery.wav", "pcm_s24le"), ("Delivery.flac", "flac")):
+        meta = json.loads(run("ffprobe", "-v", "error", "-select_streams", "a:0",
+                              "-show_entries", "stream=sample_rate,channels,bits_per_raw_sample,codec_name",
+                              "-of", "json", str(proof / "Motion" / name)))["streams"][0]
+        if (meta["codec_name"], meta["sample_rate"], meta["channels"], meta["bits_per_raw_sample"]) != (
+                codec, "48000", 2, "24"):
+            raise ValueError("Unexpected automated mix format in " + name)
+    motion = verify_motion(proof, raw)
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -339,6 +478,8 @@ def verify_masters(proof, report):
             "chorus_pcm_s24le_sha256": hashlib.sha256(chorus).hexdigest(),
             "bus_comparison": routed,
             "opening_comparison": opening,
+            "motion_pcm_s24le_sha256": hashlib.sha256(side).hexdigest(),
+            "motion_comparison": motion,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -575,6 +716,18 @@ def main():
         raise ValueError("The command search rehearsal or copy identity changed")
     for view in ["Find from blank", "Choose a copy", "Find an export"]:
         shutil.copy2(proof / "Find" / (view + ".png"), proof / (view + ".png"))
+    motion = report["mix_automation"]
+    expected = {"version": 11, "frames": 432000, "rate": 48000, "tempo": [96, 120], "transition_frame": 240000,
+                "beat_copies": 4, "stems": 4, "feeds": 5, "groups": 7, "parts": 15, "pan_points": 8,
+                "send_points": 10, "trim_points": 6}
+    if (any(motion[key] != value for key, value in expected.items())
+            or motion["hardware"] is not False or motion["monitor_matches"] is not True
+            or not 0 <= motion["stem_error"] < 2e-6 or not 0.005 < motion["wet_peak"] < 1
+            or not 0.04 < motion["peak"] < 0.89
+            or (proof / "Motion/Side Street.nest").read_bytes()[:8] != b"TRACKN11"):
+        raise ValueError("The beat-led rehearsal, routing or automation changed")
+    for view in ["Pan the guide", "Delay on a word", "Automation in Mixer"]:
+        shutil.copy2(proof / "Motion" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -585,9 +738,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Find from blank": "Check the compact menu, keyboard focus and first steps for recording, patterns and imports.",
-            "Choose a copy": "Check the two choices. Shift+Enter replaces the selected placement with its independent copy.",
-            "Find an export": "Check the separate print choices and the reason a bus-dependent option is unavailable.",
+            "Pan the guide": "Check the eight pan points, linked rhythm and new backing part at the tempo change.",
+            "Delay on a word": "Check the two rows at compact width, readable scale and selected send value.",
+            "Automation in Mixer": "Check the Groove and Guide indicators and links to edit both active curves.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -601,7 +754,7 @@ def main():
     examples = app / "Examples"
     examples.mkdir()
     expected_examples = {}
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest"]:
         project = examples / Path(rel).name
         if project.name.casefold() in expected_examples:
             raise ValueError(f"Duplicate example filename: {project.name}")

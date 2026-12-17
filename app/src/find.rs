@@ -30,6 +30,8 @@ enum Task {
     AddBus,
     Route,
     Volume,
+    PanLane,
+    DelayLane,
     History(bool),
     Start,
     Export,
@@ -123,7 +125,9 @@ impl Studio {
             AddBus if p.buses().len() >= crate::bus::MAX_BUSES => {
                 Some("The song already has the maximum number of buses.")
             }
-            Volume if p.tracks_in(self.scope()).is_none_or(|t| t.is_empty()) => {
+            Volume | PanLane | DelayLane
+                if p.tracks_in(self.scope()).is_none_or(|t| t.is_empty()) =>
+            {
                 Some("First add a track to this arrangement.")
             }
             Back if at_song => Some("Open a group to move between levels."),
@@ -265,6 +269,7 @@ impl Studio {
             name: format!("Track {}", n + 1),
         }) {
             self.page = Page::Arrange;
+            self.view.automation_bus = None;
             self.view.track = id;
             self.view.reveal = Some(id);
         }
@@ -311,7 +316,9 @@ impl Studio {
                     self.add_mixer_bus()
                 }
             }
-            Volume => self.open_volume(self.view.track),
+            Volume => self.open_lane(self.lane_id(), crate::automation::Parameter::Volume),
+            PanLane => self.open_lane(self.lane_id(), crate::automation::Parameter::Pan),
+            DelayLane => self.open_lane(self.lane_id(), crate::automation::Parameter::Delay),
             History(redo) => self.history(redo),
             Start => {
                 self.stop(false);
@@ -559,7 +566,9 @@ impl Studio {
                         .clip(self.selected()[0])
                         .is_some_and(|c| c.block == self.focus)
             }
-            Linked | Deep | Group | Volume | Start => self.page == Page::Arrange,
+            Linked | Deep | Group | Volume | PanLane | DelayLane | Start => {
+                self.page == Page::Arrange
+            }
             _ => true,
         };
         let suffix = if !applicable || entry.shortcut.is_empty() {

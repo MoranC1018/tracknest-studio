@@ -585,6 +585,58 @@ pub fn export_selected(
     )
 }
 
+/// A fixed send alone does not describe a track with active automation.
+/// Walk placed groups by definition id once. Unplaced library groups stay
+/// private and repeated instances never multiply the size of the curve data.
+fn mix_automation(p: &Project, cancel: &AtomicBool) -> Result<Option<Value>> {
+    let bus_moves = p
+        .buses()
+        .iter()
+        .any(|b| !b.volume.empty() || !b.motion.empty());
+    if !bus_moves && p.all_tracks().all(|t| t.motion.empty()) {
+        return Ok(None);
+    }
+    let mut added = bus_moves;
+    let mut scopes = vec![0];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rows = serde_json::Map::new();
+    while let Some(scope) = scopes.pop() {
+        check(cancel)?;
+        for t in p
+            .tracks_in(scope)
+            .ok_or("A group referenced by the mix is missing.")?
+        {
+            for placement in &t.clips {
+                let block = placement.block;
+                if matches!(
+                    p.blocks.get(&block).map(|b| &b.kind),
+                    Some(Kind::Group { .. })
+                ) && seen.insert(block)
+                {
+                    scopes.push(block)
+                }
+            }
+            if !t.volume.empty() || !t.motion.empty() {
+                added |= !t.motion.empty();
+                rows.insert(
+                    t.id.to_string(),
+                    json!({
+                        "group":(scope!=0).then_some(scope),
+                        "fixed_pan":t.mix.pan, "fixed_send":t.mix.send, "fixed_db":t.mix.db,
+                        "volume":t.volume,"motion":t.motion
+                    }),
+                );
+            }
+        }
+    }
+    Ok(added.then(||json!({
+        "tracks":rows,
+        "timebase":"Ticks from song start, or from each occurrence of the listed group. Ranges preserve original ticks.",
+        "controls":"Volume multiplies fader gain. Active pan and delay replace fixed values and hold the first and last points. Bypass keeps the fixed control.",
+        "print":"Track files include track moves. Bus moves in routing apply to final bus files. The wet return already includes send changes."
+    })))
+}
+
 fn deliver(
     p: &Project,
     dest: &Path,
@@ -661,8 +713,13 @@ fn deliver(
             manifest["version"] = json!(3);
             manifest["scope"] = json!({"kind":"range","start_frame":w.start,"end_frame":w.end,"frames":report.frames,"end_exclusive":true});
         }
-        if aligned && (!p.buses().is_empty() || mode == Output::TrackFeeds) {
-            manifest["version"] = json!(4);
+        let motion = if aligned {
+            mix_automation(p, cancel)?
+        } else {
+            None
+        };
+        if aligned && (motion.is_some() || !p.buses().is_empty() || mode == Output::TrackFeeds) {
+            manifest["version"] = json!(if motion.is_some() { 5 } else { 4 });
             manifest["mode"] = json!(if mode == Output::TrackFeeds {
                 "track-feeds"
             } else {
@@ -670,7 +727,13 @@ fn deliver(
             });
             manifest["return_db"] = json!(p.return_db);
             manifest["routing"] = json!(p.routing);
-            manifest["track_sends"] = Value::Object(
+            let fixed = if let Some(data) = motion {
+                manifest["automation"] = data;
+                "fixed_track_sends"
+            } else {
+                "track_sends"
+            };
+            manifest[fixed] = Value::Object(
                 p.tracks
                     .iter()
                     .map(|t| (t.id.to_string(), json!(t.mix.send)))

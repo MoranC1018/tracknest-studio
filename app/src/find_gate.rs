@@ -18,7 +18,7 @@ fn search(r: &mut Rig, query: &str, task: &str) -> Result<()> {
         .map_err(|_| format!("Missing search result for {query} on {:?}", r.app.page))?;
     Ok(())
 }
-fn action(r: &mut Rig, query: &str, task: &str) -> Result<()> {
+pub(super) fn action(r: &mut Rig, query: &str, task: &str) -> Result<()> {
     search(r, query, task)?;
     r.hit(&format!("find-highlight-{task}"))
         .map_err(|_| format!("Unexpected first result for {query}"))?;

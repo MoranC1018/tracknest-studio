@@ -210,3 +210,181 @@ fn volume_button_in_a_compact_mixer_does_not_overlap_the_next_strip() {
             .unwrap();
     }
 }
+
+fn capture(r: &mut Rig, file: &str) {
+    if let Some(dir) = std::env::var_os("TRACKNEST_CHANNEL_VIEWS") {
+        r.screenshot(&std::path::PathBuf::from(dir).join(format!("{file}.png")))
+            .unwrap();
+    }
+}
+fn automation_point(r: &Rig, beat: f32, fraction: f32) -> Pos2 {
+    let area = r.hit("volume-plot").unwrap();
+    area.left_bottom() + vec2(42. * beat, -area.height() * fraction)
+}
+
+#[test]
+fn shape_pan_and_delay_by_mouse_and_keyboard_without_edits_crossing_lanes() {
+    for (w, h) in [(980., 640.), (1376., 830.)] {
+        let (mut r, a, t, c) = setup(w, h);
+        r.press(&format!("clip-{c}")).unwrap();
+        r.press("track-volume").unwrap();
+        r.click(point(&r, 2., 0.25));
+        let vol = snapshot(&r, t);
+        let rev = r.app.session.rev;
+        r.press("lane-pan").unwrap();
+        assert_eq!(rev, r.app.session.rev);
+        for name in [
+            "lane-volume",
+            "lane-pan",
+            "lane-delay",
+            "volume-position",
+            "volume-add",
+            "volume-next",
+            "volume-done",
+            "volume-plot",
+        ] {
+            let rect = r.hit(name).unwrap();
+            assert!(
+                rect.right() <= w && rect.bottom() < h - 26.,
+                "{name} {rect:?} in {w}×{h}"
+            );
+        }
+        r.click(automation_point(&r, 0., 0.));
+        r.click(automation_point(&r, 2., 0.5));
+        r.click(automation_point(&r, 5., 1.));
+        let values = |r: &Rig| {
+            r.app
+                .session
+                .p
+                .track(t)
+                .unwrap()
+                .motion
+                .pan
+                .points
+                .iter()
+                .map(|p| (p.at, p.gain))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values(&r), vec![(0, -1.), (2 * PPQ, 0.), (5 * PPQ, 1.)]);
+        let before = r.hit("volume-plot").unwrap();
+        r.drag(
+            automation_point(&r, 2., 0.5),
+            automation_point(&r, 3., 0.25),
+        );
+        assert_eq!(
+            before,
+            r.hit("volume-plot").unwrap(),
+            "plot must stay in place when dragging at width {w}"
+        );
+        assert_eq!(values(&r)[1], (3 * PPQ, -0.5));
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        assert_eq!(values(&r)[1], (2 * PPQ, 0.));
+        key(&mut r, Key::Y, Modifiers::COMMAND);
+        type_in(&mut r, "lane-value", "R 62.5");
+        assert_eq!(values(&r)[1], (3 * PPQ, 0.625));
+        key(&mut r, Key::ArrowDown, Modifiers::SHIFT);
+        assert!((values(&r)[1].1 - 0.624).abs() < 0.00001);
+        type_in(&mut r, "lane-value", "-45");
+        assert_eq!(values(&r)[1].1, -0.45);
+        type_in(&mut r, "lane-value", "Center");
+        assert_eq!(values(&r)[1].1, 0.);
+        capture(&mut r, &format!("Pan-{w}"));
+        r.press("lane-delay").unwrap();
+        key(&mut r, Key::Delete, Modifiers::NONE);
+        assert!(r.app.session.p.clip(c).is_some());
+        let pan = values(&r);
+        r.press("volume-add").unwrap();
+        type_in(&mut r, "lane-value", "12.5%");
+        type_in(&mut r, "volume-position", "2.1");
+        r.click(automation_point(&r, 5., 0.75));
+        r.click(automation_point(&r, 6., 0.));
+        let controls = |r: &Rig| r.app.session.p.track(t).unwrap().motion.delay.clone();
+        let delay = controls(&r);
+        assert_eq!(
+            delay
+                .points
+                .iter()
+                .map(|p| (p.at, p.gain))
+                .collect::<Vec<_>>(),
+            vec![(BAR, 0.125), (5 * PPQ, 0.75), (6 * PPQ, 0.)]
+        );
+        capture(&mut r, &format!("Delay-{w}"));
+        r.press("volume-bypass").unwrap();
+        assert!(controls(&r).bypass);
+        assert!(r.app.session.p.track(t).unwrap().motion.pan.active());
+        r.press("volume-clear").unwrap();
+        assert!(controls(&r).empty());
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        r.press("volume-bypass").unwrap();
+        assert_eq!(controls(&r), delay);
+        assert_eq!(snapshot(&r, t), vol);
+        assert_eq!(values(&r), pan);
+        assert!(r.app.session.p.track(a).unwrap().motion.empty());
+        r.press("page-Mixer").unwrap();
+        assert!(r.hit(&format!("delay-send-{t}")).is_err());
+        capture(&mut r, &format!("Read-{w}"));
+        r.press(&format!("mix-lane-pan-{t}")).unwrap();
+        assert_eq!(r.app.page, Page::Arrange);
+        r.press("volume-bypass").unwrap();
+        assert!(r.app.session.p.track(t).unwrap().motion.pan.bypass);
+        r.press("page-Mixer").unwrap();
+        r.press(&format!("mix-lane-delay-{t}")).unwrap();
+        r.press("volume-clear").unwrap();
+        assert!(controls(&r).empty());
+        assert_eq!(values(&r), pan);
+        assert!(!r.app.active());
+    }
+}
+
+#[test]
+fn bus_lane_uses_the_correct_id_through_track_selection_and_bus_removal() {
+    let (mut r, t, other, c) = setup(980., 640.);
+    let b = r
+        .app
+        .session
+        .apply(Command::Bus {
+            name: "Choir".into(),
+            inputs: vec![t, other],
+        })
+        .unwrap();
+    r.frame(vec![]);
+    r.press("page-Mixer").unwrap();
+    r.press(&format!("mix-volume-{b}")).unwrap();
+    r.click(point(&r, 1., 0.25));
+    assert_eq!(r.app.session.p.bus(b).unwrap().volume.points[0].gain, 0.25);
+    r.press("lane-pan").unwrap();
+    r.click(automation_point(&r, 0., 0.25));
+    r.click(automation_point(&r, 4., 0.75));
+    r.press("lane-delay").unwrap();
+    r.click(automation_point(&r, 1., 0.75));
+    let after = r.app.session.p.bus(b).unwrap().clone();
+    assert_eq!(after.motion.pan.points.len(), 2);
+    assert_eq!(after.motion.delay.points.len(), 1);
+    assert!(r.app.session.p.track(t).unwrap().motion.empty());
+    capture(&mut r, "Bus-980");
+    r.press(&format!("clip-{c}")).unwrap();
+    r.click(automation_point(&r, 2., 0.25));
+    assert_eq!(
+        r.app.session.p.track(other).unwrap().motion.delay.points[0].gain,
+        0.25
+    );
+    assert_eq!(r.app.session.p.bus(b).unwrap(), &after);
+    r.press("page-Mixer").unwrap();
+    capture(&mut r, "Bus mixer");
+    r.press(&format!("mix-lane-pan-{b}")).unwrap();
+    for strip in [t, other] {
+        r.app
+            .session
+            .apply(Command::Route { strip, bus: None })
+            .unwrap();
+    }
+    r.app.session.apply(Command::RemoveBus(b)).unwrap();
+    r.frame(vec![]);
+    r.frame(vec![]);
+    assert!(
+        r.hit("volume-plot").is_err(),
+        "a removed bus must not silently switch to a track"
+    );
+    assert!(r.app.session.p.clip(c).is_some());
+    assert!(r.app.session.p.track(t).unwrap().motion.empty());
+}

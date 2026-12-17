@@ -390,11 +390,7 @@ impl Studio {
         if !self.view.volume {
             return duration;
         }
-        self.session
-            .p
-            .track(self.view.track)
-            .and_then(|row| row.volume.points.last())
-            .map_or(duration, |pt| duration.max(pt.at))
+        self.lane_end().map_or(duration, |at| duration.max(at))
     }
     fn breadcrumb(&mut self, ui: &mut Ui) {
         let scope = self.scope();
@@ -468,9 +464,9 @@ impl Studio {
                     .tracks_in(self.scope())
                     .is_some_and(|rows| !rows.is_empty());
                 if available {
-                    let b = pill(ui, "Volume lane", self.view.volume, LILAC);
+                    let b = pill(ui, "Automation", self.view.volume, LILAC);
                     self.mark("track-volume", b.rect);
-                    if b.on_hover_text("Draw volume automation on the selected track (A)")
+                    if b.on_hover_text("Draw volume, pan or delay send on the selected track (A)")
                         .clicked()
                     {
                         self.toggle_volume()
@@ -852,8 +848,8 @@ impl Studio {
             canvas.hline(all.x_range(), y, Line::new(1.0_f32, EDGE));
             if let Some(t) = track {
                 let mix = t.mix;
-                if !t.volume.empty() {
-                    let ready = t.volume.active();
+                if !t.volume.empty() || !t.motion.empty() {
+                    let ready = t.volume.active() || t.motion.active();
                     canvas.circle_filled(
                         header.min + vec2(134., 51.),
                         3.,
@@ -1209,6 +1205,7 @@ impl Studio {
                     }
                 } else if pos.x < x {
                     if let Some(lane) = lanes.iter().find(|l| l.region.y_range().contains(pos.y)) {
+                        self.view.automation_bus = None;
                         self.view.track = lane.id;
                         let dx = pos.x - all.left();
                         let dy = pos.y - lane.region.top();
@@ -1243,6 +1240,7 @@ impl Studio {
                     self.seek_to(target);
                     if pos.y > all.top() + RULER {
                         self.view.selected.clear();
+                        self.view.automation_bus = None;
                         self.view.track = lanes
                             .iter()
                             .find(|l| l.region.contains(pos))

@@ -381,6 +381,8 @@ fn searches_for_common_musical_jobs_give_the_expected_action_first() {
         ("time stretch", "time"),
         ("piano roll", "pattern"),
         ("automation volume", "volume"),
+        ("automate pan", "pan-lane"),
+        ("delay send automation", "delay-lane"),
         ("bus", "route"),
         ("new bus", "add-bus"),
         ("tracks before buses", "feeds"),
@@ -469,4 +471,57 @@ fn find_tempo_edits_exactly_one_song_point_and_escape_is_a_real_cancel() {
     key(&mut r, Key::Enter, Modifiers::NONE);
     assert!(r.hit("find-input").is_ok() && r.app.scope() != 0);
     assert_eq!(r.app.session.p.tempos, initial);
+}
+
+#[test]
+fn keyboard_moves_stay_in_the_open_bus_or_nested_group_and_close_cleanly() {
+    let (mut r, clip, _) = arranged(980., 640.);
+    let channel = r.app.session.p.owner(clip).unwrap().id;
+    let bus = r
+        .app
+        .session
+        .apply(Command::Bus {
+            name: "Vocal bus".into(),
+            inputs: vec![channel],
+        })
+        .unwrap();
+    r.press("page-Mixer").unwrap();
+    r.press(&format!("mix-volume-{bus}")).unwrap();
+    let rev = r.app.session.rev;
+    run(&mut r, "pan automation");
+    assert_eq!(r.app.session.rev, rev);
+    assert_eq!(r.app.lane_id(), bus);
+    key(&mut r, Key::Enter, Modifiers::NONE);
+    key(&mut r, Key::ArrowLeft, Modifiers::NONE);
+    key(&mut r, Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(
+        r.app.session.p.bus(bus).unwrap().motion.pan.points[0].gain,
+        0.01
+    );
+    run(&mut r, "delay send automation");
+    key(&mut r, Key::Insert, Modifiers::NONE);
+    assert_eq!(
+        r.app.session.p.bus(bus).unwrap().motion.delay.points.len(),
+        1
+    );
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    assert_eq!(r.app.lane_id(), channel);
+    assert!(r.app.session.p.track(channel).unwrap().motion.empty());
+    assert!(r.app.selected().contains(&clip));
+    run(&mut r, "group placements");
+    let group = r.app.focus();
+    run(&mut r, "open group");
+    assert_eq!(r.app.scope(), group);
+    let child = r.app.session.p.tracks_in(group).unwrap()[0].id;
+    run(&mut r, "pan automation");
+    assert_eq!(r.app.lane_id(), child);
+    key(&mut r, Key::Enter, Modifiers::NONE);
+    key(&mut r, Key::ArrowDown, Modifiers::NONE);
+    let p = &r.app.session.p;
+    assert_eq!(p.track(child).unwrap().motion.pan.points[0].gain, -0.01);
+    assert!(p.track(channel).unwrap().motion.empty());
+    assert_eq!(p.bus(bus).unwrap().motion.pan.points[0].gain, 0.01);
+    run(&mut r, "back to parent");
+    assert_eq!(r.app.scope(), 0);
+    assert!(r.hit("volume-plot").is_err());
 }

@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc20 | Private Windows x64 candidate | 17 December 2026
+
+- Draw pan and delay send changes on tracks, inside reusable groups and on mixer buses. Buses also gain volume automation. Select **Automation** in Arrange or **Automate** on a mixer strip. Find offers 45 actions.
+- Type a pan position or percentage. Nudge points, bypass one curve and switch back to the fixed control. Use the same mix for playback, stems and the master.
+- Use project version 11 for the new curves. Keep earlier compatible projects at their previous minimum format. Aligned manifests with new curves describe the automation separately from fixed sends.
+- Try **Side Street** for a beat, bass, generated guide and a change in tempo. The Windows checks reconstruct the master independently from individual parts.
+
 ## 0.2.0-rc19 | Private Windows x64 candidate | 17 December 2026
 
 - Open **Find** or press Ctrl+K to reach 43 actions by name, task or shortcut. Search for a sound edit, a mix control or a specific export. Unavailable results explain the next step.

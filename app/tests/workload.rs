@@ -174,6 +174,47 @@ fn through_buses(p: &Project) -> Project {
     assert_eq!(mix.p.buses().len(), 5);
     mix.p
 }
+fn moving_mix(p: &Project) -> Project {
+    use tracknest::automation::Parameter;
+    let shape = |delta: f32, center: f32| Volume {
+        bypass: false,
+        points: (0..LIMIT)
+            .map(|i| Point {
+                at: i as u64,
+                gain: center + delta * ((i as f32 * 0.0015).sin()),
+            })
+            .collect::<Vec<_>>()
+            .into(),
+    };
+    let pan = shape(0.6, 0.);
+    let delay = shape(0.15, 0.2);
+    let trim = shape(0.2, 0.75);
+    let mut s = Session::from_project(through_buses(p));
+    let mut commands = Vec::new();
+    for id in
+        s.p.all_tracks()
+            .map(|t| t.id)
+            .chain(s.p.buses().iter().map(|b| b.id))
+    {
+        for (parameter, curve) in [(Parameter::Pan, &pan), (Parameter::Delay, &delay)] {
+            commands.push(Command::Automate {
+                strip: id,
+                parameter,
+                curve: curve.clone(),
+            });
+        }
+        if s.p.bus(id).is_some() {
+            commands.push(Command::Automate {
+                strip: id,
+                parameter: Parameter::Volume,
+                curve: trim.clone(),
+            });
+        }
+    }
+    s.apply(Command::Batch(commands)).unwrap();
+    s.p
+}
+
 fn render(p: &Project) -> (Value, Vec<[f32; 2]>) {
     let start = Instant::now();
     let mut renderer = Renderer::new(p, 0).unwrap();
@@ -218,6 +259,15 @@ fn song_workload() {
     let (bus_metrics, bus_sound) = render(&through_buses(&automating));
     assert!(bus_sound != automated);
     assert!(bus_sound == render(&through_buses(&with_lanes(dense(1)))).1);
+    let (moving_metrics, moving) = render(&moving_mix(&automating));
+    assert!(
+        moving != bus_sound,
+        "Moving pan and delay must change the signal"
+    );
+    assert!(
+        moving == render(&moving_mix(&with_lanes(dense(1)))).1,
+        "Future grouped channel motion changed the first two seconds"
+    );
     let mut lane = Rig::new(1240., 776.);
     lane.app.session = Session::from_project(automating);
     lane.frame(vec![]);
@@ -313,7 +363,7 @@ fn song_workload() {
     stream.seek_forward(10 * RATE as u64).unwrap();
     let seek = ms(start);
     let report = json!({"version":env!("CARGO_PKG_VERSION"),"device":false,"rate":RATE,"wall_times":true,
-        "five_buses":bus_metrics,"lane_one_bar":short_levels,"lane_sixty_four_bars":long_levels,"lane_egui_frame":lane_layout,
+        "moving_mix":moving_metrics,"five_buses":bus_metrics,"lane_one_bar":short_levels,"lane_sixty_four_bars":long_levels,"lane_egui_frame":lane_layout,
         "points_per_root":LIMIT,"points_per_nested_track":BAR+1,
         "one_bar":short,"sixty_four_bars":nested,"eight_tracks_nested_depth":2,"root_clips":512,"egui_frame":layout,
         "project_edit_and_frame":edits,"command_search":command_search,"long_stereo_frames":frames,"long_read_and_overview_ms":load,"peak_zoom":zoom,

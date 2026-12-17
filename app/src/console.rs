@@ -1,6 +1,6 @@
 use super::ui::*;
 use super::*;
-use crate::{project::Id, render::db};
+use crate::{automation::Parameter, project::Id, render::db};
 use egui::{
     self, pos2, vec2, Align2, Button, DragValue, FontId, RichText, Sense, Slider, Stroke, Ui,
 };
@@ -109,20 +109,18 @@ impl Studio {
     fn mix_strip(&mut self, ui: &mut Ui, id: Id, index: usize, h: f32) {
         let p = &self.session.p;
         let bus = p.bus(id).is_some();
-        let (mut m, mut name, col, written, reading) = if let Some(b) = p.bus(id) {
-            (b.mix, b.name.clone(), LILAC, false, false)
+        let (mut m, mut name, col, volume, motion) = if let Some(b) = p.bus(id) {
+            (b.mix, b.name.clone(), LILAC, &b.volume, &b.motion)
         } else if let Some(t) = p.track(id) {
             let color = t.clips.first().map_or(MUTED, |c| tint(&p.blocks[&c.block]));
-            (
-                t.mix,
-                t.name.clone(),
-                color,
-                !t.volume.empty(),
-                t.volume.active(),
-            )
+            (t.mix, t.name.clone(), color, &t.volume, &t.motion)
         } else {
             return;
         };
+        let written = !volume.empty() || !motion.empty();
+        let reading = volume.active() || motion.active();
+        let pan_lane = motion.pan.active();
+        let delay_lane = motion.delay.active();
         let original = m;
         let level = self
             .levels
@@ -135,28 +133,19 @@ impl Studio {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
             ui.spacing_mut().button_padding.x = 5.;
-            if bus {
-                ui.colored_label(col, format!("BUS {:02}", index + 1));
-                let count = self.session.p.inputs(id).count();
-                let inspect = ui.button(plural(count, "input"));
-                self.mark(format!("bus-open-{id}"), inspect.rect);
-                if inspect
-                    .on_hover_text("Manage the inputs of this bus.")
-                    .clicked()
-                {
-                    self.inspect_bus(id);
-                }
-            } else {
-                ui.colored_label(col, format!("TRACK {:02}", index + 1));
-                let b = pill(ui, "Volume", written, if reading { LILAC } else { GOLD });
-                self.mark(format!("mix-volume-{id}"), b.rect);
-                if b.on_hover_text(
-                    "Open track volume automation in Arrange. This fader stays independent.",
-                )
-                .clicked()
-                {
-                    self.open_volume(id)
-                }
+            let kind = if bus { "BUS" } else { "TRACK" };
+            ui.colored_label(
+                col,
+                RichText::new(format!("{kind} {:02}", index + 1)).size(12.),
+            );
+            let b = pill(ui, "Automate", written, if reading { LILAC } else { GOLD });
+            self.mark(format!("mix-volume-{id}"), b.rect);
+            if b.on_hover_text(
+                "Draw volume, pan or delay send in Arrange. The fader stays independent.",
+            )
+            .clicked()
+            {
+                self.open_lane(id, Parameter::Volume);
             }
         });
         if ui
@@ -169,6 +158,8 @@ impl Studio {
             self.bus_link(ui, id);
         }
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
+            ui.spacing_mut().button_padding.x = 5.;
             let b = pill(ui, "M", m.mute, CORAL);
             self.mark(format!("mute-{id}"), b.rect);
             if b.on_hover_text("Mute direct audio and sends").clicked() {
@@ -185,9 +176,35 @@ impl Studio {
             {
                 m.polarity = !m.polarity
             }
+            if bus {
+                let count = self.session.p.inputs(id).count();
+                let inspect = ui.button(RichText::new(plural(count, "input")).size(12.));
+                self.mark(format!("bus-open-{id}"), inspect.rect);
+                if inspect
+                    .on_hover_text("Manage the inputs of this bus.")
+                    .clicked()
+                {
+                    self.inspect_bus(id);
+                }
+            }
         });
         ui.spacing_mut().slider_width = 83.;
         ui.horizontal(|ui| {
+            if pan_lane {
+                let b = ui.add_sized(
+                    [138., 22.],
+                    Button::new(RichText::new("Pan curve").color(LILAC)),
+                );
+                self.mark(format!("mix-lane-pan-{id}"), b.rect);
+                if b.on_hover_text(
+                    "Pan follows the curve. Open it to edit or bypass and return to the fixed pan.",
+                )
+                .clicked()
+                {
+                    self.open_lane(id, Parameter::Pan)
+                }
+                return;
+            }
             hint(ui, "Pan");
             if ui
                 .add(Slider::new(&mut m.pan, -1.0..=1.).show_value(false))
@@ -200,14 +217,25 @@ impl Studio {
         self.show_peak(ui, id);
         let fader_area = ui.scope(|ui| fader(ui, &mut m.db, level, h)).response.rect;
         self.mark(format!("level-{id}"), fader_area);
-        let send = ui.add(
-            DragValue::new(&mut m.send)
-                .range(0.0..=1.)
-                .speed(0.01)
-                .fixed_decimals(2)
-                .prefix("Delay send "),
-        );
-        self.mark(format!("delay-send-{id}"), send.rect);
+        if delay_lane {
+            let b = ui.add_sized(
+                [138., 22.],
+                Button::new(RichText::new("Delay send curve").color(LILAC)),
+            );
+            self.mark(format!("mix-lane-delay-{id}"), b.rect);
+            if b.on_hover_text("The send follows the curve. Open it to edit or bypass and return to the fixed send.").clicked(){
+                self.open_lane(id,Parameter::Delay)
+            }
+        } else {
+            let send = ui.add(
+                DragValue::new(&mut m.send)
+                    .range(0.0..=1.)
+                    .speed(0.01)
+                    .fixed_decimals(2)
+                    .prefix("Delay send "),
+            );
+            self.mark(format!("delay-send-{id}"), send.rect);
+        }
         if self.advanced {
             ui.separator();
             overline(ui, "CHANNEL EQ");
@@ -232,7 +260,11 @@ impl Studio {
             );
             self.mark(format!("threshold-{id}"), threshold.rect);
             hint(ui, "3:1  /  10 ms  /  140 ms");
-            if ui.button("Reset strip").clicked() {
+            if ui
+                .button("Reset strip")
+                .on_hover_text("Reset the fixed mixer settings. Drawn curves are preserved.")
+                .clicked()
+            {
                 m = Mix::default()
             }
             if self.session.p.track(id).is_some_and(|t| t.clips.is_empty())
@@ -310,10 +342,7 @@ impl Studio {
                 {
                     self.advanced = !self.advanced;
                 }
-                hint(
-                    ui,
-                    "Faders update during playback. Volume opens automation.",
-                );
+                hint(ui, "Choose Automate for volume, pan and delay send.");
             } else {
                 hint(
                     ui,

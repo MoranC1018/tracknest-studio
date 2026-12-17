@@ -16,7 +16,7 @@ Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K 
 | `swap left and right` | Opens Channel mix for a stereo recording. Choose Swap L/R to apply it |
 | `tempo` | Stops playback and selects the song BPM at the playhead. Type a value and press Enter to apply. Esc cancels. Return from a group first |
 | `copy` | With one placement selected, choose Linked Copy or Deep Copy. Shift+Enter on Deep Copy replaces the selected placement with the independent one on a new track |
-| `bus` or `volume automation` | Opens mixer routing or a track volume lane |
+| `bus`, `pan automation` or `delay send automation` | Opens mixer routing or the named curve on the current track or bus |
 | `stems` or `export MIDI` | Opens the corresponding export settings. Review them before choosing a destination |
 
 Try **Examples/Opening phrase.nest**. The first two sections share the same recorded line and four-note pattern. The ending has independent edits and changes to 80 BPM. Its pattern plays for three seconds while the recording still takes two and a half. The source is a generated guide to the opening of Beethoven’s *Ode to Joy*.
@@ -173,7 +173,7 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Mixer buses require .nest version 10 and RC18 or newer. Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** Pan and delay points on tracks and any automation on buses require .nest version 11 and RC20 or newer, even when bypassed. Mixer buses without these points require .nest version 10 and RC18 or newer. Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 
@@ -193,14 +193,22 @@ Ctrl-click or Shift-click clips across tracks, then use **Group**. Double-click 
 
 ## Make room for the lead
 
-1. Open **Examples/Tidal Lines.nest**. Select **Backing** and press **A** or choose **Volume lane**. In **Mixer**, the lit **Volume** button opens the same curve. The backing dips beneath the guide and rises as **Rhythm** enters at bar three.
+1. Open **Examples/Tidal Lines.nest**. Select **Backing** and press **A** or choose **Automation**, then select **Volume**. In **Mixer**, choose **Automate** on the same channel. The backing dips beneath the guide and rises as **Rhythm** enters at bar three.
 2. Click the graph to add a point. Drag it to change the beat and level. Hold Shift to ignore the grid. **+ Point** or Enter places a point on the existing curve at the playhead. **Prev** and **Next** find points even outside the view. Use **Fit** to include them all.
 3. Click the position or level to type. Enter `2.3.012` for bar two, beat three, tick twelve. Left and Right move a selected point by the grid. Up and Down change it by 1 dB. Hold Shift for a single tick or 0.1 dB. The bottom setting of −90 dB silences the track.
-4. **Bypass** preserves the curve while you compare. **Remove** or Delete removes only the selected point. **Clear** removes the whole curve on this track. Undo restores it. Choose **Done** or press **A** to return to the clip controls.
+4. **Bypass** preserves the curve while you compare. **Remove** or Delete removes only the selected point. **Clear** removes only the current curve. Undo restores it. Choose **Done** or press **A** to return to the clip controls.
 
 The curve follows beats as the tempo changes. It starts at the fader level unless you set a point at the start. The level moves smoothly in linear amplitude between points and holds after the last point. A 0 dB point keeps the fader level. You can still adjust the fader during playback. Editing points stops playback. Fader moves do not record points.
 
-A lane belongs to a track. Moving a clip leaves the lane in place. To repeat a fade with a phrase, edit the lane inside a group. Linked uses share the shape. A Deep Copy lets you change one version. A lane on a parent track affects the combined sound and that track’s delay send. A send directly from a child has its own level. The master and stems include the automation. A reusable block or bounce skips the surrounding mixer and keeps the tracks inside the group.
+Each track and each bus has its own lanes. Moving a clip leaves the lane in place. To repeat a fade with a phrase, edit the lane inside a group. Linked uses share the shape. A Deep Copy lets you change one version. A lane on a parent track affects the combined sound and that track’s delay send. A send directly from a child has its own level. The master and stems include the automation. A reusable block or bounce skips the surrounding mixer and keeps the tracks inside the group.
+
+## Put a delay on one word
+
+1. Open **Examples/Side Street.nest**. In **Mixer**, choose **Delay send curve** on **Guide**. The three peaks send three phrases to the same echo. Use **Bypass** to compare with the fixed send, then switch it back on.
+2. To make a new echo, put a point at **0%** just before the word. Raise the send over the word and bring it back to **0%** just after. Echoes already in the delay fade away. Leave room for them at the end or include the export tail.
+3. Switch to **Pan**. Drag up for right and down for left. Click the value to type `L 40`, `Center` or `R 25`. A mono part moves between the speakers. A stereo part changes balance. With a point selected, Up and Down change either pan or send by one percentage point. Hold Shift for a tenth.
+4. Both curves hold their first value before the first point and the last value afterwards. Add a starting point when you want to begin in the center or with no echo. The fixed mixer setting returns when you bypass or clear that curve. Your other curves stay in place.
+5. In **Mixer**, choose **Automate** on **Groove**, then **Volume**. The beat and bass rise together at bar three as the tempo changes. Double-click **Street beat** in Arrange, select **Shaker** and open **Automation → Pan**. This shorter curve starts again in each copy. Press Alt+Left to return.
 
 ## Mix and export
 
@@ -265,4 +273,4 @@ For optional Windows integration, keep the unzipped folder in a permanent locati
 
 ## Shortcuts
 
-Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles the volume lane. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.
+Ctrl+K opens Find. Space plays or stops. Esc cancels an edit or stops playback. Ctrl+N creates a blank session. Ctrl+O opens a project. Ctrl+I imports audio. Ctrl+S saves and Ctrl+Shift+S uses Save As. Ctrl+Z undoes and Ctrl+Y redoes. In Arrange, A toggles automation. Choose Volume, Pan or Delay send. Delete edits points while the lane is open. With the lane closed, Ctrl+D makes a Linked Copy, Ctrl+Shift+D makes a Deep Copy, Ctrl+G groups and Delete removes selected placements. Alt+Left leaves a nested arrangement. Home and End jump through the timeline. Shortcuts yield to text fields.

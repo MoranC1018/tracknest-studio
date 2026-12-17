@@ -322,6 +322,7 @@ impl Studio {
                         ui.selectable_value(&mut self.sound, preset.id.to_string(), preset.name);
                     self.mark(format!("sound-{}", preset.id), item.rect);
                 }
+                self.mark("instrument-list", ui.clip_rect().intersect(ui.min_rect()));
             });
         self.mark("instrument-picker", picker.response.rect);
         if ui.button("Hear demo").clicked() {
@@ -412,10 +413,10 @@ impl Studio {
                                 }
                                 self.preview(audition, None)
                             }
-                            if ui
-                                .add_enabled(self.sound != preset, Button::new("Apply sound"))
-                                .clicked()
-                            {
+                            let apply =
+                                ui.add_enabled(self.sound != preset, Button::new("Apply sound"));
+                            self.mark("apply-sound", apply.rect);
+                            if apply.clicked() {
                                 if let Kind::Notes { preset, .. } = &mut block.kind {
                                     preset.clone_from(&self.sound);
                                     changed = true
