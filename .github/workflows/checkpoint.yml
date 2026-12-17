@@ -1,0 +1,43 @@
+name: Windows source checkpoint
+
+on:
+  push:
+    branches: [dev/tracknest]
+  pull_request:
+    branches: [dev/tracknest]
+
+permissions:
+  contents: read
+
+jobs:
+  checkpoint:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the hosted Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
+              !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE) { throw 'FFmpeg setup failed' }
+          }
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          . ./dev.ps1
+          cargo fetch --locked --manifest-path app/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Locked dependency fetch failed' }
+      - name: Check the proposed history and package
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          ./packaging/verify-windows.ps1 -Checkpoint -BaseCommit $env:BASE_SHA -HeadCommit $env:HEAD_SHA
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1

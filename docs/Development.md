@@ -19,11 +19,39 @@ Co-authored-by: Tracknest Development <tracknest-development@tracknest.invalid>
 
 Tracknest Development is a disclosure of agent participation. It has no mailbox or separate GitHub account. The trailer remains part of the commit even when GitHub displays only one linked profile. Human-only commits omit it. Other contributors use their own identities. The account used to push is independent of commit credit. This convention describes participation and changes no licence or ownership terms.
 
+## Enable the Windows push check
+
+Use a full Git for Windows checkout with Git 2.52 or newer, PowerShell 7, Python 3.11 or newer, FFmpeg and FFprobe, Rust with rustfmt and Clippy, and the MSVC tools in the [build instructions](../README.md#rebuild-from-source). Run the following in the repository root. Check for an existing hooks path before configuring the local hook. Preserve any local hooks you already use.
+
+```powershell
+git config --get core.hooksPath
+git config --local core.hooksPath .githooks
+. ./dev.ps1
+cargo fetch --manifest-path app/Cargo.toml --locked --target x86_64-pc-windows-msvc
+```
+
+The helper uses this checkout's ignored `.build` directory. To reuse an already provisioned cache from a trusted checkout, set `TRACKNEST_BUILD_ROOT` to its absolute build directory for the current process. The executable, Cargo registry and local toolchain can then be reused. Verification logs and disposable package files stay under the current checkout's `.build/proof`.
+
 ## Share a checkpoint
 
-Aim for a tested source checkpoint about every ten focused commits, or earlier for a meaningful verified milestone. If testing or provenance is incomplete, finish that work before pushing.
+Aim for about ten focused commits or an earlier tested milestone. Fetch the active tip and count the commits **before** cleanup.
 
-1. Confirm the authenticated GitHub account and repository, fetch the active branch, compare its current tip and review the outgoing history. Check the working tree and index for unrelated edits.
-2. Inspect every newly reachable commit, path and blob. Review the complete diff including binaries, file metadata, examples, documentation and test material. Exclude credentials, personal paths, device settings, generated projects, captures, build outputs, caches and media lacking redistribution rights. Ignore rules alone do not cover history.
-3. Run verification on the exact source being shared. Push only a fast-forward update to **dev/tracknest**. Stop and review remote changes if the expected tip has moved. Verify the upstream commit and record its identifier, tests, scope and limitations.
-4. Tags, release packages, file associations and updates to the default branch require their own decisions.
+```powershell
+git fetch origin dev/tracknest
+git rev-list --count origin/dev/tracknest..HEAD
+git log --oneline origin/dev/tracknest..HEAD
+git diff --stat origin/dev/tracknest..HEAD
+```
+
+1. Check the authenticated account, repository and proposed tip. Read each outgoing commit, including intermediate versions, binaries, assets, licence notices and messages. Verify rights and keep recordings, private reference material, local paths and credentials out of history. An automated scan cannot establish rights.
+2. Keep the individual commits. Fix actual cleanup findings in a separate **Tidy up the last N commits** commit, with the findings and scope in the body. If nothing needs cleanup, report the count without an empty commit.
+3. With the hook enabled, run `git push origin dev/tracknest`. The hook accepts a single fast-forward from the checked-out branch to this project's existing development branch. A failed check blocks that push. For the same verification without a push, use the command below.
+4. Verify the resulting upstream SHA, GitHub author and raw co-author trailer where applicable. Record what passed and what remains untested.
+
+```powershell
+./packaging/verify-windows.ps1 -Checkpoint -BaseCommit (git rev-parse origin/dev/tracknest) -HeadCommit (git rev-parse HEAD)
+```
+
+The command requires a clean checkout, a complete history and at least one outgoing commit. It scans reachable paths, contents and messages, checks artwork hashes, checks whitespace per outgoing commit, runs negative regression tests, then runs formatting, Clippy with warnings denied, debug and release tests for all four packages, audio-format and timing checks, a release build, and the staged and extracted package checks. It rechecks the exact source at the end. See the run log directory printed by the command. Correct failures and rerun. Windows CI repeats the same command with read-only repository access. Normal candidate folders are left intact.
+
+A passing source checkpoint leaves native interaction, a real song from blank through reopening and export, listening and participant-led recording to the [release review](Validation.md). Publishing a package, creating a tag, changing file associations and updating the default branch are separate decisions.
