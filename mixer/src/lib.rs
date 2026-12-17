@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 pub type Stereo = [f32; 2];
+mod space;
+pub use space::{Echo, Room};
+#[cfg(test)]
+mod space_tests;
 fn sanitize(x: f32) -> f32 {
     if x.is_finite() {
         x.clamp(-1024., 1024.)
