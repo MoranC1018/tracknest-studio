@@ -122,6 +122,34 @@ const REGIONS: &[u8; 8] = b"TRACKN12";
 const COMP_DRAFTS: &[u8; 8] = b"TRACKN13";
 const PLAYED: &[u8; 8] = b"TRACKN14";
 const SPACE: &[u8; 8] = b"TRACKN15";
+const fn number(header: &[u8; 8]) -> u8 {
+    (header[6] - b'0') * 10 + header[7] - b'0'
+}
+pub const LATEST: u8 = number(SPACE);
+
+/// A file declaring an unknown schema cannot be decoded even as a partial
+/// project. Stop before reading its manifest or adopting its save path.
+pub(crate) enum ReadResult {
+    Current(Box<Project>),
+    Future(u8),
+}
+
+pub(crate) fn future_message(file: u8) -> String {
+    format!("File format {file}. This Tracknest supports up to {LATEST}. Opening here could lose edits or media. The file is unchanged.")
+}
+
+pub fn required_version(p: &Project) -> u8 {
+    number(format_for(p))
+}
+pub(crate) fn upgrade_at(p: &Project, path: &Path) -> Option<(u8, u8)> {
+    let (original, previous) = p.opened_from.as_ref()?;
+    if *original != std::path::absolute(path).ok()? {
+        return None;
+    }
+    let needed = required_version(p);
+    (needed > *previous).then_some((*previous, needed))
+}
+
 fn format_for(p: &Project) -> &'static [u8; 8] {
     if p.custom_effects() {
         return SPACE;
@@ -387,6 +415,9 @@ pub fn save_checked(p: &Project, path: &Path, cancel: &AtomicBool) -> Result<()>
     } else {
         dest.clone()
     };
+    if let Some((from, to)) = upgrade_at(p, path) {
+        return Err(format!("The opened file uses format {from}. These edits need format {to}. Choose Save As with a different name to keep both versions."));
+    }
     let _guard = WriterGuard::acquire(&doc)?;
     let stamp = revision(p, path)?;
     let document_stamp = revision(p, &doc)?;
@@ -490,6 +521,12 @@ pub fn save_checked(p: &Project, path: &Path, cancel: &AtomicBool) -> Result<()>
     remember(p, dest, Sha256::digest(&manifest).into())
 }
 pub fn open(path: &Path) -> Result<Project> {
+    match read_project(path)? {
+        ReadResult::Current(p) => Ok(*p),
+        ReadResult::Future(n) => Err(future_message(n)),
+    }
+}
+pub(crate) fn read_project(path: &Path) -> Result<ReadResult> {
     let mut f = read_handle(path)?;
     let size = f.metadata().map_err(err)?.len();
     let mut magic = [0; 8];
@@ -497,6 +534,15 @@ pub fn open(path: &Path) -> Result<Project> {
         return Err("This file has no Tracknest header. It may belong to another application. The file is unchanged.".into());
     }
     f.read_exact(&mut magic).map_err(err)?;
+    if magic.starts_with(b"TRACKN")
+        && magic[6..].iter().all(u8::is_ascii_digit)
+        && number(&magic) > LATEST
+    {
+        return Ok(ReadResult::Future(number(&magic)));
+    }
+    read_body(path, f, size, magic).map(|p| ReadResult::Current(Box::new(p)))
+}
+fn read_body(path: &Path, mut f: File, size: u64, magic: [u8; 8]) -> Result<Project> {
     if &magic == b"LOOPRM01" {
         if size > song::MAX_BYTES {
             return Err("Legacy project exceeds 128 MiB".into());
@@ -568,6 +614,7 @@ pub fn open(path: &Path) -> Result<Project> {
                 }
             }
         }
+        p.opened_from = Some((absolute.clone(), number(&magic)));
         remember(&p, absolute, expected)?;
     }
     Ok(p)

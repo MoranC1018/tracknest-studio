@@ -359,6 +359,14 @@ Choose a new folder name for stems or blocks. The manifest records IDs, start ti
 
 ## Save, recover and open by double-click
 
+### Opening earlier and newer projects
+
+This build reads .nest formats 2 through 15. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
+
+**Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
+
+### Backups and recovery
+
 Save the first version early on an NTFS volume. An asterisk marks unsaved edits in the project title and Windows title bar. A `.nest` file includes **all retained audio**, even unused takes. Before sharing a project, consider whether to share only the rendered master or stems. For a normal save Tracknest stages a sibling file, verifies it, backs up the previous valid version as `.nest.bak`, and replaces the destination. Keep independent copies of valuable work.
 
 When leaving a song, choose **Save first** to continue after the write is verified. **Keep editing** or Escape stays in the current project. A cancelled or conflicting save leaves your edits open. If a background recovery write is running, a requested manual save follows it.

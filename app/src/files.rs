@@ -91,6 +91,7 @@ fn pick_save(_name: &str, _ext: &str) -> Result<Option<PathBuf>> {
 impl Studio {
     pub(super) fn busy(&self) -> bool {
         self.held_take.is_some()
+            || self.future_format.is_some()
             || self.waiting_save.is_some()
             || self.job.as_ref().is_some_and(|j| !j.background)
     }
@@ -151,6 +152,10 @@ impl Studio {
             });
             match result {
                 Err(e) => self.warn(e),
+                Ok(Outcome::NewerProject(file)) => {
+                    self.future_format = Some(file);
+                    self.warn(storage::future_message(file));
+                }
                 Ok(Outcome::Loaded(project, path, message)) => {
                     let offline = project.offline_count();
                     self.new_document();
@@ -446,23 +451,49 @@ impl Studio {
         if self.recording() {
             return;
         }
-        self.launch("Opening session",false,false,move|_|{
-   if midi{
-    let p=formats::read_midi(&path)?;
-    Ok(Outcome::Loaded(p,None,"Imported MIDI notes and tempos. Choose instruments in Create, then Save As.".into()))
-   }else{
-    let project=storage::open(&path)?;
-    let recovery=path.extension().is_none_or(|v|!v.eq_ignore_ascii_case("nest"));
-    use std::io::Read;
-    let mut magic=[0u8;8];
-    std::fs::File::open(&path).and_then(|mut f|f.read_exact(&mut magic)).map_err(err)?;
-    let legacy=path.extension().is_some_and(|v|v.eq_ignore_ascii_case("tracknest") || v.eq_ignore_ascii_case("looproom"))||&magic==b"LOOPRM01"||&magic==b"LOOPRM02";
-    let newer=storage::pending_recovery(&project,&path);
-    let msg=if legacy{"Legacy session imported. Save As a new .nest project."}else if recovery{"Recovery opened. Save As a new project."}
-     else if newer{"An unreviewed autosave is protected. Open its .autosave file or Save As to resume autosaving."}else{"Project opened."};
-    Ok(Outcome::Loaded(project,(!legacy&&!recovery).then_some(path),msg.into()))
-   }
-  })
+        self.launch("Opening session", false, false, move |_| {
+            if midi {
+                let p = formats::read_midi(&path)?;
+                let msg =
+                    "Imported MIDI notes and tempos. Choose instruments in Create, then Save As.";
+                return Ok(Outcome::Loaded(p, None, msg.into()));
+            }
+            let project = match storage::read_project(&path)? {
+                storage::ReadResult::Current(p) => *p,
+                storage::ReadResult::Future(n) => return Ok(Outcome::NewerProject(n)),
+            };
+            let recovery = path
+                .extension()
+                .is_none_or(|v| !v.eq_ignore_ascii_case("nest"));
+            let legacy = project.opened_from.is_none()
+                || path.extension().is_some_and(|v| {
+                    v.eq_ignore_ascii_case("tracknest") || v.eq_ignore_ascii_case("looproom")
+                });
+            let msg = if legacy {
+                "Legacy session imported. Save As a new .nest project.".into()
+            } else if recovery {
+                "Recovery opened. Save As a new project.".into()
+            } else if storage::pending_recovery(&project, &path) {
+                concat!(
+                    "An unreviewed autosave is protected. ",
+                    "Open its .autosave file or Save As to resume autosaving."
+                )
+                .into()
+            } else if let Some((_, v)) = project
+                .opened_from
+                .as_ref()
+                .filter(|(_, n)| *n < storage::LATEST)
+            {
+                format!("Opened format {v}. Edits requiring a newer format will use Save As.")
+            } else {
+                "Project opened.".into()
+            };
+            Ok(Outcome::Loaded(
+                project,
+                (!legacy && !recovery).then_some(path),
+                msg,
+            ))
+        })
     }
     pub(super) fn save(&mut self, as_new: bool, auto: bool) {
         let purpose = if auto {
@@ -482,6 +513,12 @@ impl Studio {
         }
         let option = if matches!(purpose, SavePurpose::Recovery) {
             Ok(self.path.as_deref().map(storage::autosave_path))
+        } else if let Some((_, to)) = self
+            .path
+            .as_deref()
+            .and_then(|file| storage::upgrade_at(&self.session.p, file))
+        {
+            pick_save(&format!("{} (format {to})", self.session.p.name), "nest")
         } else if as_new || self.path.is_none() {
             pick_save(&self.session.p.name, "nest")
         } else {

@@ -318,6 +318,9 @@ pub struct Project {
     /// Only a recovery that this saved session already superseded may be rotated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) superseded_recovery: Option<[u8; 32]>,
+    /// The actual native file we opened. Never serialize an absolute source path.
+    #[serde(skip)]
+    pub(crate) opened_from: Option<(std::path::PathBuf, u8)>,
     /// Shared across undo snapshots and save workers, separate for each open session.
     #[serde(skip)]
     pub(crate) revisions: Arc<std::sync::Mutex<BTreeMap<std::path::PathBuf, [u8; 32]>>>,
@@ -369,6 +372,7 @@ impl Project {
             legacy: false,
             superseded_recovery: None,
             pending_takes: BTreeMap::new(),
+            opened_from: None,
             revisions: Default::default(),
         }
     }

@@ -540,6 +540,15 @@ impl Studio {
             }
             return;
         }
+        if self.future_format.is_some() {
+            if ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, Key::Escape)
+                    || i.consume_key(egui::Modifiers::NONE, Key::Enter)
+            }) {
+                self.future_format = None;
+            }
+            return;
+        }
         if self.intent.is_some() {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 self.intent = None;
@@ -717,6 +726,23 @@ impl Studio {
     fn overlays(&mut self, ctx: &Context) {
         if self.held_take.is_some() && self.job.is_none() {
             self.rescue_prompt(ctx);
+            return;
+        }
+        if let Some(version) = self.future_format {
+            egui::Window::new("Newer project format")
+                .anchor(Align2::CENTER_CENTER,Vec2::ZERO)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx,|ui| {
+                    ui.set_width(400.);
+                    ui.strong(format!("File format {version}    /    Tracknest supports up to {}",storage::LATEST));
+                    ui.label("Opening this project could lose edits or media. Use a newer version of Tracknest or open an earlier backup. Your file and current session are unchanged.");
+                    let cancel=primary(ui,"Cancel",MINT);
+                    self.mark("future-cancel",cancel.rect);
+                    if cancel.on_hover_text("Esc or Enter").clicked() {
+                        self.future_format=None;
+                    }
+                });
             return;
         }
         if let Some(a) = self.intent {

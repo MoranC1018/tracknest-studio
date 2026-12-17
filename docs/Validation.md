@@ -2,6 +2,18 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Opening earlier files
+
+The [compatibility suite](../app/tests/compatibility.rs) has an independent synthetic format 2 writer. The [desktop test](../app/src/compatibility_tests.rs) covers the launch handler, Cancel and Escape with an edited session still open. For the optional historical check, put copies of original generated examples from formats 2 through 13 in a separate directory. Set `TRACKNEST_OLD_EXAMPLES` to that directory for this process and run the following after loading the build environment.
+
+```powershell
+cargo test --manifest-path app/Cargo.toml --locked --offline --release --test compatibility -- --include-ignored --nocapture
+```
+
+For each archive, change an inaudible room parameter, save a new format 15 file, move it, reopen it and check all metadata and every floating-point stereo sample against the pre-edit render. Verify that the input bytes stay unchanged. This comparison uses the current renderer on both versions. A comparison against a recording from an earlier renderer is a separate listening test.
+
+In the real app, open an earlier example, add a reverb send and press **Ctrl+S**. Cancel the new name once and check the title and old file. Repeat with a new name. Reopen it and compare the mix. Open an unknown future format and confirm the two version numbers and the intact previous session.
+
 ## Pitch correction in development builds
 
 Start at 96 BPM. Import the original synthetic **Verification/Sections/Dry guide.wav**, choose **Reed Organ** and leave **Snap** off. Extract eight notes and place the melody and dry take on separate tracks at bar one. Save a copy. In the melody, drag the third note from F4 straight up to F♯4. Its start must remain 1932 ticks and its length 891 ticks. Check Undo, Redo, save and reopen. A deliberate move one sixteenth to the right should snap to tick 2160. The dry take should still start at frame zero and last 240,000 frames.

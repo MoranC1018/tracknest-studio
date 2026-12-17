@@ -34,6 +34,9 @@ mod bus_ui;
 mod channel_ui;
 #[path = "comp_ui.rs"]
 mod comp_ui;
+#[cfg(test)]
+#[path = "compatibility_tests.rs"]
+mod compatibility_tests;
 #[path = "console.rs"]
 mod console;
 #[cfg(test)]
@@ -312,6 +315,7 @@ struct HeldTake {
     reason: String,
 }
 enum Outcome {
+    NewerProject(u8),
     Loaded(Project, Option<PathBuf>, String),
     Saved(PathBuf, u64, SavePurpose),
     Imported(Vec<(String, Asset)>),
@@ -373,6 +377,7 @@ pub struct Studio {
     had_keyboard_focus: bool,
     had_edit_focus: bool,
     intent: Option<Intent>,
+    future_format: Option<u8>,
     closing: bool,
     job: Option<Job>,
     // A foreground request may join a running recovery write, but it always
@@ -447,6 +452,7 @@ impl Studio {
             had_keyboard_focus: false,
             had_edit_focus: false,
             intent: None,
+            future_format: None,
             closing: false,
             job: None,
             waiting_save: None,
