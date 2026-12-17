@@ -58,14 +58,135 @@ fn meter(ui: &mut Ui, level: capture::InputLevel) -> Rect {
     all
 }
 
+/// Manual delay is a draft in the current window. File data contains the
+/// original start and later the confirmed placement. Device settings stay local.
+#[derive(Clone, Default)]
+pub(super) struct TakeCue {
+    pub delay: i64,
+    pub accepted: Option<u64>,
+}
 impl Studio {
-    pub(super) fn capture_panel(&mut self, ui: &mut Ui) {
-        let Some(device) = &self.device else { return };
-        let Some((level, peaks)) = device.input_snapshot((ui.available_width() / 2.) as usize)
+    pub(super) fn cue_row(&mut self, ui: &mut Ui, block: &Block) {
+        if self.scope() != 0 {
+            return;
+        }
+        let Some(original) = self.session.p.pending_takes.get(&block.id) else {
+            return;
+        };
+        let mut cue = self.take_cues.get(&block.id).cloned().unwrap_or_default();
+        let Kind::Audio {
+            source,
+            from,
+            speed,
+            ..
+        } = &block.kind
         else {
             return;
         };
+        if source != &original.source || *speed != 1. {
+            return;
+        }
+        let Some(media) = self.session.p.media.get(source) else {
+            return;
+        };
+        let origin = original.frame
+            + (*from * u64::from(RATE) + u64::from(media.rate) / 2) / u64::from(media.rate);
+        let length = block.audio_frames(&self.session.p).unwrap_or_default();
+        let mut place = None;
+        ui.add_space(4.);
+        ui.horizontal_wrapped(|ui|{
+            ui.label(RichText::new(format!("Take start   {}",editor::source_time(origin,RATE))).color(LILAC));
+            ui.separator();
+            hint(ui,"Input delay");
+            let delay=ui.add(egui::DragValue::new(&mut cue.delay)
+                .range(-(RATE as i64)..=RATE as i64)
+                .speed(1.)
+                .custom_formatter(|v,_|format!("{:.3} ms",v/48.))
+                .custom_parser(|s|s.trim().trim_end_matches("ms").trim().parse::<f64>().ok().filter(|n|n.is_finite()).map(|n|(n*48.).round()))
+                .update_while_editing(false));
+            self.mark("take-delay",delay.rect);
+            if delay.changed(){cue.accepted=None}
+            delay.on_hover_text("Type a known delay in milliseconds. Positive values place the take earlier. Drag by one project frame. The recorded source remains intact.");
+            let shifted=origin as i64-cue.delay;
+            let frame=shifted.max(0) as u64;
+            let trim=(-shifted).max(0) as u64;
+            if trim>0&&trim<length{
+                let mut allow=cue.accepted==Some(trim);
+                let button=ui.checkbox(&mut allow,format!("Trim {trim} frames before zero"));
+                self.mark("accept-trim",button.rect);
+                if button.changed(){cue.accepted=allow.then_some(trim)}
+            }
+            let ok=trim<length&&(trim==0||cue.accepted==Some(trim));
+            let button=ui.add_enabled(ok,egui::Button::new(RichText::new("Place take").strong().color(BASE)).fill(LILAC));
+            self.mark("place-recorded",button.rect);
+            if button.on_hover_text("Put this take on its own track at the recorded time. The project keeps the original cue until the first placement.").clicked(){
+                place=Some((frame,trim))
+            }
+            if trim>=length{
+                ui.colored_label(CORAL,"This would trim the entire take. Reduce the delay.");
+            }else if cue.delay!=0&&trim==0{
+                hint(ui,format!("At {}",editor::source_time(frame,RATE)))
+            }
+        });
+        self.take_cues.insert(block.id, cue);
+        if let Some((frame, trim)) = place {
+            if let Some(id) = self.apply(Command::PlaceAudio {
+                block: block.id,
+                frame,
+                trim,
+            }) {
+                self.select_clip(id, false);
+                self.page = Page::Arrange;
+                self.view.volume = false;
+                self.view.cursor = self.session.p.tick(frame);
+                self.view.first = self.view.cursor.saturating_sub(BAR);
+                self.tell(format!(
+                    "Placed at {} on a new track. Undo keeps the original take in Blocks.",
+                    editor::source_time(frame, RATE)
+                ));
+            }
+        }
+    }
+}
+
+impl Studio {
+    pub(crate) fn checked_ports(&mut self, info: Endpoints) {
+        if self.endpoint.as_ref() != Some(&info)
+            || self.input_route.validate(info.input_channels).is_err()
+        {
+            self.input_route = Default::default()
+        }
+        self.endpoint = Some(info);
+    }
+    pub(crate) fn simulate_checked_take(&mut self, samples: &[f32]) -> Result<()> {
+        if !self.silent || self.active() || self.page != Page::Create || self.focus != 0 {
+            return Err("Use a silent input rehearsal from the Create screen.".into());
+        }
+        let verified = self.endpoint.as_ref().ok_or("No simulated layout")?;
+        verified.check_route(verified, self.input_route)?;
+        let at = self.view.at + self.view.cursor;
+        let (lead, duration) = device::record_range(&self.session.p, at, self.bars)?;
+        let device = Device::fixture_channels(
+            self.session.p.frame(at),
+            lead,
+            duration,
+            verified.input_rate,
+            verified.input_channels,
+            self.input_route,
+            samples,
+        )?;
+        self.reset_at = self.view.cursor;
+        self.start_audio(Ok(device), Transport::Recording);
+        Ok(())
+    }
+    pub(super) fn capture_panel(&mut self, ui: &mut Ui) {
+        let Some(device) = &self.device else { return };
+        let Some(snapshot) = device.input_snapshot((ui.available_width() / 2.) as usize) else {
+            return;
+        };
         let cue = device.elapsed() < device.lead;
+        let level = snapshot.lanes[0].0;
+        let pair = snapshot.lanes.len() == 2;
         let start = self.view.at + self.reset_at;
         let frames = level.frames as u64 * RATE as u64 / level.rate as u64;
         let total = level.capacity as u64 * RATE as u64 / level.rate as u64;
@@ -77,8 +198,9 @@ impl Studio {
             hint(
                 ui,
                 format!(
-                    "{} Hz   /   Mono   /   {} bars   /   From {}",
+                    "{} Hz   /   {}   /   {} bars   /   From {}",
                     level.rate,
+                    snapshot.route.title(),
                     self.bars,
                     bars(start)
                 ),
@@ -125,19 +247,49 @@ impl Studio {
                 );
             }
         }
-        p.hline(wave.x_range(), wave.center().y, Stroke::new(1.0_f32, EDGE));
-        let dx = wave.width() / peaks.len() as f32;
-        for (n, peak) in peaks.into_iter().enumerate() {
-            let x = wave.left() + (n as f32 + 0.5) * dx;
-            if x > now + dx {
-                break;
+        for (index, (_, peaks)) in snapshot.lanes.iter().enumerate() {
+            let dy = wave.height() / snapshot.lanes.len() as f32;
+            let lane = Rect::from_min_size(
+                wave.min + vec2(0., dy * index as f32),
+                vec2(wave.width(), dy),
+            );
+            if index > 0 {
+                p.hline(lane.x_range(), lane.top(), Stroke::new(1.0_f32, EDGE));
             }
-            let size = (peak * (wave.height() * 0.46)).max(0.6);
-            if peak > 0. {
-                p.vline(
-                    x,
-                    (wave.center().y - size)..=(wave.center().y + size),
-                    Stroke::new(dx.max(1.), if peak >= 1. { GOLD } else { CORAL }),
+            p.hline(lane.x_range(), lane.center().y, Stroke::new(1.0_f32, EDGE));
+            let color = if index == 0 { CORAL } else { LILAC };
+            let dx = lane.width() / peaks.len() as f32;
+            for (n, peak) in peaks.iter().copied().enumerate() {
+                let x = lane.left() + (n as f32 + 0.5) * dx;
+                if x > now + dx {
+                    break;
+                }
+                let size = (peak.min(1.) * (lane.height() * 0.46)).max(0.6);
+                if peak > 0. {
+                    p.vline(
+                        x,
+                        (lane.center().y - size)..=(lane.center().y + size),
+                        Stroke::new(dx.max(1.), if peak >= 1. { GOLD } else { color }),
+                    );
+                }
+            }
+            if pair {
+                let tag = Rect::from_min_size(lane.min + vec2(5., 4.), vec2(19., 18.));
+                p.rect_filled(tag, 2., BASE);
+                p.text(
+                    tag.center(),
+                    Align2::CENTER_CENTER,
+                    if index == 0 { "L" } else { "R" },
+                    FontId::monospace(12.),
+                    color,
+                );
+                self.mark(
+                    if index == 0 {
+                        "take-wave-l"
+                    } else {
+                        "take-wave-r"
+                    },
+                    lane,
                 );
             }
         }
@@ -156,46 +308,86 @@ impl Studio {
             );
         }
         ui.add_space(15.);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Input level").strong());
-            hint(ui, format!("RMS   {}", dbfs(level.rms)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if cue {
-                    "Waiting for downbeat".to_owned()
-                } else {
-                    format!("Take peak   {}", dbfs(level.peak))
-                };
-                let r = ui.label(
-                    RichText::new(label)
-                        .monospace()
-                        .strong()
-                        .color(if level.clipped { CORAL } else { MINT }),
-                );
-                self.mark("input-peak", r.rect);
-            });
+        let spacing = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = 24.;
+        ui.columns(snapshot.lanes.len(), |columns| {
+            for (i, ui) in columns.iter_mut().enumerate() {
+                ui.spacing_mut().item_spacing.x = spacing;
+                let level = snapshot.lanes[i].0;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(if !pair {
+                            "Input level"
+                        } else if i == 0 {
+                            "Left"
+                        } else {
+                            "Right"
+                        })
+                        .strong(),
+                    );
+                    hint(ui, format!("RMS   {}", dbfs(level.rms)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let label = if cue {
+                            "Waiting for downbeat".to_owned()
+                        } else {
+                            format!("Take peak   {}", dbfs(level.peak))
+                        };
+                        let r = ui.label(
+                            RichText::new(label)
+                                .monospace()
+                                .strong()
+                                .color(if level.clipped { CORAL } else { MINT }),
+                        );
+                        if i == 0 {
+                            self.mark("input-peak", r.rect);
+                        }
+                    });
+                });
+                let bar = meter(ui, level);
+                if i == 0 {
+                    self.mark("input-level", bar);
+                }
+                if pair {
+                    self.mark(
+                        if i == 0 {
+                            "input-level-l"
+                        } else {
+                            "input-level-r"
+                        },
+                        bar,
+                    )
+                }
+            }
         });
-        let bar = meter(ui, level);
-        self.mark("input-level", bar);
-        if level.invalid {
-            ui.colored_label(
-                CORAL,
-                "The device sent invalid samples. Check the input before the next take.",
-            );
-        } else if level.clipped {
-            ui.colored_label(
-                CORAL,
-                "Input reached full scale. Lower the input gain to avoid distortion.",
-            );
-        } else if frames > RATE as u64 && level.peak < 0.001 {
-            ui.colored_label(
-                GOLD,
-                "Very little signal. Check your input and microphone level.",
-            );
-        } else {
+        ui.spacing_mut().item_spacing.x = spacing;
+        let mut issues = vec![];
+        for (i, (status, _)) in snapshot.lanes.iter().enumerate() {
+            let label = if !pair {
+                "Input"
+            } else if i == 0 {
+                "Left"
+            } else {
+                "Right"
+            };
+            if status.invalid {
+                issues.push(format!("{label} sent invalid samples. Check the device."));
+            } else if status.clipped {
+                issues.push(format!("{label} reached full scale. Lower its gain."));
+            } else if frames > RATE as u64 && status.peak < 0.001 {
+                issues.push(format!("{label} has very little signal. Check the input."));
+            }
+        }
+        if issues.is_empty() {
             hint(
                 ui,
-                "Dry mono recording. The microphone is never sent to the speakers.",
+                if pair {
+                    "Dry stereo recording. Neither input is sent to the speakers."
+                } else {
+                    "Dry mono recording. The microphone is never sent to the speakers."
+                },
             );
+        } else {
+            ui.colored_label(GOLD, issues.join("  "));
         }
         ui.add_space(6.);
         hint(
@@ -221,7 +413,7 @@ impl Studio {
                 ui.label(format!("This {duration:.2} s recording could not be added to the project."));
                 hint(ui, reason);
                 ui.add_space(8.);
-                ui.label("Save the original mono take as a new WAV. You can import it into a different project later.");
+                ui.label("Save the original take as a new WAV with all recorded channels. You can import it into a different project later.");
                 if self.warning {
                     ui.add_space(4.);
                     ui.colored_label(GOLD, &self.alert);
@@ -260,5 +452,241 @@ impl Studio {
                 self.discard_pending = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod input_routing {
+    use super::*;
+    use crate::{capture::InputRoute as Route, check::Rig};
+    fn ports(inputs: usize) -> Endpoints {
+        Endpoints {
+            input: "Test interface".into(),
+            output: "Headphones".into(),
+            input_rate: 44100,
+            output_rate: 48000,
+            input_channels: inputs,
+            output_channels: 2,
+        }
+    }
+    #[test]
+    fn changing_ports_requires_a_fresh_check_before_any_take() {
+        let verified = ports(4);
+        let route = Route::Stereo(3, 1);
+        assert!(verified.check_route(&verified, route).is_ok());
+        for change in [
+            ports(6),
+            Endpoints {
+                input: "Second interface".into(),
+                ..ports(4)
+            },
+            Endpoints {
+                output_channels: 6,
+                ..ports(4)
+            },
+            Endpoints {
+                input_rate: 48000,
+                ..ports(4)
+            },
+            Endpoints {
+                output: "Elsewhere".into(),
+                ..ports(4)
+            },
+        ] {
+            assert!(verified.check_route(&change, route).is_err())
+        }
+        assert!(verified.check_route(&verified, Route::Mono(4)).is_err());
+    }
+    fn snapshot(r: &mut Rig, name: &str) {
+        if let Some(folder) = std::env::var_os("TRACKNEST_CHANNEL_VIEWS") {
+            let path = PathBuf::from(folder).join(name);
+            assert!(!path.exists());
+            r.screenshot(&path).unwrap();
+        }
+    }
+
+    #[test]
+    fn unplaced_take_retains_its_clock_across_reopen_then_transfers_to_the_clip() {
+        let mut r = setup();
+        r.app.view.cursor = 2 * BAR;
+        r.app.simulate_checked_take(&[0.125; 44100 * 4]).unwrap();
+        r.frame(vec![]);
+        r.press("transport-play").unwrap();
+        let block = r.app.focus();
+        let file =
+            std::env::temp_dir().join(format!("Tracknest-pending-{}.nest", r.app.session.p.id));
+        let placed = file.with_extension("placed.nest");
+        r.app
+            .session
+            .apply(Command::Tempo { at: 0, bpm: 120000 })
+            .unwrap();
+        storage::save(&r.app.session.p, &file).unwrap();
+        let mut revived = Rig::new(980., 640.);
+        revived.app.launch_file(file.clone());
+        revived.await_job().unwrap();
+        revived.app.edit(block);
+        revived.frame(vec![]);
+        revived.frame(vec![]);
+        assert!(revived.app.session.p.tracks.is_empty());
+        revived.press("place-recorded").unwrap();
+        let p = &revived.app.session.p;
+        assert_eq!(p.start(&p.tracks[0].clips[0]), 240000);
+        assert_eq!(&std::fs::read(&file).unwrap()[..8], b"TRACKN07");
+        storage::save(p, &placed).unwrap();
+        assert_eq!(&std::fs::read(&placed).unwrap()[..8], b"TRACKN02");
+        let second = storage::open(&placed).unwrap();
+        assert_eq!(second.start(&second.tracks[0].clips[0]), 240000);
+        assert!(revived.app.session.undo());
+        revived.app.edit(block);
+        revived.frame(vec![]);
+        revived.frame(vec![]);
+        assert!(revived.hit("place-recorded").is_ok());
+        drop(second);
+        drop(revived);
+        drop(r);
+        let mut changed = std::fs::read(&file).unwrap();
+        for old in [b"TRACKN02", b"TRACKN06", b"LOOPRM02"] {
+            changed[..8].copy_from_slice(old);
+            let fake = file.with_extension(format!("{}.nest", old[7]));
+            std::fs::write(&fake, &changed).unwrap();
+            assert!(storage::open(&fake).is_err());
+            assert_eq!(std::fs::read(&fake).unwrap(), changed);
+            std::fs::remove_file(fake).unwrap();
+        }
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_file(placed).unwrap();
+    }
+    fn setup() -> Rig {
+        let mut r = Rig::new(980., 640.);
+        r.frame(vec![]);
+        r.frame(vec![]);
+        r.press("blank-record").unwrap();
+        assert!(r.hit("input-stereo").is_err());
+        r.app.checked_ports(ports(4));
+        r.frame(vec![]);
+        r.frame(vec![]);
+        r
+    }
+    #[test]
+    fn choose_pair_and_swap_then_recheck_without_opening_any_stream() {
+        let mut r = setup();
+        assert_eq!(r.app.input_route, Route::Mix);
+        r.press("input-one").unwrap();
+        assert_eq!(r.app.input_route, Route::Mono(0));
+        r.press("input-stereo").unwrap();
+        assert_eq!(r.app.input_route, Route::Stereo(0, 1));
+        r.press("input-swap").unwrap();
+        assert_eq!(r.app.input_route, Route::Stereo(1, 0));
+        assert!(r.hit("record-confirm").unwrap().bottom() < 605.);
+        snapshot(&mut r, "Prepare.png");
+        r.press("record-confirm").unwrap();
+        assert!(!r.app.active());
+        r.app.checked_ports(ports(4));
+        assert_eq!(r.app.input_route, Route::Stereo(1, 0));
+        r.app.checked_ports(ports(1));
+        r.frame(vec![]);
+        assert_eq!(r.app.input_route, Route::Mix);
+        assert!(r.hit("input-stereo").is_err() && !r.app.active());
+    }
+    #[test]
+    fn both_meters_and_retained_stereo_survive_an_early_stop() {
+        let mut r = setup();
+        r.press("input-stereo").unwrap();
+        let data = [0.28f32, -0.67, 0.99, 0.99].repeat(44100);
+        r.app.simulate_checked_take(&data).unwrap();
+        r.frame(vec![]);
+        r.frame(vec![]);
+        snapshot(&mut r, "Recording.png");
+        let left = r.hit("input-level-l").unwrap();
+        let right = r.hit("input-level-r").unwrap();
+        assert!(left.right() <= right.left() && right.bottom() < 600.);
+        assert!(r.hit("input-stereo").is_err());
+        assert!(r.hit("simulated-input").is_ok());
+        r.press("transport-play").unwrap();
+        r.frame(vec![]);
+        assert!(!r.app.active());
+        let a = r.app.session.p.media.values().next().unwrap();
+        assert_eq!((a.rate, a.channels, a.frames), (44100, 2, 44100));
+        assert_eq!(a.reader().unwrap().get(215).unwrap(), [0.28, -0.67]);
+        assert!(r.app.session.p.tracks.is_empty());
+    }
+
+    use egui::{Event, Key, Modifiers};
+    fn key(r: &mut Rig, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            r.frame(vec![Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            }]);
+        }
+        r.frame(vec![]);
+    }
+    #[test]
+    fn placing_a_take_keeps_its_original_clock_after_seeking_and_changing_tempo() {
+        let mut r = setup();
+        r.app.view.cursor = BAR;
+        r.app.simulate_checked_take(&[0.125; 44100 * 4]).unwrap();
+        r.frame(vec![]);
+        r.press("transport-play").unwrap();
+        let id = r.app.focus();
+        let hash = r.app.session.p.blocks[&id].source().unwrap().to_owned();
+        let cue = 120000;
+        r.app.view.cursor = 0;
+        r.app
+            .session
+            .apply(Command::Tempo { at: 0, bpm: 120000 })
+            .unwrap();
+        r.frame(vec![]);
+        let field = r.hit("take-delay").unwrap();
+        r.click(field.center());
+        key(&mut r, Key::A, Modifiers::COMMAND);
+        r.frame(vec![egui::Event::Text("2".into())]);
+        key(&mut r, Key::Enter, Modifiers::NONE);
+        r.frame(vec![]);
+        snapshot(&mut r, "Cue.png");
+        r.press("place-recorded").unwrap();
+        let placed = r.app.selected()[0];
+        assert_eq!(
+            r.app.session.p.start(r.app.session.p.clip(placed).unwrap()),
+            cue - 96
+        );
+        r.press("audio-later").unwrap();
+        assert_eq!(
+            r.app.session.p.start(r.app.session.p.clip(placed).unwrap()),
+            cue - 95
+        );
+        r.press("audio-earlier").unwrap();
+        snapshot(&mut r, "Timing.png");
+        assert_eq!(
+            r.app.session.p.start(r.app.session.p.clip(placed).unwrap()),
+            cue - 96
+        );
+        assert!(r.app.session.undo() && r.app.session.undo() && r.app.session.undo());
+        assert!(r.app.session.p.tracks.is_empty());
+        assert_eq!(r.app.session.p.media[&hash].hash().unwrap(), hash);
+        assert!(r.app.session.redo() && r.app.session.p.tracks.len() == 1);
+    }
+    #[test]
+    fn pre_zero_shift_requires_an_explicit_non_destructive_trim() {
+        let mut r = setup();
+        r.app.simulate_checked_take(&[0.125; 44100 * 4]).unwrap();
+        r.frame(vec![]);
+        r.press("transport-play").unwrap();
+        let field = r.hit("take-delay").unwrap();
+        r.click(field.center());
+        key(&mut r, Key::A, Modifiers::COMMAND);
+        r.frame(vec![egui::Event::Text("25".into())]);
+        key(&mut r, Key::Enter, Modifiers::NONE);
+        r.frame(vec![]);
+        r.press("place-recorded").unwrap();
+        assert!(r.app.session.p.tracks.is_empty());
+        r.press("accept-trim").unwrap();
+        r.press("place-recorded").unwrap();
+        let c = r.app.session.p.clip(r.app.selected()[0]).unwrap();
+        assert_eq!((r.app.session.p.start(c), c.offset), (0, 1200));
+        assert_eq!(r.app.session.p.media.values().next().unwrap().frames, 44100);
     }
 }

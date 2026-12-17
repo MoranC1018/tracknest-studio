@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc11 | Private Windows x64 candidate | 17 December 2026
+
+- Choose a mono mix, an individual input or a stereo pair. Inspect both waveforms and held peaks. Emergency WAVs preserve the selected channels.
+- Keep a song recording's original cue through save and reopen. Use **Place take** to restore it to its own track with optional manual delay correction. Adjust song-level audio by one frame or one millisecond. Unplaced cues require version 7.
+- Keep the block list stationary on first selection so a double-click opens the intended block.
+- Compare the two synthetic recording examples before and after placement. Physical device timing, Windows interaction and listening require separate review.
+
 ## 0.2.0-rc10 | Private Windows x64 candidate | 17 December 2026
 
 - Choose **Volume lane** in Arrange or **Volume** on a mixer strip. Draw a fade, shape the backing between vocal lines or edit a precise level by beat. Bypass, clear and undo are available per track. Playback reads the curve. Fader moves remain manual.

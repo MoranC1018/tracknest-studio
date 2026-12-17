@@ -48,10 +48,10 @@ fn check(cancel: &AtomicBool) -> Result<()> {
         Ok(())
     }
 }
-/// Preserve the exact, dry mono signal and original input sample rate when
+/// Preserve the exact, dry input channels and original input sample rate when
 /// an editing transaction could not retain it. Never run on an audio thread.
 pub(crate) fn rescue_wave(audio: &Asset, path: &Path, cancel: &AtomicBool) -> Result<()> {
-    if audio.channels != 1
+    if !(1..=2).contains(&audio.channels)
         || !path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
@@ -65,7 +65,7 @@ pub(crate) fn rescue_wave(audio: &Asset, path: &Path, cancel: &AtomicBool) -> Re
             let mut w = hound::WavWriter::new(
                 BufWriter::new(f),
                 hound::WavSpec {
-                    channels: 1,
+                    channels: audio.channels,
                     sample_rate: audio.rate,
                     bits_per_sample: 32,
                     sample_format: hound::SampleFormat::Float,
@@ -77,7 +77,10 @@ pub(crate) fn rescue_wave(audio: &Asset, path: &Path, cancel: &AtomicBool) -> Re
                 if frame.is_multiple_of(4096) {
                     check(cancel)?;
                 }
-                w.write_sample(r.get(frame)?[0]).map_err(err)?;
+                let sample = r.get(frame)?;
+                for &value in &sample[..audio.channels as usize] {
+                    w.write_sample(value).map_err(err)?;
+                }
             }
             w.finalize().map_err(err)
         },
@@ -607,5 +610,31 @@ mod lossless_tests {
         assert!(reason.contains("0 dBFS"), "{reason}");
         assert_eq!(fs::read(&dest).unwrap(), b"previous version");
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod stereo_rescue {
+    use super::*;
+    #[test]
+    fn stereo_rescue_verifies_native_channels_and_never_overwrites() {
+        let root =
+            std::env::temp_dir().join(format!("Tracknest-stereo-rescue-{}", Project::new().id));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("Original.wav");
+        let input = Asset::pcm(vec![[0.25, -0.25], [-0.0, 0.0], [1.25, -0.03]], 44100, 2).unwrap();
+        let stop = AtomicBool::new(true);
+        assert!(rescue_wave(&input, &path, &stop).is_err() && !path.exists());
+        stop.store(false, Ordering::Release);
+        rescue_wave(&input, &path, &stop).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(rescue_wave(&input, &path, &stop).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let check = Asset::wav(&path).unwrap();
+        assert_eq!((check.rate, check.channels, check.frames), (44100, 2, 3));
+        assert_eq!(check.hash().unwrap(), input.hash().unwrap());
+        drop(check);
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(root).unwrap();
     }
 }

@@ -126,6 +126,9 @@ def verify_masters(proof, report):
     automation=decode(proof / "Automation/Delivery.wav")
     if len(automation) != 6*528000 or automation != decode(proof / "Automation/Delivery.flac"):
         raise ValueError("The volume rehearsal differs in 24-bit WAV and FLAC")
+    recorded = decode(proof / "Recording/Delivery.wav")
+    if len(recorded) != 6*336000 or recorded != decode(proof / "Recording/Delivery.flac"):
+        raise ValueError("The corrected stereo take differs in 24-bit WAV and FLAC")
     pcm = decode(wave)
     if len(pcm) != 6 * report["frames"] or pcm != decode(flac):
         raise ValueError("The exported FLAC and 24-bit WAV differ")
@@ -145,6 +148,7 @@ def verify_masters(proof, report):
             "repair_pcm_s24le_sha256": hashlib.sha256(stereo_wav).hexdigest(),
             "restored_pcm_s24le_sha256": hashlib.sha256(repaired).hexdigest(),
             "automation_pcm_s24le_sha256": hashlib.sha256(automation).hexdigest(),
+            "recorded_pcm_s24le_sha256": hashlib.sha256(recorded).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
             "integrated_lufs": lufs, "true_peak_dbtp": dbtp,
             "loudness_tolerance_lu": 0.2, "true_peak_tolerance_db": 0.3}
@@ -272,8 +276,20 @@ def main():
             or not 0 <= levels["sample_error"] < 2e-6 or not 0 <= levels["stem_error"] < 2e-6
             or (proof / "Automation/Tidal Lines.nest").read_bytes()[:8] != b"TRACKN06"):
         raise ValueError("Backing level, block or wet return differs from expected samples")
-    for view in ["Volume lane", "Wide arrangement", "Volume mixer"]:
-        shutil.copy2(proof / "Automation" / (view+".png"),proof / (view+".png"))
+    pair = report["recorded_pair"]
+    if (pair["version"] != 7 or pair["placed_version"] != 3 or pair["hardware"] is not False
+            or pair["source_rate"] != 44100 or pair["source_frames"] != 176400
+            or pair["inputs"] != [2, 1] or not re.fullmatch("[0-9a-f]{64}", pair["dry_sha256"])
+            or pair["recorded_start"] != 120000 or pair["manual_advance"] != 360
+            or pair["printed_start"] != 119640 or pair["printed_length"] != 192000
+            or pair["tempo"] != [96,120] or pair["frames"] != 336000
+            or pair["left_silence"] != [44100,88200]
+            or not 0 <= pair["sample_error"] < 2e-6 or not 0 <= pair["stem_error"] < 2e-6
+            or (proof / "Recording/Two inputs.nest").read_bytes()[:8] != b"TRACKN07"
+            or (proof / "Recording/Placed pair.nest").read_bytes()[:8] != b"TRACKN03"):
+        raise ValueError("Recorded pair, portable cue, repaired output or placement differs")
+    for view in ["Choose inputs", "Stereo take", "Place take", "Exact placement"]:
+        shutil.copy2(proof / "Recording" / (view+".png"),proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -284,9 +300,10 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Volume lane": "At 980 x 640, find the active track, selected point, exact beat, level, bypass and close controls.",
-            "Wide arrangement": "At 1280 x 790, follow the backing curve past the tempo change where Rhythm enters. Check its alignment with the ruler.",
-            "Volume mixer": "Find the strip with automation. Check the separation between its Volume button, fader and delay send.",
+            "Choose inputs": "Find the left and right inputs and the explicit Start recording control. The hardware labels are simulated.",
+            "Stereo take": "Check the two waveforms, independent held peaks and Stop + keep at 980 x 640. No microphone was used.",
+            "Place take": "Compare Place at cursor with Place take. Verify the left-only edit and the 7.5 ms adjustment.",
+            "Exact placement": "Read the start frame and time lock. Check where the second track begins in relation to bar two.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -299,7 +316,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -335,7 +352,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 7:
+    if len(installed_examples) != 9:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

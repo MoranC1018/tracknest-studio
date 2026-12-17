@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc11
+
+1. With no device access, open **Two inputs.nest**. Verify one backing track and one unused stereo take. Double-click **Take 01** before making a selection. The block should open without playing or placing it. Check at 980 × 640 and at a larger size.
+2. Choose **Edit range** and **L**. Silence one to two seconds, leaving the right side intact. Enter 7.5 ms in **Input delay** and choose **Place take**. Check frame 119640, then move one frame, undo, undo placement and redo. Save separately and compare with **Placed pair.nest**.
+3. The offline check selects channels 2 and 1 from four simulated inputs, stops four seconds into an 8.5 second target and keeps 176400 frames at 44100 Hz. Check version 7 before placement and version 3 after the left-only edit and placement. Compare the dry source hash and both output channels across 192000 frames in a block and a 336000-frame aligned stem. Sum the stems with the single return. Decode WAV and FLAC to identical 24-bit PCM. Check the earlier reader refuses the version 7 copy unchanged.
+4. With an informed performer, verify single-port, reversed stereo and mono mix on real hardware. Recheck after changing a default endpoint. Confirm no count-in input, safe stop, correct channel labelling and rescue WAV. Measure a wired early and late loopback before and after applying a known offset. Record residual drift separately. A typed correction cannot prove physical timing.
+
 ## Changes to check in 0.2.0-rc10
 
 1. Open **Tidal Lines.nest** with the new executable. From **Mixer**, choose **Volume** on **Backing**. Check the selected track, join at bar three and fade to silence. Find the same lane in Arrange with A. Try a smaller window, a long name and the keyboard. Compare playback with and without **Bypass**. Move the fader while playing. Point edits stop playback.

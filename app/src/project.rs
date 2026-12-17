@@ -249,8 +249,18 @@ pub struct Asset {
     #[serde(skip)]
     pub data: Content,
 }
+/// Original position of an unplaced song take, independent of device and tempo.
+/// A new placement assumes responsibility for the time when it is added.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TakeOrigin {
+    pub frame: u64,
+    pub source: String,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) pending_takes: BTreeMap<Id, TakeOrigin>,
     pub id: Id,
     pub next: Id,
     pub name: String,
@@ -312,6 +322,7 @@ impl Project {
             minor: false,
             legacy: false,
             superseded_recovery: None,
+            pending_takes: BTreeMap::new(),
             revisions: Default::default(),
         }
     }
@@ -538,6 +549,16 @@ impl Project {
         {
             return Err("Invalid title, tempo, level or project size".into());
         }
+        for (id, origin) in &self.pending_takes {
+            if origin.frame > u64::from(RATE) * 86400 * 64
+                || !self
+                    .blocks
+                    .get(id)
+                    .is_some_and(|b| b.is_audio() && b.source() == Some(&origin.source))
+            {
+                return Err("The recorded take time or source is invalid.".into());
+            }
+        }
         for (k, a) in &self.media {
             if k.len() != 64
                 || !k.bytes().all(|c| c.is_ascii_hexdigit())
@@ -719,7 +740,16 @@ impl Project {
                         .and_then(|x| x.locks.get(&path))
                         .copied()
                         .filter(|_| old_positions.get(&path) == Some(&at));
-                    let anchor = prior
+                    // An explicit song audio start can lie between ticks.
+                    // Adjust cannot supply its own locks and a deliberate move
+                    // clears them. An ordinary tempo change keeps the prior time.
+                    let exact = c.locks.get(&path).copied().filter(|frame| {
+                        path.is_empty()
+                            && old.id == self.id
+                            && previous.is_some_and(|x| x.locks.get(&path) != Some(frame))
+                    });
+                    let anchor = exact
+                        .or(prior)
                         .or_else(|| {
                             if !old_positions.contains_key(&path)
                                 && (old.id == self.id || !path.is_empty())

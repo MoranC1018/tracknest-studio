@@ -2,7 +2,7 @@
 
 Tracknest is a native Windows music editor. Start with a blank arrangement. Sing one line at a time, keep the recorded vocal, or turn the line into editable notes and choose its sound. Combine the parts on a timeline and export locally. No sign-in is required.
 
-**Windows x64 development source · 0.2.0-rc10**
+**Windows x64 development source · 0.2.0-rc11**
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
@@ -20,6 +20,8 @@ To repair a stereo loop, open **Examples/Channel repair.nest** or drop a stereo 
 Open **Examples/Restored phrase.nest** for a stereo take with a reversed left passage, a DC correction and shared peak normalization. In **Create → Repair**, compare **Hear before** and **Hear after**. These repairs require version 5, first supported in RC9. Run this executable directly if an earlier installation owns the .nest extension.
 
 To lower a backing part between vocal lines, select a track in **Arrange** and press **A**. Try **Examples/Tidal Lines.nest**. Use **Bypass** to compare the level change as the rhythm enters. Track volume lanes require version 6, first supported in RC10.
+
+To keep two signals separate, choose **Check devices** and **Stereo pair**, then choose different inputs for left and right. Try **Examples/Two inputs.nest** without a microphone. Double-click **Take 01**, type **7.5** in **Input delay** and choose **Place take**. Check **Start frame** in Arrange. The expected value is **119640**. **Examples/Placed pair.nest** adds a left-only repair. Saving a recorded start before placement requires version 7, introduced in RC11.
 
 ## Audio and project formats
 

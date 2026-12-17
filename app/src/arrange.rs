@@ -233,8 +233,13 @@ impl Studio {
             );
             return;
         }
-        if self.focus != 0 {
+        // Reserve the action row before selection. A first click must never
+        // move a Place or Hear button under a pending second click.
+        {
             ui.horizontal(|ui| {
+                if self.focus == 0 {
+                    ui.disable()
+                }
                 if ui.button("Edit").clicked() {
                     self.edit(self.focus)
                 }
@@ -545,14 +550,57 @@ impl Studio {
             });
             return;
         }
+        let mut precise = None;
         ui.horizontal_wrapped(|ui| {
-            hint(ui, if audio { "Time lock" } else { "Beat lock" });
-            ui.add(
-                DragValue::new(&mut c.at)
-                    .range(0..=END)
-                    .speed(12.)
-                    .prefix("Tick "),
-            );
+            if audio && self.scope() == 0 {
+                let now = self.session.p.start(&c);
+                let mut frame = now;
+                let max = self.session.p.frame(END);
+                hint(ui, "Start frame");
+                let at = ui.add(
+                    DragValue::new(&mut frame)
+                        .range(0..=max)
+                        .speed(1.)
+                        .update_while_editing(false),
+                );
+                self.mark("audio-start", at.rect);
+                at.on_hover_text(format!(
+                    "{} at 48 kHz. Type a frame number or drag to adjust without snapping.",
+                    editor::source_time(now, RATE)
+                ));
+                let step = if ui.input(|i| i.modifiers.shift) {
+                    48
+                } else {
+                    1
+                };
+                let left = ui.small_button("−");
+                self.mark("audio-earlier", left.rect);
+                if left
+                    .on_hover_text("One frame earlier. Hold Shift for 1 ms.")
+                    .clicked()
+                {
+                    frame = frame.saturating_sub(step)
+                }
+                let right = ui.small_button("+");
+                self.mark("audio-later", right.rect);
+                if right
+                    .on_hover_text("One frame later. Hold Shift for 1 ms.")
+                    .clicked()
+                {
+                    frame = (frame + step).min(max)
+                }
+                if frame != now {
+                    precise = Some(frame)
+                }
+            } else {
+                hint(ui, if audio { "Time lock" } else { "Beat lock" });
+                ui.add(
+                    DragValue::new(&mut c.at)
+                        .range(0..=END)
+                        .speed(12.)
+                        .prefix("Tick "),
+                );
+            }
             ui.add(
                 DragValue::new(&mut c.gain)
                     .range(-90.0..=24.)
@@ -635,13 +683,26 @@ impl Studio {
             }
             if audio {
                 let actual = self.view.ticks(&self.session.p, &c).0;
-                if actual != orig.at {
+                if self.scope() == 0 {
+                    hint(
+                        ui,
+                        format!(
+                            "Time lock   {}   /   {}",
+                            editor::source_time(self.session.p.start(&orig), RATE),
+                            bars(actual)
+                        ),
+                    )
+                } else if actual != orig.at {
                     hint(ui, format!("Locked at {}", bars(actual)))
                 }
             }
         });
-        if !action && c != orig {
-            self.apply(Command::Adjust(c));
+        if !action {
+            if let Some(frame) = precise {
+                self.apply(Command::AudioStart { clip: id, frame });
+            } else if c != orig {
+                self.apply(Command::Adjust(c));
+            }
         }
     }
 

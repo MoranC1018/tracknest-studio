@@ -1,6 +1,10 @@
 //! Production audio transport. The CPAL data callbacks only transfer samples
 //! and update atomics. Disk reads, conversion and DSP happen on the worker.
-use crate::{capture::Capture, project::*, render::Renderer};
+use crate::{
+    capture::{Capture, InputLevel, InputRoute},
+    project::*,
+    render::Renderer,
+};
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     FromSample, SampleFormat, SizedSample, Stream,
@@ -369,6 +373,22 @@ pub struct Endpoints {
     pub output: String,
     pub input_rate: u32,
     pub output_rate: u32,
+    pub input_channels: usize,
+    pub output_channels: usize,
+}
+impl Endpoints {
+    pub fn check_route(&self, current: &Self, route: InputRoute) -> Result<()> {
+        if self != current || current.output_channels == 0 {
+            return Err(
+                "Audio devices or channel layouts changed. Check devices before recording.".into(),
+            );
+        }
+        route.validate(current.input_channels)
+    }
+}
+pub(crate) struct InputView {
+    pub route: InputRoute,
+    pub lanes: Vec<(InputLevel, Vec<f32>)>,
 }
 /// Explicit device inspection reads endpoint metadata only. No streams.
 pub fn endpoints() -> Result<Endpoints> {
@@ -379,12 +399,26 @@ pub fn endpoints() -> Result<Endpoints> {
     let o = host
         .default_output_device()
         .ok_or("No default output. Check Windows sound settings.")?;
+    let input = i.default_input_config().map_err(err)?;
+    let output = o.default_output_config().map_err(err)?;
     Ok(Endpoints {
         input: i.name().map_err(err)?,
         output: o.name().map_err(err)?,
-        input_rate: i.default_input_config().map_err(err)?.sample_rate().0,
-        output_rate: o.default_output_config().map_err(err)?.sample_rate().0,
+        input_rate: input.sample_rate().0,
+        output_rate: output.sample_rate().0,
+        input_channels: input.channels() as usize,
+        output_channels: output.channels() as usize,
     })
+}
+fn input_buffer(
+    rate: u32,
+    count: usize,
+    route: InputRoute,
+    lead: u64,
+    length: u64,
+) -> Result<Capture> {
+    let convert = |frames: u64| (frames as f64 * rate as f64 / RATE as f64).round() as usize;
+    Capture::routed(rate, convert(lead), convert(length), count, route)
 }
 pub struct Device {
     output: Option<Stream>,
@@ -413,15 +447,32 @@ impl Device {
         Self::start(p, start, 0, None, None, repeat)
     }
     pub fn record(p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Self> {
+        Self::record_routed(p, at, bars, verified, InputRoute::Mix)
+    }
+    pub fn record_routed(
+        p: &Project,
+        at: u64,
+        bars: u64,
+        verified: &Endpoints,
+        route: InputRoute,
+    ) -> Result<Self> {
         let (lead, duration) = record_range(p, at, bars)?;
-        Self::start(p, p.frame(at), lead, Some(duration), Some(verified), false)
+        route.validate(verified.input_channels)?;
+        Self::start(
+            p,
+            p.frame(at),
+            lead,
+            Some(duration),
+            Some((verified, route)),
+            false,
+        )
     }
     fn start(
         p: &Project,
         start: u64,
         lead: u64,
         duration: Option<u64>,
-        confirmed: Option<&Endpoints>,
+        confirmed: Option<(&Endpoints, InputRoute)>,
         repeat: bool,
     ) -> Result<Self> {
         p.validate()?;
@@ -439,27 +490,28 @@ impl Device {
         pipe.repeat.store(repeat, Release);
         let mut capture = None;
         let mut input = None;
-        if let Some(verified) = confirmed {
+        if let Some((verified, route)) = confirmed {
             let mic = host
                 .default_input_device()
                 .ok_or("Microphone unavailable")?;
             let conf = mic.default_input_config().map_err(err)?;
             let rate = conf.sample_rate().0;
             let count = conf.channels() as usize;
-            if count == 0
-                || rate != verified.input_rate
-                || hz != verified.output_rate
-                || verified.input != mic.name().map_err(err)?
-                || verified.output != dev.name().map_err(err)?
-            {
-                return Err("Audio endpoints changed. Check devices before recording.".into());
-            }
-            let convert =
-                |frames: u64| (frames as f64 * rate as f64 / RATE as f64).round() as usize;
-            let cap = Arc::new(Capture::new(
+            let current = Endpoints {
+                input: mic.name().map_err(err)?,
+                output: dev.name().map_err(err)?,
+                input_rate: rate,
+                output_rate: hz,
+                input_channels: count,
+                output_channels: channels,
+            };
+            verified.check_route(&current, route)?;
+            let cap = Arc::new(input_buffer(
                 rate,
-                convert(lead),
-                convert(duration.ok_or("Select a recording length")?),
+                count,
+                route,
+                lead,
+                duration.ok_or("Select a recording length")?,
             )?);
             macro_rules! listen {
                 ($ty:ty) => {{
@@ -580,36 +632,60 @@ impl Device {
     /// A deterministic, partial mono input for the silent verification window.
     /// No host, endpoint, input stream or output stream is constructed here.
     pub(crate) fn fixture_take(lead: u64, duration: u64, samples: &[f32]) -> Result<Self> {
-        if samples.is_empty() || samples.len() as u64 >= duration {
-            return Err("Use a nonempty guide shorter than the rehearsal region.".into());
+        Self::fixture_channels(0, lead, duration, RATE, 1, InputRoute::Mix, samples)
+    }
+    pub(crate) fn fixture_channels(
+        start: u64,
+        lead: u64,
+        duration: u64,
+        rate: u32,
+        inputs: usize,
+        route: InputRoute,
+        samples: &[f32],
+    ) -> Result<Self> {
+        let capture = Arc::new(input_buffer(rate, inputs, route, lead, duration)?);
+        if samples.is_empty()
+            || !samples.len().is_multiple_of(inputs)
+            || samples.len() / inputs >= capture.level().capacity
+        {
+            return Err("Use whole frames shorter than the rehearsal region.".into());
         }
-        let capture = Arc::new(Capture::new(RATE, lead as usize, duration as usize)?);
         capture.arm();
-        for chunk in vec![0.8f32; lead as usize].chunks(113) {
-            capture.push(chunk, 1);
+        let cues = vec![0.8; 113 * inputs];
+        let mut frames = capture.lead;
+        while frames > 0 {
+            let n = frames.min(113);
+            capture.push(&cues[..n * inputs], inputs);
+            frames -= n;
         }
-        for chunk in samples.chunks(137) {
-            capture.push(chunk, 1);
+        for chunk in samples.chunks(137 * inputs) {
+            capture.push(chunk, inputs)
         }
         let pipe = Arc::new(Pipe::new(RATE));
-        pipe.elapsed.store(lead + samples.len() as u64, Release);
+        let time = (samples.len() / inputs) as u64 * u64::from(RATE) / u64::from(rate);
+        pipe.elapsed.store(lead + time, Release);
         Ok(Self {
             output: None,
             input: None,
             pipe,
             capture: Some(capture),
-            start: 0,
+            start,
             lead,
             hz: RATE,
         })
     }
-    pub(crate) fn input_snapshot(
-        &self,
-        columns: usize,
-    ) -> Option<(crate::capture::InputLevel, Vec<f32>)> {
-        self.capture
-            .as_ref()
-            .map(|c| (c.level(), c.envelope(columns)))
+    pub(crate) fn input_snapshot(&self, columns: usize) -> Option<InputView> {
+        let c = self.capture.as_ref()?;
+        let route = c.route();
+        let lanes = (0..route.width())
+            .map(|i| {
+                (
+                    c.channel_level(i).unwrap(),
+                    c.channel_envelope(i, columns).unwrap(),
+                )
+            })
+            .collect();
+        Some(InputView { route, lanes })
     }
     pub(crate) fn microphone_open(&self) -> bool {
         self.input.is_some()

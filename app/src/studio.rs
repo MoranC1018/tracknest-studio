@@ -299,6 +299,8 @@ pub struct Studio {
     discard_pending: bool,
     transport: Transport,
     endpoint: Option<Endpoints>,
+    input_route: capture::InputRoute,
+    take_cues: BTreeMap<Id, recording::TakeCue>,
     bars: u64,
     started: Instant,
     looping: bool,
@@ -355,6 +357,8 @@ impl Studio {
             discard_pending: false,
             transport: Transport::Song,
             endpoint: None,
+            input_route: Default::default(),
+            take_cues: BTreeMap::new(),
             bars: 4,
             started: Instant::now(),
             looping: false,
@@ -885,7 +889,7 @@ impl Studio {
                     }
                     Transport::Song => "Playing the arrangement",
                     Transport::Recording => {
-                        "Recording will start after four beats. Headphones recommended."
+                        "Headphones recommended. Each take stays separate from the backing."
                     }
                     Transport::Preview => "Preview only. The song is unchanged.",
                 })
@@ -902,9 +906,9 @@ impl Studio {
             return;
         };
         let at = self.view.at + self.view.cursor;
-        let res = self
-            .monitor_score()
-            .and_then(|score| Device::record(&score, at, self.bars, endpoints));
+        let res = self.monitor_score().and_then(|score| {
+            Device::record_routed(&score, at, self.bars, endpoints, self.input_route)
+        });
         self.reset_at = self.view.cursor;
         self.start_audio(res, Transport::Recording);
     }
@@ -942,6 +946,7 @@ impl Studio {
     fn stop(&mut self, keep_take: bool) {
         let Some(d) = self.device.take() else { return };
         let issue = d.error();
+        let origin = d.start;
         let drops = d.underruns();
         let take = d.stop_measured();
         self.discard_pending = false;
@@ -952,9 +957,24 @@ impl Studio {
         match take {
             Ok(Some((audio, level))) if keep_take => {
                 let name = format!("Take {:02}", self.session.p.media.len() + 1);
-                let inserted = self
-                    .session
-                    .transaction(|p| p.add_audio(name, audio.clone()));
+                let song = self.scope() == 0;
+                let inserted = self.session.transaction(|p| {
+                    let id = p.add_audio(name, audio.clone())?;
+                    if song {
+                        let source = p.blocks[&id]
+                            .source()
+                            .ok_or("Take missing source")?
+                            .to_owned();
+                        p.pending_takes.insert(
+                            id,
+                            TakeOrigin {
+                                frame: origin,
+                                source,
+                            },
+                        );
+                    }
+                    Ok(id)
+                });
                 match inserted {
                     Ok(id) => {
                         self.clean_selection();
@@ -966,7 +986,7 @@ impl Studio {
                         } else if level.peak < 0.001 {
                             self.warn("Take kept. Little or no signal reached the recording. Check the microphone and input level.");
                         } else {
-                            self.tell(format!("Dry take kept in Blocks. Peak {:.1} dBFS. Drag it onto a track or extract a melody.",crate::render::db(level.peak)));
+                            self.tell(format!("Dry take kept in Blocks. Peak {:.1} dBFS. Place the recording or extract a melody.",crate::render::db(level.peak)));
                         }
                     }
                     Err(reason) => {

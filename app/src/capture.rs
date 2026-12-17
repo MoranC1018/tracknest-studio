@@ -2,20 +2,135 @@
 use crate::project::*;
 use cpal::{FromSample, Sample};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
-pub struct Capture {
-    pub rate: u32,
-    pub lead: usize,
-    data: Box<[AtomicU32]>,
-    cursor: AtomicUsize,
-    on: AtomicBool,
-    stride: usize,
-    envelope: Box<[AtomicU32]>,
+/// Zero-based indices from the exact device layout that the user checked.
+/// Only the selected channels are retained or included in warnings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputRoute {
+    #[default]
+    Mix,
+    Mono(usize),
+    Stereo(usize, usize),
+}
+impl InputRoute {
+    pub fn validate(self, channels: usize) -> Result<()> {
+        let valid = match self {
+            Self::Mix => true,
+            Self::Mono(n) => n < channels,
+            Self::Stereo(l, r) => l < channels && r < channels && l != r,
+        };
+        if channels == 0 || channels > u16::MAX as usize || !valid {
+            return Err(
+                "Select available inputs. A stereo take needs two different channels.".into(),
+            );
+        }
+        Ok(())
+    }
+    pub fn width(self) -> usize {
+        if matches!(self, Self::Stereo(..)) {
+            2
+        } else {
+            1
+        }
+    }
+    pub fn title(self) -> String {
+        match self {
+            Self::Mix => "Mono mix".into(),
+            Self::Mono(n) => format!("Mono · Input {}", n + 1),
+            Self::Stereo(l, r) => format!("Stereo · L {}   R {}", l + 1, r + 1),
+        }
+    }
+    #[inline]
+    fn pick<T: Sample>(self, frame: &[T]) -> [SampleValue; 2]
+    where
+        f32: FromSample<T>,
+    {
+        let one = |i: usize| SampleValue::read(f32::from_sample(frame[i]));
+        match self {
+            Self::Mono(i) => [one(i), SampleValue::default()],
+            Self::Stereo(l, r) => [one(l), one(r)],
+            Self::Mix if frame.len() == 1 => [one(0), SampleValue::default()],
+            Self::Mix => {
+                // Inspect each contributor before mixing. Cancellation can hide overloads.
+                let mut sum = -0.0f32;
+                let mut mix = SampleValue::default();
+                for &v in frame {
+                    let x = SampleValue::read(f32::from_sample(v));
+                    sum += x.dry;
+                    mix.invalid |= x.invalid;
+                    mix.clipped |= x.clipped;
+                }
+                mix.dry = if mix.invalid {
+                    0.
+                } else {
+                    sum / frame.len() as f32
+                };
+                [mix, SampleValue::default()]
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, Default)]
+struct SampleValue {
+    dry: f32,
+    clipped: bool,
+    invalid: bool,
+}
+impl SampleValue {
+    #[inline]
+    fn read(x: f32) -> Self {
+        // Keep float headroom through rescue and sample editing. The same
+        // finite magnitude limit applies to every portable PCM source.
+        let invalid = !x.is_finite() || x.abs() > 64.;
+        Self {
+            dry: if invalid { 0. } else { x },
+            clipped: x.is_finite() && x.abs() >= 1.,
+            invalid,
+        }
+    }
+}
+#[derive(Default)]
+struct Held {
     peak: AtomicU32,
     clipped: AtomicBool,
     invalid: AtomicBool,
 }
+pub struct Capture {
+    pub rate: u32,
+    pub lead: usize,
+    expected: Option<usize>,
+    route: InputRoute,
+    frames: usize,
+    data: Box<[AtomicU32]>,
+    cursor: AtomicUsize,
+    on: AtomicBool,
+    stride: usize,
+    envelope: Box<[[AtomicU32; 2]]>,
+    held: [Held; 2],
+    layout_fault: AtomicBool,
+}
 impl Capture {
+    /// The legacy mono fixture can feed successive buffers of different widths.
+    /// A real input always uses routed() with a verified channel count.
     pub fn new(rate: u32, lead: usize, frames: usize) -> Result<Self> {
+        Self::allocate(rate, lead, frames, None, InputRoute::Mix)
+    }
+    pub fn routed(
+        rate: u32,
+        lead: usize,
+        frames: usize,
+        inputs: usize,
+        route: InputRoute,
+    ) -> Result<Self> {
+        route.validate(inputs)?;
+        Self::allocate(rate, lead, frames, Some(inputs), route)
+    }
+    fn allocate(
+        rate: u32,
+        lead: usize,
+        frames: usize,
+        expected: Option<usize>,
+        route: InputRoute,
+    ) -> Result<Self> {
         if !(8000..=192000).contains(&rate)
             || frames == 0
             || frames.saturating_add(lead) > rate as usize * 140
@@ -23,20 +138,30 @@ impl Capture {
             return Err("Unsupported capture duration or rate".into());
         }
         let stride = (rate as usize / 100).max(1);
+        let count = (frames + lead) * route.width();
+        let mut data = Vec::new();
+        data.try_reserve_exact(count)
+            .map_err(|_| "Not enough memory for this take. Choose fewer bars.")?;
+        data.resize_with(count, AtomicU32::default);
         Ok(Self {
             rate,
             lead,
+            expected,
+            route,
+            frames,
             stride,
+            data: data.into_boxed_slice(),
             envelope: (0..frames.div_ceil(stride))
-                .map(|_| AtomicU32::new(0))
+                .map(|_| Default::default())
                 .collect(),
-            peak: AtomicU32::new(0),
-            clipped: AtomicBool::new(false),
-            invalid: AtomicBool::new(false),
-            data: (0..frames + lead).map(|_| AtomicU32::new(0)).collect(),
+            held: Default::default(),
+            layout_fault: AtomicBool::new(false),
             cursor: AtomicUsize::new(0),
             on: AtomicBool::new(false),
         })
+    }
+    pub fn route(&self) -> InputRoute {
+        self.route
     }
     pub fn arm(&self) {
         self.on.store(true, Release)
@@ -45,82 +170,93 @@ impl Capture {
         self.cursor.load(Acquire)
     }
     pub fn done(&self) -> bool {
-        self.position() >= self.data.len()
+        self.position() >= self.lead + self.frames || self.layout_fault.load(Acquire)
     }
     pub fn push<T: Sample>(&self, samples: &[T], channels: usize)
     where
         f32: FromSample<T>,
     {
-        if !self.on.load(Acquire) || channels == 0 {
+        if !self.on.load(Acquire) || self.done() {
             return;
         }
+        if channels == 0
+            || self
+                .expected
+                .is_some_and(|n| n != channels || !samples.len().is_multiple_of(n))
+        {
+            self.layout_fault.store(true, Release);
+            return;
+        }
+        let width = self.route.width();
         let mut at = self.cursor.load(Relaxed);
-        // One producer, bounded work and no allocation. A callback can split
-        // a waveform column or straddle the count-in, including at 44.1 kHz.
         let mut column = at.saturating_sub(self.lead) / self.stride;
         let mut edge = self.lead + (column + 1) * self.stride;
-        let mut local_peak = 0.0f32;
-        let mut take_peak = 0.0f32;
-        let mut clipped = false;
-        let mut invalid = false;
-        for f in samples.chunks_exact(channels) {
-            if at == self.data.len() {
+        let mut peaks = [0f32; 2];
+        let mut held = [SampleValue::default(); 2];
+        // One producer, no allocation, one cursor publication per callback.
+        // The count-in may end anywhere within an interleaved input buffer.
+        for frame in samples.chunks_exact(channels) {
+            if at == self.lead + self.frames {
                 break;
             }
-            // IEEE addition preserves both signs of a mono zero when the
-            // accumulator starts at negative zero. The take hash covers bits.
-            let mut sum = -0.0_f32;
-            for &v in f {
-                let sample = f32::from_sample(v);
+            let current = self.route.pick(frame);
+            for i in 0..width {
+                let x = current[i];
+                self.data[at * width + i].store(x.dry.to_bits(), Relaxed);
                 if at >= self.lead {
-                    invalid |= !sample.is_finite();
-                    clipped |= sample.is_finite() && sample.abs() >= 1.;
-                }
-                sum += sample;
-            }
-            let dry = if sum.is_finite() {
-                (sum / channels as f32).clamp(-1., 1.)
-            } else {
-                0.
-            };
-            self.data[at].store(dry.to_bits(), Relaxed);
-            if at >= self.lead {
-                local_peak = local_peak.max(dry.abs());
-                take_peak = take_peak.max(dry.abs());
-                if at + 1 == edge {
-                    self.envelope[column].fetch_max(local_peak.to_bits(), Relaxed);
-                    local_peak = 0.;
-                    column += 1;
-                    edge += self.stride;
+                    let abs = x.dry.abs();
+                    peaks[i] = peaks[i].max(abs);
+                    held[i].dry = held[i].dry.max(abs);
+                    held[i].clipped |= x.clipped;
+                    held[i].invalid |= x.invalid;
                 }
             }
             at += 1;
+            if at == edge {
+                for (i, x) in peaks.iter_mut().take(width).enumerate() {
+                    self.envelope[column][i].fetch_max(x.to_bits(), Relaxed);
+                    *x = 0.;
+                }
+                column += 1;
+                edge += self.stride;
+            }
         }
-        if local_peak > 0. {
-            self.envelope[column].fetch_max(local_peak.to_bits(), Relaxed);
+        for (i, x) in held.iter().take(width).enumerate() {
+            if peaks[i] > 0. {
+                self.envelope[column][i].fetch_max(peaks[i].to_bits(), Relaxed);
+            }
+            if x.clipped {
+                self.held[i].clipped.store(true, Relaxed);
+            }
+            if x.invalid {
+                self.held[i].invalid.store(true, Relaxed);
+            }
+            self.held[i].peak.fetch_max(x.dry.to_bits(), Relaxed);
         }
-        if clipped {
-            self.clipped.store(true, Relaxed);
-        }
-        if invalid {
-            self.invalid.store(true, Relaxed);
-        }
-        self.peak.fetch_max(take_peak.to_bits(), Relaxed);
         self.cursor.store(at, Release)
     }
     pub fn finish(&self) -> Result<Asset> {
         self.on.store(false, Release);
-        let at = self.position();
-        if at <= self.lead {
-            return Err("No recorded audio after count-in".into());
+        let end = self.position();
+        if end <= self.lead {
+            return Err(if self.layout_fault.load(Acquire) {
+                "Input layout changed. Check devices before recording again."
+            } else {
+                "No recorded audio after count-in"
+            }
+            .into());
         }
-        Asset::mono(
-            self.data[self.lead..at]
-                .iter()
-                .map(|x| f32::from_bits(x.load(Relaxed)))
-                .collect(),
-            self.rate,
-        )
+        let width = self.route.width();
+        let samples = self.data[self.lead * width..end * width]
+            .chunks_exact(width)
+            .map(|v| {
+                [
+                    f32::from_bits(v[0].load(Relaxed)),
+                    f32::from_bits(v[width - 1].load(Relaxed)),
+                ]
+            })
+            .collect();
+        Asset::pcm(samples, self.rate, width as u16)
     }
 }
 
@@ -262,40 +398,67 @@ pub struct InputLevel {
     pub invalid: bool,
 }
 impl Capture {
-    /// Read on the GUI thread. The cursor publishes completed sample writes.
-    pub fn level(&self) -> InputLevel {
+    /// The cursor publishes completed sample writes. Read on the display thread.
+    pub fn channel_level(&self, i: usize) -> Option<InputLevel> {
+        let width = self.route.width();
+        if i >= width {
+            return None;
+        }
         let end = self.position();
         let start = end
             .saturating_sub(self.rate as usize / 20)
             .max(if end > self.lead { self.lead } else { 0 });
         let mut live = 0f32;
         let mut sum = 0f64;
-        for v in &self.data[start..end] {
-            let x = f32::from_bits(v.load(Relaxed));
+        for frame in self.data[start * width..end * width].chunks_exact(width) {
+            let x = f32::from_bits(frame[i].load(Relaxed));
             live = live.max(x.abs());
-            sum += f64::from(x) * f64::from(x);
+            sum += f64::from(x) * f64::from(x)
         }
-        InputLevel {
+        Some(InputLevel {
             frames: end.saturating_sub(self.lead),
-            capacity: self.data.len() - self.lead,
+            capacity: self.frames,
             rate: self.rate,
             live,
             rms: (sum / (end - start).max(1) as f64).sqrt() as f32,
-            peak: f32::from_bits(self.peak.load(Relaxed)),
-            clipped: self.clipped.load(Relaxed),
-            invalid: self.invalid.load(Relaxed),
-        }
+            peak: f32::from_bits(self.held[i].peak.load(Relaxed)),
+            clipped: self.held[i].clipped.load(Relaxed),
+            invalid: self.held[i].invalid.load(Relaxed) || self.layout_fault.load(Acquire),
+        })
     }
-    pub fn envelope(&self, columns: usize) -> Vec<f32> {
+    pub fn level(&self) -> InputLevel {
+        let mut all = self.channel_level(0).unwrap();
+        if let Some(r) = self.channel_level(1) {
+            all.peak = all.peak.max(r.peak);
+            all.live = all.live.max(r.live);
+            all.rms = ((all.rms * all.rms + r.rms * r.rms) * 0.5).sqrt();
+            all.invalid |= r.invalid;
+            all.clipped |= r.clipped;
+        }
+        all
+    }
+    pub fn channel_envelope(&self, i: usize, columns: usize) -> Option<Vec<f32>> {
+        if i >= self.route.width() {
+            return None;
+        }
         let count = self
             .position()
             .saturating_sub(self.lead)
             .div_ceil(self.stride);
         let width = columns.clamp(1, 2048).min(self.envelope.len());
         let mut peaks = vec![0f32; width];
-        for (i, v) in self.envelope[..count].iter().enumerate() {
-            let slot = i * width / self.envelope.len();
-            peaks[slot] = peaks[slot].max(f32::from_bits(v.load(Relaxed)));
+        for (j, row) in self.envelope[..count].iter().enumerate() {
+            let slot = j * width / self.envelope.len();
+            peaks[slot] = peaks[slot].max(f32::from_bits(row[i].load(Relaxed)));
+        }
+        Some(peaks)
+    }
+    pub fn envelope(&self, columns: usize) -> Vec<f32> {
+        let mut peaks = self.channel_envelope(0, columns).unwrap();
+        if let Some(right) = self.channel_envelope(1, columns) {
+            for (a, b) in peaks.iter_mut().zip(right) {
+                *a = a.max(b)
+            }
         }
         peaks
     }

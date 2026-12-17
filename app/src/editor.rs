@@ -57,6 +57,12 @@ pub(super) fn trim_field(
         .on_hover_text("Drag to trim or enter minutes and seconds, such as 1:02.5 or 62.5.")
     }
 }
+fn select_input(ui: &mut Ui, side: &str, index: &mut usize, channels: usize) {
+    ui.label(side);
+    ComboBox::from_id_salt(("input-port", side))
+        .width(87.)
+        .show_index(ui, index, channels, |i| format!("Input {}", i + 1));
+}
 fn pitch_at(top: u8, canvas: Rect, point: Pos2, row: f32) -> u8 {
     top.saturating_sub(((point.y - canvas.top()) / row).max(0.) as u8)
 }
@@ -108,17 +114,32 @@ fn paint_cell(g: &mut Gesture, key: u8, tick: u64, step: u64, duration: u64) {
 }
 impl Studio {
     fn microphone(&mut self, ui: &mut Ui) {
+        use capture::InputRoute as Route;
         ui.heading("Record a part");
-        hint(ui,"Use headphones. The mic stays off until you start recording. Dry audio is kept as a separate block.");
+        hint(
+            ui,
+            "Use headphones. The microphone stays off until you start recording.",
+        );
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Check devices").clicked() && !self.silent {
+            if ui
+                .button("Check devices")
+                .on_hover_text(
+                    "Read the Windows default devices and channel counts. No stream opens.",
+                )
+                .clicked()
+                && !self.silent
+            {
                 match device::endpoints() {
                     Ok(info) => {
-                        self.endpoint = Some(info);
-                        self.tell("Endpoints checked. The microphone is still off.")
+                        self.checked_ports(info);
+                        self.tell("Devices checked. The microphone is still off.")
                     }
-                    Err(e) => self.warn(e),
+                    Err(e) => {
+                        self.endpoint = None;
+                        self.input_route = Route::Mix;
+                        self.warn(e)
+                    }
                 }
             }
             ui.add(DragValue::new(&mut self.bars).range(1..=32).suffix(" bars"));
@@ -133,8 +154,12 @@ impl Studio {
                             bars(at)
                         ),
                     );
+                    let route_ok = self
+                        .endpoint
+                        .as_ref()
+                        .is_some_and(|info| info.check_route(info, self.input_route).is_ok());
                     let b = ui.add_enabled(
-                        self.endpoint.is_some() && !self.active(),
+                        route_ok && !self.active(),
                         Button::new(RichText::new("Start recording").strong().color(BASE))
                             .fill(CORAL)
                             .min_size(vec2(0., 30.)),
@@ -149,15 +174,86 @@ impl Studio {
                 }
             }
         });
-        if let Some(info) = &self.endpoint {
+        if let Some(info) = self.endpoint.clone() {
+            ui.add_space(4.);
             hint(
                 ui,
-                format!("Input   {}   ·   {} Hz", info.input, info.input_rate),
+                format!(
+                    "Input   {}   ·   {} Hz   ·   {}",
+                    info.input,
+                    info.input_rate,
+                    plural(info.input_channels, "channel")
+                ),
             );
             hint(
                 ui,
                 format!("Output   {}   ·   {} Hz", info.output, info.output_rate),
             );
+            if info.input_channels > 1 {
+                ui.add_space(6.);
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("Record");
+                    for (id, label, enabled, mode) in [
+                        (
+                            "input-mix",
+                            "Mono mix",
+                            self.input_route == Route::Mix,
+                            Route::Mix,
+                        ),
+                        (
+                            "input-one",
+                            "One input",
+                            matches!(self.input_route, Route::Mono(_)),
+                            Route::Mono(0),
+                        ),
+                        (
+                            "input-stereo",
+                            "Stereo pair",
+                            matches!(self.input_route, Route::Stereo(..)),
+                            Route::Stereo(0, 1),
+                        ),
+                    ] {
+                        let r = pill(ui, label, enabled, MINT);
+                        self.mark(id, r.rect);
+                        if r.clicked() && !enabled {
+                            self.input_route = mode
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| match self.input_route {
+                    Route::Mix => hint(
+                        ui,
+                        "Average all inputs into one channel. Choose one input to isolate a voice.",
+                    ),
+                    Route::Mono(mut pick) => {
+                        select_input(ui, "Mono", &mut pick, info.input_channels);
+                        self.input_route = Route::Mono(pick);
+                        hint(ui, "Only this input is kept.");
+                    }
+                    Route::Stereo(mut left, mut right) => {
+                        let before = (left, right);
+                        select_input(ui, "L", &mut left, info.input_channels);
+                        select_input(ui, "R", &mut right, info.input_channels);
+                        if left == right {
+                            (left, right) = (before.1, before.0)
+                        }
+                        let swap = ui.button("Swap L/R");
+                        self.mark("input-swap", swap.rect);
+                        if swap.clicked() {
+                            std::mem::swap(&mut left, &mut right)
+                        }
+                        self.input_route = Route::Stereo(left, right);
+                        hint(ui, "Keep two separate channels.");
+                    }
+                });
+            } else if info.input_channels == 1 {
+                hint(ui, "One channel available. The take will be mono.");
+            } else {
+                ui.colored_label(
+                    CORAL,
+                    "No input channels available. Check Windows audio settings.",
+                );
+            }
         }
     }
     fn sounds(&mut self, ui: &mut Ui) {
@@ -247,6 +343,9 @@ impl Studio {
                         self.add_at_cursor()
                     }
                 });
+                if linked == 0 && block.is_audio() && !changed {
+                    self.cue_row(ui, &block)
+                }
                 ui.separator();
                 match block.kind.clone() {
                     Kind::Notes { preset, .. } => {

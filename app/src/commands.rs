@@ -34,6 +34,18 @@ pub enum Command {
         block: Id,
         at: u64,
     },
+    /// Add an audio placement on a new song track. Both positions are
+    /// project frames. A nonzero trim explicitly omits part of the start.
+    PlaceAudio {
+        block: Id,
+        frame: u64,
+        trim: u64,
+    },
+    /// Change only the absolute start of a song-level audio placement.
+    AudioStart {
+        clip: Id,
+        frame: u64,
+    },
     Move {
         clip: Id,
         track: Id,
@@ -189,6 +201,13 @@ impl Session {
         let mut draft = self.p.clone();
         let selected = edit(&mut draft)?;
         draft.validate()?;
+        if !draft.pending_takes.is_empty() {
+            let placed = draft
+                .all_tracks()
+                .flat_map(|t| t.clips.iter().map(|c| c.block))
+                .collect::<BTreeSet<_>>();
+            draft.pending_takes.retain(|id, _| !placed.contains(id));
+        }
         draft.refresh_locks(&self.p);
         if self.gesture == Some(true) {
             self.p = draft;
@@ -300,6 +319,35 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             Ok(id)
         }
         Place { track, block, at } => p.place(track, block, at),
+        PlaceAudio { block, frame, trim } => {
+            let source = p.blocks.get(&block).ok_or("Missing recording")?;
+            let length = source.audio_frames(p).ok_or("Select an audio block")?;
+            if frame > p.frame(END) || trim >= length {
+                return Err(
+                    "Choose a start within the song and leave at least one frame of audio.".into(),
+                );
+            }
+            let track = p.add_track(0, source.name.clone())?;
+            let id = p.place(track, block, p.tick(frame))?;
+            let c = &mut p.track_mut(track)?.clips[0];
+            c.offset = trim;
+            c.locks.insert(String::new(), frame);
+            Ok(id)
+        }
+        AudioStart { clip, frame } => {
+            if frame > p.frame(END) {
+                return Err("Start exceeds the timeline.".into());
+            }
+            let at = p.tick(frame);
+            let c=p.tracks.iter_mut().flat_map(|t|&mut t.clips).find(|c|c.id==clip)
+                .ok_or("Set exact timing on a song track. A shared group can have several start times.")?;
+            if !p.blocks.get(&c.block).is_some_and(Block::is_audio) {
+                return Err("Select an audio clip.".into());
+            }
+            c.at = at;
+            c.locks.insert(String::new(), frame);
+            Ok(clip)
+        }
         Delete(id) => {
             p.take_clip(id)?;
             Ok(0)
@@ -310,6 +358,11 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             c.gain = old.gain;
             c.pan = old.pan;
             c.mute = old.mute;
+            if p.blocks.get(&old.block).is_some_and(Block::is_audio)
+                && p.blocks.get(&block).is_some_and(Block::is_audio)
+            {
+                c.locks = old.locks;
+            }
             p.track_mut(track)?.clips.push(c);
             Ok(clip)
         }
@@ -318,7 +371,11 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             if c.block != prior.block {
                 return Err("Use Replace to change source".into());
             }
-            c.locks = prior.locks;
+            c.locks = if prior.at == c.at {
+                prior.locks
+            } else {
+                BTreeMap::new()
+            };
             let id = c.id;
             p.track_mut(track)?.clips.push(c);
             Ok(id)
@@ -327,6 +384,9 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             let (prev, mut c) = p.take_clip(clip)?;
             if p.scope_of(prev) != p.scope_of(track) {
                 return Err("Move within the same arrangement".into());
+            }
+            if c.at != at {
+                c.locks.clear();
             }
             c.at = at;
             p.track_mut(track)?.clips.push(c);

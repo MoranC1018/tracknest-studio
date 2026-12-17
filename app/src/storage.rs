@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03, TRACKN04, TRACKN05 and TRACKN06 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06 and TRACKN07 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -18,7 +18,11 @@ const CHANNELS: &[u8; 8] = b"TRACKN03";
 const CURVES: &[u8; 8] = b"TRACKN04";
 const REPAIRS: &[u8; 8] = b"TRACKN05";
 const LEVELS: &[u8; 8] = b"TRACKN06";
+const TAKE_TIMES: &[u8; 8] = b"TRACKN07";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if !p.pending_takes.is_empty() {
+        return TAKE_TIMES;
+    }
     if p.all_tracks().any(|t| !t.volume.empty()) {
         return LEVELS;
     }
@@ -36,7 +40,12 @@ fn format_for(p: &Project) -> &'static [u8; 8] {
     version
 }
 fn recognized(magic: &[u8]) -> bool {
-    magic == MAGIC || magic == CHANNELS || magic == CURVES || magic == REPAIRS || magic == LEVELS
+    magic == MAGIC
+        || magic == CHANNELS
+        || magic == CURVES
+        || magic == REPAIRS
+        || magic == LEVELS
+        || magic == TAKE_TIMES
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
