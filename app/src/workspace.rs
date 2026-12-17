@@ -74,11 +74,18 @@ impl Layout {
     /// return all panels to the main window instead of guessing a position.
     pub fn recover(&mut self, displays: &[Rect]) -> usize {
         let before = self.floats.len();
-        self.floats.retain(|p| {
+        self.floats.retain_mut(|p| {
             let corner = Pos2::from(p.origin);
-            displays.iter().any(|d| {
+            let Some(screen) = displays.iter().find(|d| {
                 d.contains(corner + vec2(40., 26.)) && d.contains(corner + vec2(180., 86.))
-            })
+            }) else {
+                return false;
+            };
+            // A saved size is in points. The physical work area sets a safe
+            // upper limit even before the new display reports its DPI.
+            p.size[0] = p.size[0].min(screen.width());
+            p.size[1] = p.size[1].min(screen.height());
+            true
         });
         before - self.floats.len()
     }
@@ -196,6 +203,29 @@ mod tests {
         l.float(Page::Mixer, pos2(-2490., 65.)).unwrap();
         l.float(Page::Create, pos2(2660., 80.)).unwrap();
         l
+    }
+    #[cfg(windows)]
+    #[test]
+    fn desktop_work_areas_are_finite_or_the_workspace_can_recover() {
+        // Detached and CI environments may expose no usable work areas.
+        let screens = super::displays();
+        eprintln!("{} visible Windows display regions", screens.len());
+        assert!(screens.iter().all(|r| r.is_finite() && r.is_positive()));
+        let mut restored = line_up();
+        let removed = restored.recover(&screens);
+        assert_eq!(removed + restored.floats.len(), 2);
+        if screens.is_empty() {
+            assert!(restored.floats.is_empty());
+        }
+    }
+    #[test]
+    fn a_small_display_does_not_restore_a_huge_window_from_a_larger_desktop() {
+        let mut restored = line_up();
+        restored.floats[0].size = [8192., 8192.];
+        assert_eq!(restored.recover(&displays()), 0);
+        assert!(restored.floats[0].size[0] <= 2560.);
+        assert!(restored.floats[0].size[1] <= 1380.);
+        assert_eq!(restored.floats[1].size, line_up().floats[1].size);
     }
     #[test]
     fn place_three_panels_then_restore_and_recover_a_missing_display() {
