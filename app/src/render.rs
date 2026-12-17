@@ -200,6 +200,7 @@ impl Channel {
 #[derive(Clone)]
 enum Sound {
     Synth(Voice),
+    Sample(Box<crate::instrument::Voice>),
     Classic(crate::song::ClassicVoice),
     Elastic(Box<crate::elastic::Playback>),
     Audio {
@@ -267,6 +268,7 @@ impl Event {
                 }
                 [x, x]
             }
+            Sound::Sample(v) => v.frame(age, self.off - self.start)?,
             Sound::Classic(v) => [v.sample(age as usize); 2],
             Sound::Elastic(v) => v.frame(age)?,
             Sound::Audio {
@@ -402,7 +404,7 @@ impl Renderer {
         if tail > 0 {
             for e in &mut r.events {
                 match &e.sound {
-                    Sound::Synth(_) => e.off = e.off.min(span.end),
+                    Sound::Synth(_) | Sound::Sample(_) => e.off = e.off.min(span.end),
                     Sound::Classic(_) | Sound::Elastic(_) | Sound::Audio { .. } => {
                         e.until = e.until.min(span.end)
                     }
@@ -710,7 +712,7 @@ impl Plan<'_> {
                 Kind::Audio {
                     source, channels, ..
                 } => channels.output_mono(p.media[source].channels),
-                Kind::Notes { .. } => true,
+                Kind::Notes { preset, .. } => p.sampled.get(preset).is_none_or(|map| map.mono(p)),
                 Kind::Group { .. } => false,
             };
         let mono_pan = mono.then_some((c.pan, f32::NAN, [0.; 2]));
@@ -793,9 +795,14 @@ impl Plan<'_> {
                 })
             }
             Kind::Notes {
-                preset: id, notes, ..
+                preset: id,
+                notes,
+                strum_ms,
+                ..
             } => {
                 let instrument = preset(id);
+                let sampled = p.sampled.get(id);
+                let timing = crate::instrument::offsets(notes, *strum_ms);
                 for n in notes {
                     let on = n.at.max(c.offset);
                     let off = (n.at + n.len).min(c.offset + length);
@@ -804,7 +811,17 @@ impl Plan<'_> {
                     }
                     let pos = p.frame(at + on - c.offset);
                     let release = p.frame(at + off - c.offset);
-                    let (sound, until) = if let Some(inst) = instrument {
+                    let delay = if n.at == on {
+                        timing.get(&(on, n.key)).copied().unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    let pos = pos + delay.min((release - pos) / 2);
+                    let (sound, until) = if let Some(map) = sampled {
+                        let voice = crate::instrument::Voice::new(map, p, n)?;
+                        let until = pos + voice.duration(release - pos);
+                        (Sound::Sample(Box::new(voice)), until)
+                    } else if let Some(inst) = instrument {
                         let voice = Voice::new(
                             inst,
                             n.key,

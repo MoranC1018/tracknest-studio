@@ -365,6 +365,7 @@ fn transcribe(
         length,
         kind: Kind::Notes {
             preset: preset.into(),
+            strum_ms: 0,
             notes,
             source: Some(source.to_owned()),
         },

@@ -14,6 +14,7 @@ pub mod edges;
 pub mod elastic;
 pub mod fixture;
 pub mod formats;
+mod instrument;
 pub mod media;
 pub mod midi;
 pub mod noise;

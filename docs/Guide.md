@@ -4,6 +4,14 @@
 
 Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern**, **Draw a beat** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
 
+### Play single-note recordings as an instrument
+
+In **Create**, choose **Load instrument** beside the instrument picker. Select one or more WAV files together. Use the same instrument name followed by a space and the MIDI key in each filename, for example `Strings 48.wav`, `Strings 60.wav` and `Strings 64.wav`. Middle C is 60. Use unique keys from 0 to 127 and either all mono or all stereo. Each note can be up to 30 seconds, with up to 128 MiB of decoded audio for the set.
+
+Choose **Hear demo** or **Try melody** first. **Apply sound** updates the selected pattern and linked copies. Loading and applying are separate undo steps. Tracknest embeds the selected recordings in the project and pitches the nearest key for other notes. Closely spaced recordings usually sound more natural. Choose only recordings you can use. The project contains every note you load, even if you have not placed a pattern yet.
+
+Set **Strum** to spread simultaneous notes from low to high over the displayed milliseconds. Negative values play the highest note first. Zero plays the chord together. Short notes keep at least half their played length. This setting affects how Tracknest plays the pattern and leaves the MIDI start ticks unchanged.
+
 ### Find a command
 
 Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K outside a text field. Type a task or shortcut. Up and Down move through results. Tab moves forward and Shift+Tab moves back. Click a result or press Enter. Esc closes Find. Gold text explains what to select first.

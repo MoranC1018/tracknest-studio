@@ -314,6 +314,7 @@ enum Outcome {
     Saved(PathBuf, u64, SavePurpose),
     Imported(Vec<(String, Asset)>),
     Decoded(Project, u64, Id, usize),
+    Instrument(Project, u64, String),
     Pattern(Block),
     Repaired(crate::repair::Prepared),
     Comparison(Id, u64, Box<Project>, &'static str),
@@ -562,6 +563,9 @@ impl Studio {
         }
         self.sync_range();
         let p = &self.session.p;
+        if self.sound.starts_with("sample:") && !p.sampled.contains_key(&self.sound) {
+            self.sound = "soft-keys".into();
+        }
         self.view
             .selected
             .retain(|id| p.owner(*id).and_then(|t| p.scope_of(t.id)) == Some(self.view.scope));
@@ -1379,6 +1383,71 @@ mod vocal_flow {
             let mut moved = original;
             moved.at = 2160;
             assert_eq!(r.app.session.p.blocks[&id].notes_ref()[0], moved);
+        }
+    }
+
+    #[test]
+    fn sampled_sound_can_be_auditioned_then_applied_without_flattening_notes() {
+        let folder = crate::scratch::dir("mapped-editor");
+        let path = folder.join("Glass 60.wav");
+        let mut writer = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: RATE,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for n in 0..2400 {
+            writer
+                .write_sample(if n % 100 < 50 { 512i16 } else { -512 })
+                .unwrap();
+        }
+        writer.finalize().unwrap();
+        for (w, h) in [(980., 640.), (1370., 835.)] {
+            let mut r = Rig::new(w, h);
+            let id = r
+                .app
+                .session
+                .apply(Command::Create(Block::notes(
+                    "Bell",
+                    "soft-keys",
+                    BAR,
+                    vec![Note::new(63, 0, PPQ)],
+                )))
+                .unwrap();
+            r.app.edit(id);
+            let prior = r.app.session.p.blocks[&id].clone();
+            r.frame(vec![]);
+            r.hit("load-samples").unwrap();
+            r.app.import_instrument(vec![path.clone()]);
+            r.await_job().unwrap();
+            r.frame(vec![]);
+            assert_eq!(r.app.sound, "sample:Glass");
+            assert_eq!(r.app.session.p.blocks[&id], prior);
+            assert_eq!(
+                r.app.session.p.sampled[&r.app.sound]
+                    .demo(&r.app.sound)
+                    .notes_ref()
+                    .len(),
+                4
+            );
+            r.press("apply-sound").unwrap();
+            let edited = r.app.session.p.blocks[&id].clone();
+            assert_eq!(edited.notes_ref(), prior.notes_ref());
+            assert!(matches!(&edited.kind,Kind::Notes{preset,..} if preset=="sample:Glass"));
+            r.frame(vec![]);
+            r.hit("chord-strum").unwrap();
+            r.app.history(false);
+            assert_eq!(r.app.session.p.blocks[&id], prior);
+            r.app.history(false);
+            assert_eq!(r.app.sound, "soft-keys");
+            assert!(r.app.session.p.sampled.is_empty());
+            r.app.history(true);
+            r.app.history(true);
+            assert_eq!(r.app.session.p.blocks[&id], edited);
         }
     }
 

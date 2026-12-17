@@ -154,6 +154,8 @@ impl Placement {
 pub enum Kind {
     Notes {
         preset: String,
+        #[serde(default, skip_serializing_if = "crate::instrument::straight")]
+        strum_ms: i16,
         notes: Vec<Note>,
         source: Option<String>,
     },
@@ -201,6 +203,7 @@ impl Block {
             length,
             kind: Kind::Notes {
                 preset: preset.into(),
+                strum_ms: 0,
                 notes,
                 source: None,
             },
@@ -292,6 +295,8 @@ pub struct Project {
     pub blocks: BTreeMap<Id, Block>,
     pub tracks: Vec<Track>,
     pub media: BTreeMap<String, Asset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) sampled: BTreeMap<String, Arc<crate::instrument::Instrument>>,
     pub master_db: f32,
     pub return_db: f32,
     pub tonic: u8,
@@ -343,6 +348,7 @@ impl Project {
             blocks: BTreeMap::new(),
             tracks: vec![],
             media: BTreeMap::new(),
+            sampled: BTreeMap::new(),
             master_db: -6.,
             return_db: -6.,
             tonic: 0,
@@ -615,6 +621,9 @@ impl Project {
                 return Err("Invalid media descriptor".into());
             }
         }
+        for (id, map) in &self.sampled {
+            map.check(self, id)?;
+        }
         for (&k, b) in &self.blocks {
             check(k)?;
             if k != b.id
@@ -626,8 +635,17 @@ impl Project {
                 return Err("Invalid block or missing source".into());
             }
             match &b.kind {
-                Kind::Notes { notes, preset, .. } => {
+                Kind::Notes {
+                    notes,
+                    preset,
+                    strum_ms,
+                    ..
+                } => {
+                    if !(-120..=120).contains(strum_ms) {
+                        return Err("Chord spread must be between -120 and 120 ms.".into());
+                    }
                     if looproom_instruments::preset(preset).is_none()
+                        && !self.sampled.contains_key(preset)
                         && !matches!(
                             preset.as_str(),
                             "classic-lead"

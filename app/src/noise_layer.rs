@@ -249,6 +249,7 @@ impl Prepared {
                     .blocks
                     .values()
                     .any(|b| b.source() == hash || b.input_source() == hash)
+                    && !p.sampled.values().any(|s| s.references(&prior.output))
                 {
                     p.media.remove(&prior.output);
                 }

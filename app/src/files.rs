@@ -192,6 +192,28 @@ impl Studio {
                         }
                     }
                 }
+                Ok(Outcome::Instrument(draft, revision, sound)) => {
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Instrument import cancelled.");
+                    } else if revision != self.session.rev {
+                        self.warn("The project changed while loading the instrument. Choose the samples again.");
+                    } else {
+                        let existing = self.session.p.sampled.contains_key(&sound)
+                            && self.session.p.offline_count() == draft.offline_count();
+                        let result = if existing {
+                            Ok(0)
+                        } else {
+                            self.session.transaction(|p| {
+                                *p = draft;
+                                Ok(0)
+                            })
+                        };
+                        if self.result(result).is_some() {
+                            self.tell(format!("{} selected. Try the sound, then apply it to a pattern or extract a melody.",crate::instrument::name(&sound)));
+                            self.sound = sound;
+                        }
+                    }
+                }
                 Ok(Outcome::Imported(items)) => self.imported(items),
                 Ok(Outcome::Decoded(draft, revision, id, count)) => {
                     if self.session.rev != revision {
@@ -507,6 +529,31 @@ impl Studio {
                 Ok(Outcome::Saved(path, rev, purpose))
             },
         )
+    }
+    pub(super) fn pick_instrument(&mut self) {
+        if self.silent || self.recording() || self.job.is_some() {
+            return;
+        }
+        #[cfg(windows)]
+        if let Some(paths) = rfd::FileDialog::new()
+            .set_title("Select pitched WAVs, e.g. Piano 60.wav and Piano 64.wav")
+            .add_filter("Keyed samples", &["wav"])
+            .pick_files()
+        {
+            self.import_instrument(paths)
+        }
+    }
+    pub(super) fn import_instrument(&mut self, paths: Vec<PathBuf>) {
+        if self.recording() || paths.is_empty() || self.job.is_some() {
+            return;
+        }
+        self.stop(false);
+        let mut draft = self.session.p.clone();
+        let rev = self.session.rev;
+        self.launch("Loading sampled instrument", false, true, move |cancel| {
+            let sound = crate::instrument::load(&mut draft, &paths, cancel)?;
+            Ok(Outcome::Instrument(draft, rev, sound))
+        });
     }
     pub(super) fn pick_audio(&mut self) {
         if self.silent || self.recording() {

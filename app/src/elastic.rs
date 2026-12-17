@@ -14,7 +14,7 @@ use std::sync::{
 mod alignment;
 #[path = "resample.rs"]
 mod resample;
-pub(crate) use resample::Playback;
+pub(crate) use resample::{Playback, SampleReader};
 
 const SCALE: f64 = 1_000_000_000_000.;
 const SUB: f64 = 8.;

@@ -1,4 +1,4 @@
-//! Versions TRACKN02 through TRACKN13 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN14 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -62,6 +62,7 @@ fn manifest_bound(p: &Project) -> usize {
             + 96 * (volume.points.len() + motion.pan.points.len() + motion.delay.points.len())
     };
     let mut bytes = 8192 + p.tempos.len() * 128 + p.pending_takes.len() * 256 + p.media.len() * 256;
+    bytes += p.sampled.values().map(|s| s.bound()).sum::<usize>();
     for item in p.comp_drafts() {
         bytes += item.maximum_bytes();
     }
@@ -119,7 +120,15 @@ const BUSES: &[u8; 8] = b"TRACKN10";
 const MIX_MOVES: &[u8; 8] = b"TRACKN11";
 const REGIONS: &[u8; 8] = b"TRACKN12";
 const COMP_DRAFTS: &[u8; 8] = b"TRACKN13";
+const PLAYED: &[u8; 8] = b"TRACKN14";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if !p.sampled.is_empty()
+        || p.blocks
+            .values()
+            .any(|b| matches!(&b.kind,Kind::Notes{strum_ms,..} if *strum_ms!=0))
+    {
+        return PLAYED;
+    }
     if !p.comp_drafts().is_empty() {
         return COMP_DRAFTS;
     }
@@ -182,6 +191,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == MIX_MOVES
         || magic == REGIONS
         || magic == COMP_DRAFTS
+        || magic == PLAYED
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")

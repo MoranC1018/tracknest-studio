@@ -270,7 +270,7 @@ impl Project {
     pub fn register(&mut self, a: Asset) -> Result<String> {
         self.register_checked(a, &AtomicBool::new(false))
     }
-    fn register_checked(&mut self, a: Asset, cancel: &AtomicBool) -> Result<String> {
+    pub(crate) fn register_checked(&mut self, a: Asset, cancel: &AtomicBool) -> Result<String> {
         let key = a.stream(&mut std::io::sink(), cancel)?;
         if self
             .media

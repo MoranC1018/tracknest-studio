@@ -81,6 +81,35 @@ impl Head {
         Ok(out)
     }
 }
+/// A single pitch-shifting head for key-mapped attacks. Reuse the same
+/// bounded polyphase filter as time edits, without granular time warping.
+#[derive(Clone)]
+pub(crate) struct SampleReader {
+    head: Head,
+    processor: Processor,
+    filter: &'static Bank,
+    range: Range<u64>,
+    step: f64,
+}
+impl SampleReader {
+    pub(crate) fn new(a: &Asset, step: f64) -> Result<Self> {
+        Ok(Self {
+            head: Head::new(a)?,
+            processor: Arc::new(Route::default()).processor(a)?,
+            filter: bank(step),
+            range: 0..a.frames,
+            step,
+        })
+    }
+    pub(crate) fn read(&mut self, frame: u64) -> Result<Pair> {
+        self.head.sample(
+            &self.processor,
+            self.filter,
+            &self.range,
+            frame as f64 * self.step,
+        )
+    }
+}
 fn smooth(x: f64) -> f64 {
     let t = x.clamp(0., 1.);
     t * t * (3. - 2. * t)

@@ -338,12 +338,25 @@ impl Studio {
         }
     }
     fn sounds(&mut self, ui: &mut Ui) {
-        let name =
-            looproom_instruments::preset(&self.sound).map_or(self.sound.as_str(), |v| v.name);
+        let name = looproom_instruments::preset(&self.sound)
+            .map_or(crate::instrument::name(&self.sound), |v| v.name);
         let picker = ComboBox::from_id_salt("instrument")
             .width(160.)
             .selected_text(name)
             .show_ui(ui, |ui| {
+                if !self.session.p.sampled.is_empty() {
+                    overline(ui, "IN THIS PROJECT");
+                    let keys = self.session.p.sampled.keys().cloned().collect::<Vec<_>>();
+                    for id in keys {
+                        let item = ui.selectable_value(
+                            &mut self.sound,
+                            id.clone(),
+                            crate::instrument::name(&id),
+                        );
+                        self.mark(format!("sound-{id}"), item.rect);
+                    }
+                    ui.separator();
+                }
                 let mut last = None;
                 for preset in &looproom_instruments::PRESETS {
                     if last != Some(preset.family) {
@@ -358,10 +371,24 @@ impl Studio {
             });
         self.mark("instrument-picker", picker.response.rect);
         if ui.button("Hear demo").clicked() {
-            match capture::audition_block(&self.sound) {
+            let demo = self.session.p.sampled.get(&self.sound).map_or_else(
+                || capture::audition_block(&self.sound),
+                |s| Ok(s.demo(&self.sound)),
+            );
+            match demo {
                 Ok(b) => self.preview(b, None),
                 Err(e) => self.warn(e),
             }
+        }
+        let loaded = ui.button("Load instrument…");
+        self.mark("load-samples", loaded.rect);
+        if loaded
+            .on_hover_text(
+                "Select WAVs like Piano 48.wav and Piano 60.wav. The number is the MIDI key.",
+            )
+            .clicked()
+        {
+            self.pick_instrument()
         }
     }
     pub(super) fn create(&mut self, ui: &mut Ui) {
@@ -468,8 +495,14 @@ impl Studio {
                                 }
                             }
                             let name = looproom_instruments::preset(&preset)
-                                .map_or(preset.as_str(), |v| v.name);
+                                .map_or(crate::instrument::name(&preset), |v| v.name);
                             hint(ui, format!("Using {name}"));
+                            if let Kind::Notes { strum_ms, .. } = &mut block.kind {
+                                let strum = ui.add(DragValue::new(strum_ms).range(-120..=120).prefix("Strum ").suffix(" ms"));
+                                self.mark("chord-strum",strum.rect);
+                                changed |= strum.changed();
+                                strum.on_hover_text("Spread simultaneous chord notes low to high. Use a negative time for an upstroke. Zero plays together.");
+                            }
                         });
                         ui.horizontal_wrapped(|ui| {
                             let min = block
