@@ -805,7 +805,7 @@ impl Studio {
         let p = self.session.p.clone();
         let c = self.view.resolve(&p, &c);
         let name = format!("{} bounce", p.blocks[&c.block].name);
-        let tail = if self.tail { RATE as u64 * 2 } else { 0 };
+        let tail = if self.tail { p.tail_frames() } else { 0 };
         self.launch("Bouncing to a new audio block", false, false, move |_| {
             let a = formats::bounce(&p, &c, tail)?;
             Ok(Outcome::Imported(vec![(name, a)]))
@@ -914,7 +914,11 @@ impl Studio {
                 (
                     selection,
                     None,
-                    if self.tail { 2 * u64::from(RATE) } else { 0 },
+                    if self.tail {
+                        self.session.p.tail_frames()
+                    } else {
+                        0
+                    },
                 )
             }
             ExportKind::Audio(_) => {

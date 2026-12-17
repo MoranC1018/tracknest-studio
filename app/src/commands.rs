@@ -85,6 +85,7 @@ pub enum Command {
         track: Id,
         value: Mix,
     },
+    Effects(crate::effects::Settings),
     Master {
         db: f32,
         return_db: f32,
@@ -484,6 +485,10 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                 p.track_mut(track)?.mix = value;
             }
             Ok(track)
+        }
+        Effects(settings) => {
+            p.effects = settings;
+            Ok(0)
         }
         Master { db, return_db } => {
             p.master_db = db;

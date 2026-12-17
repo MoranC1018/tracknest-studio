@@ -293,7 +293,12 @@ fn stems(
     } else {
         "wet return, add once"
     };
-    file_for(Tap::Wet, "return-delay.wav".into(), json!({"role":role}))?;
+    let wet_name = if p.custom_effects() {
+        "return-effects.wav"
+    } else {
+        "return-delay.wav"
+    };
+    file_for(Tap::Wet, wet_name.into(), json!({"role":role}))?;
     let mut report = Report {
         frames,
         files: writers.len(),
@@ -737,6 +742,18 @@ fn deliver(
                 p.tracks
                     .iter()
                     .map(|t| (t.id.to_string(), json!(t.mix.send)))
+                    .collect(),
+            );
+        }
+        if p.custom_effects() {
+            manifest["version"] = json!(6);
+            manifest["effects"] = json!(p.effects);
+            manifest["return_db"] = json!(p.return_db);
+            manifest["fixed_sends"] = Value::Object(
+                p.all_tracks()
+                    .map(|t| (t.id, t.mix))
+                    .chain(p.buses().iter().map(|b| (b.id, b.mix)))
+                    .map(|(id, m)| (id.to_string(), json!({"delay":m.send,"reverb":m.reverb})))
                     .collect(),
             );
         }

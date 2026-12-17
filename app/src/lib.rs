@@ -11,6 +11,7 @@ pub mod comp_drafts;
 mod decode;
 pub mod device;
 pub mod edges;
+pub mod effects;
 pub mod elastic;
 pub mod fixture;
 pub mod formats;

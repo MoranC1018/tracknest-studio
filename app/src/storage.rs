@@ -1,4 +1,4 @@
-//! Versions TRACKN02 through TRACKN14 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN15 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -121,7 +121,11 @@ const MIX_MOVES: &[u8; 8] = b"TRACKN11";
 const REGIONS: &[u8; 8] = b"TRACKN12";
 const COMP_DRAFTS: &[u8; 8] = b"TRACKN13";
 const PLAYED: &[u8; 8] = b"TRACKN14";
+const SPACE: &[u8; 8] = b"TRACKN15";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.custom_effects() {
+        return SPACE;
+    }
     if !p.sampled.is_empty()
         || p.blocks
             .values()
@@ -193,6 +197,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == REGIONS
         || magic == COMP_DRAFTS
         || magic == PLAYED
+        || magic == SPACE
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")

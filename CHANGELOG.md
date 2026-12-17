@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Set room decay, pre-delay and damping, and adjust delay time, tempo sync and feedback in Mixer. Route both effects in parallel or series. Separate sends, processor levels, EQ bypass and compressor order use project format 15. Tail-enabled exports follow the effects up to one minute.
+
 - Play seven more synthesized sounds with velocity-sensitive resonances. Brush Snare and Frame Drum also work in the drum grid. Earlier instruments keep their original IDs and sound.
 
 - Load key-mapped WAV recordings as playable instruments in Create. Apply them to editable melodies, set strum time and direction, then save the samples with the song. These features require project format 14.

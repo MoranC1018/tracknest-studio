@@ -236,9 +236,19 @@ impl Studio {
             );
             self.mark(format!("delay-send-{id}"), send.rect);
         }
+        let room = ui.add(
+            DragValue::new(&mut m.reverb)
+                .range(0.0..=1.)
+                .speed(0.01)
+                .fixed_decimals(2)
+                .prefix("Reverb send "),
+        );
+        self.mark(format!("reverb-send-{id}"), room.rect);
         if self.advanced {
             ui.separator();
             overline(ui, "CHANNEL EQ");
+            let bypass = ui.checkbox(&mut m.eq_bypass, "Bypass EQ");
+            self.mark(format!("eq-bypass-{id}"), bypass.rect);
             for (v, title) in m.eq.iter_mut().zip(["Low ", "Mid ", "High "]) {
                 ui.add(
                     DragValue::new(v)
@@ -260,6 +270,9 @@ impl Studio {
             );
             self.mark(format!("threshold-{id}"), threshold.rect);
             hint(ui, "3:1  /  10 ms  /  140 ms");
+            let order = ui.checkbox(&mut m.compress_first, "Compress first");
+            self.mark(format!("comp-first-{id}"), order.rect);
+            order.on_hover_text("Compress before the EQ. Clear to equalize first.");
             if ui
                 .button("Reset strip")
                 .on_hover_text("Reset the fixed mixer settings. Drawn curves are preserved.")
@@ -307,7 +320,7 @@ impl Studio {
         if self.advanced {
             ui.separator();
             overline(ui, "SHARED RETURN");
-            hint(ui, "250 ms stereo delay. Wet only, post-fader sends.");
+            hint(ui, "Delay and reverb. Wet only, post-fader sends.");
             hint(
                 ui,
                 "Stems include one separate return. Master gain is excluded.",
@@ -342,7 +355,15 @@ impl Studio {
                 {
                     self.advanced = !self.advanced;
                 }
-                hint(ui, "Choose Automate for volume, pan and delay send.");
+                let fx = pill(ui, "Effects", self.effects_open, LILAC);
+                self.mark("mix-effects", fx.rect);
+                if fx
+                    .on_hover_text("Set delay, tempo sync, reverb and effect order.")
+                    .clicked()
+                {
+                    self.effects_open = !self.effects_open;
+                }
+                hint(ui, "Automate volume, pan and delay send.");
             } else {
                 hint(
                     ui,
@@ -355,6 +376,10 @@ impl Studio {
             self.routing_panel(ui);
             return;
         }
+        if self.effects_open {
+            self.effects_panel(ui);
+            ui.add_space(6.);
+        }
         let buses = if self.scope() == 0 {
             self.session
                 .p
@@ -366,8 +391,8 @@ impl Studio {
             vec![]
         };
         let controls =
-            if self.advanced { 483. } else { 301. } + if buses.is_empty() { 0. } else { 22. };
-        let height = (ui.available_height() - controls).clamp(124., 315.);
+            if self.advanced { 550. } else { 337. } + if buses.is_empty() { 0. } else { 22. };
+        let height = (ui.available_height() - controls).clamp(92., 315.);
         let ids = self
             .session
             .p
@@ -614,8 +639,8 @@ impl Studio {
                         if ui.ctx().screen_rect().height()>=745. || bundle {
                         ui.separator();
                         hint(ui,match mode{
-                            Output::Master|Output::Float=>"Includes the shared delay and master fader.",
-                            Output::Flac=>"Includes the shared delay and master fader. Tracknest checks the full file before saving. Clipping stops export.",
+                            Output::Master|Output::Float=>"Includes the shared effects and master fader.",
+                            Output::Flac=>"Includes the shared effects and master fader. Tracknest checks the full file before saving. Clipping stops export.",
                             Output::TrackFeeds=>"These track files skip bus effects and bus mutes. The separate wet return is for reference. Use Aligned stems to match the mix.",
                             Output::Stems if routed=>"Sum the final buses, direct tracks and one wet return. Apply master gain once after summing.",
                             Output::Stems=>"Sum all tracks and the wet return once. Apply the master gain after summing.",

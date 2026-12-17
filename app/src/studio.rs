@@ -52,6 +52,8 @@ mod edge_controls;
 mod edge_ui;
 #[path = "editor.rs"]
 mod editor;
+#[path = "effects_ui.rs"]
+mod effects_ui;
 #[cfg(test)]
 #[path = "equipment_controls.rs"]
 mod equipment_controls;
@@ -401,6 +403,7 @@ pub struct Studio {
     tail: bool,
     folder_name: String,
     advanced: bool,
+    effects_open: bool,
     routing: bus_ui::RoutingView,
     group_name: String,
     last_pick: Option<(Id, f64)>,
@@ -474,6 +477,7 @@ impl Studio {
             tail: true,
             folder_name: "Tracks".into(),
             advanced: false,
+            effects_open: false,
             routing: Default::default(),
             group_name: "Section".into(),
             last_pick: None,
@@ -620,6 +624,7 @@ impl Studio {
         let live = match &cmd {
             Command::Mix { track, value } => Some(Change::Strip(*track, *value)),
             Command::Master { db, return_db } => Some(Change::Output(*db, *return_db)),
+            Command::Effects(s) => Some(Change::Effects(*s)),
             _ => None,
         };
         if self.recording()

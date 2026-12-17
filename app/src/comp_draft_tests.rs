@@ -294,7 +294,17 @@ fn an_older_header_or_offline_recording_cannot_silently_discard_a_draft() {
     let id = s.apply(add("Version 1", &a)).unwrap();
     storage::save(&s.p, &path).unwrap();
     let bytes = fs::read(&path).unwrap();
-    for head in [b"TRACKN02", b"TRACKN12", b"TRACKN14", b"LOOPRM02"] {
+    for head in [b"TRACKN14", b"TRACKN15"] {
+        let mut compatible = bytes.clone();
+        compatible[..8].copy_from_slice(head);
+        let copy = dir.join(format!("Compatible-{}.nest", String::from_utf8_lossy(head)));
+        fs::write(&copy, &compatible).unwrap();
+        let loaded = storage::open(&copy).unwrap();
+        assert_eq!(loaded.comp_drafts().len(), 1);
+        assert!(loaded.resume_comp(id).is_ok());
+        assert_eq!(fs::read(copy).unwrap(), compatible);
+    }
+    for head in [b"TRACKN02", b"TRACKN12", b"TRACKN99", b"LOOPRM02"] {
         let mut changed = bytes.clone();
         changed[..8].copy_from_slice(head);
         let suspect = dir.join(format!("Suspect-{}.nest", String::from_utf8_lossy(head)));

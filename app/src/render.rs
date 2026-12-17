@@ -5,7 +5,7 @@ use crate::{
     project::*,
 };
 use looproom_instruments::{preset, Voice};
-use looproom_mixer::{polarity, Compressor, Delay, Eq, Fader, Meter, Pan, Stereo};
+use looproom_mixer::{polarity, Compressor, Eq, Fader, Meter, Pan, Stereo};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +150,12 @@ impl Channel {
         ch
     }
     fn configure(&mut self, m: Mix) {
+        if self.value.eq_bypass != m.eq_bypass || (m.eq == [0.; 3] && self.value.eq != m.eq) {
+            self.eq = Eq::new(RATE);
+        }
+        if self.value.compression != m.compression {
+            self.comp = Compressor::new(RATE);
+        }
         self.value = m;
         self.pan_frame = u64::MAX;
         self.position = m.pan;
@@ -178,7 +184,7 @@ impl Channel {
         self.through = clock;
     }
     fn ringing(&self) -> bool {
-        (self.value.eq != [0.; 3] && self.eq.has_tail())
+        (!self.value.eq_bypass && self.value.eq != [0.; 3] && self.eq.has_tail())
             || (self.value.compression && self.comp.recovering())
     }
     fn process(&mut self) -> Stereo {
@@ -188,10 +194,13 @@ impl Channel {
         }
         let old = std::mem::replace(&mut self.input, [0.; 2]);
         let mut x = polarity(old, self.value.polarity);
-        if self.value.eq != [0.; 3] {
+        if self.value.compression && self.value.compress_first {
+            x = self.comp.apply(x)
+        }
+        if !self.value.eq_bypass && self.value.eq != [0.; 3] {
             x = self.eq.apply(x)
         }
-        if self.value.compression {
+        if self.value.compression && !self.value.compress_first {
             x = self.comp.apply(x)
         }
         self.fade.apply(x)
@@ -384,7 +393,8 @@ pub struct Renderer {
     events: Vec<Event>,
     next: usize,
     active: Vec<Event>,
-    delay: Delay,
+    effects: crate::effects::Rack,
+    pub(crate) tail: u64,
     master: Fader,
     return_gain: Fader,
     legacy_bar: Option<u64>,
@@ -488,7 +498,8 @@ impl Renderer {
             events: plan.events,
             next: 0,
             active: Vec::with_capacity(256),
-            delay: Delay::new(RATE, 250., 0.25),
+            effects: crate::effects::Rack::new(p.effects),
+            tail,
             master: Fader::default(),
             return_gain: Fader::default(),
             legacy_bar: classic.then(|| p.frame(BAR)),
@@ -551,6 +562,9 @@ impl Renderer {
         }
         self.route(240);
     }
+    pub(crate) fn set_effects(&mut self, s: crate::effects::Settings) {
+        self.effects.configure(s)
+    }
     pub fn set_master(&mut self, main: f32, ret: f32, ramp: u32) {
         self.master.set_db(
             if main <= -90. {
@@ -588,6 +602,7 @@ impl Renderer {
             add(&mut channel.input, v);
         }
         let mut sends = [0.; 2];
+        let mut room = [0.; 2];
         let mut sum = [0.; 2];
         // Every root still produces a stem sample, including silent roots.
         // The mixer and meter path is unchanged for each scheduled strip.
@@ -612,6 +627,9 @@ impl Renderer {
                 .map_or(ch.value.send, |lane| lane.sample(frame, &self.musical_time));
             if amount > 0. && !ch.muted_by_parent {
                 add(&mut sends, signal.map(|x| x * amount));
+            }
+            if ch.value.reverb > 0. && !ch.muted_by_parent {
+                add(&mut room, signal.map(|x| x * ch.value.reverb));
             }
             add(&mut self.meter_frame[ch.meter], signal);
             let output = if let Some(group) = ch.parent {
@@ -640,7 +658,9 @@ impl Renderer {
         for (meter, signal) in self.meters.iter_mut().zip(&mut self.meter_frame) {
             meter.push(std::mem::take(signal));
         }
-        self.wet = self.return_gain.apply(self.delay.wet(sends));
+        self.wet = self
+            .return_gain
+            .apply(self.effects.wet(sends, room, frame, &self.musical_time));
         add(&mut sum, self.wet);
         if let Some(bar) = self.legacy_bar {
             let fade = ((bar - frame % bar - 1) as f32 / (RATE as f32 * 0.004)).min(1.);

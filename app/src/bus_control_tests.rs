@@ -24,6 +24,62 @@ fn mixer(w: f32, h: f32) -> (Rig, [Id; 3]) {
     press(&mut r, "page-Mixer");
     (r, ids)
 }
+#[test]
+fn effects_are_directly_reachable_and_each_drag_undoes_once() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let (mut r, [lead, ..]) = mixer(w, h);
+        let p = r.hit(&format!("reverb-send-{lead}")).unwrap();
+        assert!(p.bottom() < h - 25., "{p:?}");
+        let a = p.center();
+        r.drag(a, a + egui::vec2(41., 0.));
+        assert!(r.app.session.p.track(lead).unwrap().mix.reverb > 0.);
+        press(&mut r, "mix-effects");
+        for k in [
+            "echo-enable",
+            "echo-time",
+            "echo-feedback",
+            "echo-wet",
+            "room-enable",
+            "room-pre",
+            "room-decay",
+            "room-damping",
+            "room-wet",
+            "effects-order",
+        ] {
+            let p = r.hit(k).unwrap();
+            assert!(p.bottom() < h - 25. && p.right() < w, "{k}: {p:?}");
+        }
+        let old = r.app.session.p.effects;
+        let a = r.hit("room-decay").unwrap().center();
+        r.drag(a, a + egui::vec2(32., 0.));
+        assert!(r.app.session.p.effects.decay > old.decay);
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        r.frame(vec![]);
+        assert_eq!(r.app.session.p.effects, old);
+        press(&mut r, "room-enable");
+        assert!(!r.app.session.p.effects.reverb_on);
+        press(&mut r, "echo-mode");
+        press(&mut r, "echo-eighth");
+        assert_eq!(r.app.session.p.effects.sync, crate::effects::Sync::Eighth);
+        press(&mut r, "effects-order");
+        press(&mut r, "effects-echo-room");
+        assert_eq!(
+            r.app.session.p.effects.order,
+            crate::effects::Order::DelayThenRoom
+        );
+        capture(
+            &mut r,
+            if w < 1000. {
+                "Compact sends"
+            } else {
+                "Room and echo"
+            },
+        );
+        press(&mut r, "effects-reset");
+        assert_eq!(r.app.session.p.effects, old);
+        assert!(r.app.session.p.track(lead).unwrap().mix.reverb > 0.);
+    }
+}
 fn capture(r: &mut Rig, title: &str) {
     if let Some(root) = std::env::var_os("TRACKNEST_CHANNEL_VIEWS") {
         r.screenshot(&PathBuf::from(root).join(format!("{title}.png")))

@@ -47,6 +47,7 @@ pub struct Levels {
 pub enum Change {
     Strip(Id, Mix),
     Output(f32, f32),
+    Effects(crate::effects::Settings),
 }
 #[path = "cable.rs"]
 pub(crate) mod cable;
@@ -235,12 +236,13 @@ struct Adapter {
 impl Adapter {
     fn song(render: Renderer, rate: u32) -> Result<Self> {
         let length = render.end.saturating_sub(render.cursor);
-        if length <= PLAY_TAIL {
+        let tail = render.tail;
+        if length <= tail {
             return Err("Put the playhead before the end of the arrangement".into());
         }
         let mut adapter = Self::new(render, rate, 0, length)?;
         adapter.origin = Some(adapter.render.loop_origin());
-        adapter.boundary = length - PLAY_TAIL;
+        adapter.boundary = length - tail;
         Ok(adapter)
     }
     fn new(render: Renderer, rate: u32, lead: u64, length: u64) -> Result<Self> {
@@ -318,6 +320,7 @@ impl Adapter {
             match cmd {
                 Change::Strip(id, value) => self.render.set_mix(id, value),
                 Change::Output(db, ret) => self.render.set_master(db, ret, 240),
+                Change::Effects(s) => self.render.set_effects(s),
             }
         }
         let space = pipe.queue.capacity() - pipe.queue.len();
@@ -540,7 +543,11 @@ impl Window {
                 Renderer::isolated(
                     p,
                     if self.duration.is_none() {
-                        PLAY_TAIL
+                        if p.custom_effects() {
+                            p.tail_frames()
+                        } else {
+                            PLAY_TAIL
+                        }
                     } else {
                         0
                     },
@@ -563,7 +570,7 @@ impl Window {
         if let Some(end) = self.cycle_out {
             if source.origin.is_none()
                 || end <= self.start
-                || end > source.render.end.saturating_sub(PLAY_TAIL)
+                || end > source.render.end.saturating_sub(source.render.tail)
             {
                 return Err("The loop must fit inside this arrangement.".into());
             }

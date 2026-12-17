@@ -21,12 +21,16 @@ impl Renderer {
             add(&mut self.channels[e.channel].input, v);
         }
         let mut sends = [0.; 2];
+        let mut room = [0.; 2];
         let mut sum = [0.; 2];
         for i in (0..self.channels.len()).rev() {
             let ch = &mut self.channels[i];
             let signal = ch.process();
             if ch.value.send > 0. && !ch.muted_by_parent {
                 add(&mut sends, signal.map(|x| x * ch.value.send));
+            }
+            if ch.value.reverb > 0. && !ch.muted_by_parent {
+                add(&mut room, signal.map(|x| x * ch.value.reverb));
             }
             add(&mut self.meter_frame[ch.meter], signal);
             if let Some(parent) = ch.parent {
@@ -41,7 +45,9 @@ impl Renderer {
         for (meter, signal) in self.meters.iter_mut().zip(&mut self.meter_frame) {
             meter.push(std::mem::take(signal));
         }
-        self.wet = self.return_gain.apply(self.delay.wet(sends));
+        self.wet = self
+            .return_gain
+            .apply(self.effects.wet(sends, room, frame, &self.musical_time));
         add(&mut sum, self.wet);
         if let Some(bar) = self.legacy_bar {
             let fade = ((bar - frame % bar - 1) as f32 / (RATE as f32 * 0.004)).min(1.);
@@ -70,6 +76,7 @@ fn phrase(instances: u64, fx: bool) -> (Project, Id, Id) {
         a.mix.send = 0.38;
         b.mix.pan = 0.6;
         b.mix.send = 0.25;
+        b.mix.reverb = 0.34;
     }
     a.clips.push(Placement::new(p.alloc(), wav, 0));
     a.clips.push(Placement::new(p.alloc(), wav, 14));

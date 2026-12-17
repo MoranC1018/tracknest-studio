@@ -46,6 +46,12 @@ pub struct Mix {
     pub mute: bool,
     pub solo: bool,
     pub send: f32,
+    #[serde(default, skip_serializing_if = "crate::effects::zero")]
+    pub reverb: f32,
+    #[serde(default, skip_serializing_if = "crate::effects::disabled")]
+    pub eq_bypass: bool,
+    #[serde(default, skip_serializing_if = "crate::effects::disabled")]
+    pub compress_first: bool,
     pub polarity: bool,
     pub eq: [f32; 3],
     pub compression: bool,
@@ -59,6 +65,9 @@ impl Default for Mix {
             mute: false,
             solo: false,
             send: 0.,
+            reverb: 0.,
+            eq_bypass: false,
+            compress_first: false,
             polarity: false,
             eq: [0.; 3],
             compression: false,
@@ -71,6 +80,7 @@ impl Mix {
         (-90.0..=12.0).contains(&self.db)
             && (-1.0..=1.0).contains(&self.pan)
             && (0.0..=1.0).contains(&self.send)
+            && (0.0..=1.0).contains(&self.reverb)
             && self.eq.iter().all(|v| (-18.0..=18.0).contains(v))
             && (-60.0..=0.0).contains(&self.threshold)
     }
@@ -299,6 +309,8 @@ pub struct Project {
     pub(crate) sampled: BTreeMap<String, Arc<crate::instrument::Instrument>>,
     pub master_db: f32,
     pub return_db: f32,
+    #[serde(default, skip_serializing_if = "crate::effects::Settings::unchanged")]
+    pub effects: crate::effects::Settings,
     pub tonic: u8,
     pub minor: bool,
     #[serde(default)]
@@ -351,6 +363,7 @@ impl Project {
             sampled: BTreeMap::new(),
             master_db: -6.,
             return_db: -6.,
+            effects: Default::default(),
             tonic: 0,
             minor: false,
             legacy: false,
@@ -591,6 +604,9 @@ impl Project {
             || self.tracks.len() > 256
         {
             return Err("Invalid title, tempo, level or project size".into());
+        }
+        if !self.effects.valid() {
+            return Err("Invalid delay or reverb setting.".into());
         }
         if self.regions.len() > crate::regions::MAX_REGIONS {
             return Err("Too many named ranges.".into());

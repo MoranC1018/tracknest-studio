@@ -46,7 +46,11 @@ impl Studio {
         };
         (
             self.delivery.range,
-            if use_tail { 2 * u64::from(RATE) } else { 0 },
+            if use_tail {
+                self.session.p.tail_frames()
+            } else {
+                0
+            },
         )
     }
     pub(super) fn selection_paths(&self) -> Result<Vec<Vec<Id>>> {
@@ -119,7 +123,11 @@ impl Studio {
             self.listen.path().play_excerpt(
                 &score,
                 w,
-                if self.tail { u64::from(RATE) * 2 } else { 0 },
+                if self.tail {
+                    self.session.p.tail_frames()
+                } else {
+                    0
+                },
             )
         })();
         self.start_audio(result, Transport::Preview);
@@ -320,11 +328,10 @@ impl Studio {
         };
         let tail = ui.checkbox(
             option,
-            if ranged {
-                "Let notes and effects ring out for 2 s"
-            } else {
-                "Include two seconds of release and delay"
-            },
+            format!(
+                "Include note and effect tails ({:.2} s)",
+                self.session.p.tail_frames() as f64 / RATE as f64
+            ),
         );
         self.mark("export-tail", tail.rect);
         if ranged {
