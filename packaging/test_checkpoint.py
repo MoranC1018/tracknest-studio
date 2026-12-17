@@ -1,5 +1,6 @@
 """Exercise the source gate in isolated, disposable Git histories."""
 from pathlib import Path, PureWindowsPath
+import json
 import os
 import subprocess
 import sys
@@ -18,7 +19,7 @@ class SourceCheck(unittest.TestCase):
         self.root = Path(temp.name)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-        self.git("init", "--quiet", "-b", "dev/test")
+        self.git("init", "--quiet", "-b", "dev/tracknest")
         self.git("config", "user.name", "Test maintainer")
         self.git("config", "user.email", "maintainer@example.invalid")
         self.write("README.md", "Project\n")
@@ -53,10 +54,10 @@ class SourceCheck(unittest.TestCase):
                     "<tracknest-development@tracknest.invalid>")
         self.check("1 outgoing", 0)
 
-    def test_push_refused_before_build(self):
+    def test_reject_main_even_from_the_active_development_branch(self):
         plan = self.root / "proposed-refs"
         plan.write_text(
-            f"refs/heads/dev/test {self.base} refs/heads/main {self.base}\n",
+            f"refs/heads/dev/tracknest {self.base} refs/heads/main {self.base}\n",
             encoding="ascii",
         )
         hooks = CHECK.parents[1] / ".githooks"
@@ -67,14 +68,14 @@ class SourceCheck(unittest.TestCase):
             cwd=self.root, env=self.env, text=True, capture_output=True,
         )
         self.assertNotEqual(run.returncode, 0)
-        self.assertIn("dev/tracknest", run.stderr)
+        self.assertIn("may update dev/tracknest", run.stderr)
 
     def test_recording_removed_before_push(self):
         self.write("clip.wav", "Synthetic placeholder")
         self.commit("Accidentally include audio")
         (self.root / "clip.wav").unlink()
         self.commit("Remove file from tip")
-        self.check("clip.wav")
+        self.check("unreviewed source path")
 
     def test_restored_whitespace(self):
         self.write("README.md", "Project  \n")
@@ -94,6 +95,25 @@ class SourceCheck(unittest.TestCase):
         self.write("README.md", marker + "\n")
         self.commit("Bad example")
         self.assertNotIn(marker, self.check("credential"))
+
+    def test_credential_in_allowed_filename(self):
+        marker = "ghp_" + "abcdefgh" * 5
+        (self.root / "docs").mkdir()
+        self.write(f"docs/{marker}.md", "Plain text\n")
+        self.commit("Accidental file name")
+        self.assertNotIn(marker, self.check("credential"))
+
+    def test_quoted_password_in_documentation(self):
+        marker = "synthetic-" + "0" * 18
+        self.write("README.md", json.dumps({"password": marker}) + "\n")
+        self.commit("Accidental credential in JSON")
+        self.assertNotIn(marker, self.check("credential"))
+
+    def test_disallowed_filename_is_redacted(self):
+        private_name = "personal-title" + ".wav"
+        self.write(private_name, "test\n")
+        self.commit("Accidental media")
+        self.assertNotIn(private_name, self.check("unreviewed source path"))
 
     def test_dirty_checkout(self):
         self.write("README.md", "Unsaved work\n")

@@ -21,8 +21,15 @@ SOURCE = re.compile(
     re.ASCII,
 )
 RULES = {
-    "local path": r"(?i)(?:\b[A-Z]:[\\/]+(?:Users|Coding|Documents|Downloads|Temp|Windows|Program Files)\b|/(?:Users|home|root)/)",
-    "credential": r"(?i)(?:\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[\w=-]{18,}|-----BEGIN [\w ]*PRIVATE KEY|https?://[^/\s]+:[^/\s]+@|(?:api[_-]?key|password|token|secret)\s*[:=]\s*['\x22]?[^\s'\x22]{12,})",
+    "local path": (
+        r"(?i)(?:\b[A-Z]:[\\/]+(?:Users|Coding|Documents|Downloads|Temp|Windows|Program Files)\b"
+        r"|/(?:Users|home|root)/)"
+    ),
+    "credential": (
+        r"(?i)(?:\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[\w=-]{18,}"
+        r"|-----BEGIN [\w ]*PRIVATE KEY|https?://[^/\s]+:[^/\s]+@"
+        r"|(?:api[_-]?key|password|token|secret)['\x22]?\s*[:=]\s*['\x22]?[^\s'\x22]{12,})"
+    ),
     "embedded data": r"(?i)(?:data:[^;\s]+;base64,|[A-Za-z0-9+/]{160})",
 }
 
@@ -43,12 +50,13 @@ def tree_objects(commit, objects):
         info, name = entry.split(b"\t", 1)
         mode, kind, oid = info.split()
         path = name.decode("utf-8")
+        scan(path, commit[:9])
         expected = b"100755" if path == ".githooks/pre-push" else b"100644"
         if mode != expected or kind != b"blob" or path.casefold() in paths:
-            raise ValueError(f"{commit[:9]}: unexpected mode, type or duplicate path {path!r}")
+            raise ValueError(f"{commit[:9]}: unexpected mode, type or duplicate path for object {oid[:9].decode()}")
         paths.add(path.casefold())
         if path not in ART and not SOURCE.fullmatch(path):
-            raise ValueError(f"{commit[:9]}: unreviewed source path {path!r}")
+            raise ValueError(f"{commit[:9]}: unreviewed source path for object {oid[:9].decode()}")
         objects.setdefault(oid, set()).add(path)
 
 
@@ -68,9 +76,9 @@ def inspect_blobs(objects):
                 if hashlib.sha256(content).hexdigest() != ART[path]:
                     raise ValueError(f"{path}: artwork needs a new provenance review")
             elif b"\0" in content:
-                raise ValueError(f"{path}: binary data in a source file")
+                raise ValueError(f"Object {oid[:9].decode()}: binary data in a source file")
             else:
-                scan(content.decode("utf-8"), f"{path} ({oid[:9].decode()})")
+                scan(content.decode("utf-8"), f"object {oid[:9].decode()}")
 
 
 def check(base, head):
@@ -87,7 +95,7 @@ def check(base, head):
     objects = {}
     for commit in git("rev-list", head).decode().splitlines():
         tree_objects(commit, objects)
-        scan(git("show", "-s", "--format=%B", commit).decode(), commit[:9])
+        scan(git("show", "-s", "--format=%an %ae %cn %ce%n%B", commit).decode(), commit[:9])
     for commit in outgoing:
         try:
             git("diff-tree", "-m", "--root", "--check", commit)
