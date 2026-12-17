@@ -99,6 +99,21 @@ fn visible_menus_walk_from_blank_to_master_without_search_or_devices() {
 }
 
 #[test]
+fn wiki_label_takes_the_reader_to_a_task_without_executing_it() {
+    let mut r = Rig::new(980., 640.);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    select(&mut r, "Help", "guide");
+    press(&mut r, "guide-search");
+    r.frame(vec![egui::Event::Text("Strum".into())]);
+    r.frame(vec![]);
+    capture(&mut r, "Feature index");
+    press(&mut r, "feature-Strum");
+    r.hit("topic-selected-play-single-note-recordings-as-an-instrument")
+        .unwrap();
+    assert!(r.app.session.p.blocks.is_empty() && !r.app.session.dirty() && !r.app.active());
+}
+#[test]
 fn feature_guide_handles_keyboard_focus_and_returns_to_the_original_song() {
     let mut r = Rig::new(980., 640.);
     r.frame(vec![]);

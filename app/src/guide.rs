@@ -8,8 +8,80 @@ use std::sync::OnceLock;
 #[derive(Default)]
 pub(super) struct GuideState {
     filter: String,
+    index: bool,
+    last_query: String,
     topic: usize,
     last: Option<usize>,
+}
+struct Feature {
+    group: &'static str,
+    label: &'static str,
+    shortcut: &'static str,
+    example: &'static str,
+    topic: usize,
+    keywords: String,
+}
+
+/// The Markdown table is the source for the offline index too. Resolve the
+/// links once at startup of Help. A malformed row is caught in the gate.
+fn features() -> &'static [Feature] {
+    static INDEX: OnceLock<Vec<Feature>> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut group = "";
+        let mut index = Vec::new();
+        for line in include_str!("../../docs/Features.md").lines() {
+            if let Some(name) = line.strip_prefix("## ") {
+                group = name;
+                continue;
+            }
+            let Some((label, tail)) = line
+                .strip_prefix("| [")
+                .and_then(|r| r.split_once("](Guide.md#"))
+            else {
+                continue;
+            };
+            let Some((key, tail)) = tail.split_once(") | ") else {
+                continue;
+            };
+            let Some((shortcut, example)) = tail.trim_end_matches(" |").split_once(" | ") else {
+                continue;
+            };
+            let Some(topic) = topics().iter().position(|t| t.key == key) else {
+                continue;
+            };
+            index.push(Feature {
+                group,
+                label,
+                shortcut: shortcut.trim_matches('`'),
+                example,
+                topic,
+                keywords: format!("{group} {label} {shortcut} {example}").to_lowercase(),
+            });
+        }
+        index
+    })
+}
+#[test]
+fn every_index_entry_opens_a_local_guide_section() {
+    let entries = features();
+    assert!(!entries.is_empty());
+    assert_eq!(
+        entries.len(),
+        include_str!("../../docs/Features.md")
+            .lines()
+            .filter(|l| l.starts_with("| ["))
+            .count()
+    );
+    for f in entries {
+        assert!(
+            !f.group.is_empty()
+                && !f.label.is_empty()
+                && !f.example.is_empty()
+                && !topics()[f.topic].text.trim().is_empty(),
+            "{}",
+            f.label
+        );
+    }
 }
 struct Topic {
     title: &'static str,
@@ -86,8 +158,64 @@ impl Studio {
         });
         self.guide = Some(GuideState {
             topic,
+            index: !shortcuts,
             ..Default::default()
         });
+    }
+    fn feature_index(&mut self, ui: &mut egui::Ui, g: &mut GuideState, h: f32) {
+        ui.label(
+            RichText::new("Feature index")
+                .size(18.)
+                .strong()
+                .color(MINT),
+        );
+        let q = g.filter.trim().to_lowercase();
+        let exact = features().iter().any(|f| f.label.to_lowercase() == q);
+        let mut area = ScrollArea::vertical()
+            .id_salt("guide-index")
+            .max_height(h - 38.)
+            .auto_shrink([false, false]);
+        if g.last.is_some() || g.last_query != q {
+            area = area.scroll_offset(Vec2::ZERO);
+        }
+        g.last = None;
+        area.show(ui, |ui| {
+            let mut last = "";
+            for f in features().iter().filter(|f| {
+                if exact {
+                    f.label.to_lowercase() == q
+                } else {
+                    f.keywords.contains(&q)
+                }
+            }) {
+                if f.group != last {
+                    ui.add_space(6.);
+                    ui.strong(f.group);
+                    ui.separator();
+                    last = f.group;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    let pick = ui.link(RichText::new(f.label).color(MINT).underline());
+                    self.mark(format!("feature-{}", f.label), pick.rect);
+                    if pick.on_hover_text(topics()[f.topic].title).clicked() {
+                        g.index = false;
+                        g.topic = f.topic;
+                        g.filter.clear();
+                    }
+                    if f.shortcut != "—" {
+                        ui.monospace(f.shortcut);
+                    }
+                    ui.label(f.example);
+                });
+            }
+            if last.is_empty() {
+                hint(
+                    ui,
+                    "No matching controls. Select a topic or try a shorter word.",
+                );
+            }
+        });
+        g.last_query = q;
     }
     pub(super) fn guide_panel(&mut self, ctx: &Context) {
         let Some(mut g) = self.guide.take() else {
@@ -118,10 +246,19 @@ impl Studio {
                             .desired_width(f32::INFINITY),
                     );
                     self.mark("guide-search", field.rect);
+                    if field.changed() {
+                        g.index = true;
+                    }
+                    let index = ui.selectable_label(g.index, "Feature index");
+                    self.mark("guide-index", index.rect);
+                    if index.clicked() {
+                        g.index = true;
+                        g.filter.clear();
+                    }
                     let q = g.filter.trim().to_lowercase();
                     ScrollArea::vertical()
                         .id_salt("guide-contents")
-                        .max_height(h - 38.)
+                        .max_height(h - 65.)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             let mut any = false;
@@ -132,13 +269,14 @@ impl Studio {
                                 {
                                     continue;
                                 }
-                                let b = ui.selectable_label(i == g.topic, item.title);
+                                let b = ui.selectable_label(!g.index && i == g.topic, item.title);
                                 self.mark(format!("topic-{}", item.key), b.rect);
-                                if i == g.topic {
+                                if !g.index && i == g.topic {
                                     self.mark(format!("topic-selected-{}", item.key), b.rect);
                                 }
                                 if b.clicked() {
                                     g.topic = i;
+                                    g.index = false;
                                 }
                                 any = true;
                             }
@@ -150,6 +288,10 @@ impl Studio {
                 ui.separator();
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
+                    if g.index {
+                        self.feature_index(ui, &mut g, h);
+                        return;
+                    }
                     let t = &all[g.topic];
                     ui.label(RichText::new(t.title).size(18.).strong().color(MINT));
                     let mut area = ScrollArea::vertical()

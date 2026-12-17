@@ -4,6 +4,7 @@ Work on **dev/tracknest**. Keep **main** stable and review any merge separately.
 
 ## Change and test
 
+- For each change to a visible control, add or update the label, shortcut, guide link and example in the [feature wiki](Features.md) in the same pull request. Document the steps and limits once in the [guide](Guide.md). Keep gaps and acceptance exercises in [workflow coverage](Workflows.md) and implementation details in architecture or API notes. Run `python -B packaging/check_help.py` to check local links. The Windows checkpoint also checks every command label and shortcut against Help and exercises a link from the live reader.
 - Keep each commit focused on a testable change. Review the staged diff and include the test that reproduces a defect. Keep unrelated edits separate.
 - Use the Windows build and verification instructions in the [README](../README.md). For a visible change, inspect the actual UI at compact and normal widths. For an audio change, compare rendered samples and check saving and reopening. Record which checks still need hardware or a listener.
 - Use original synthesized fixtures or material with documented permission. The verification command creates its own projects and audio locally. Keep personal recordings and reference music outside this checkout.

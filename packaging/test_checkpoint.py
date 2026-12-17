@@ -13,6 +13,20 @@ import bundle
 CHECK = Path(__file__).with_name("check_source.py").resolve()
 
 
+class HelpCheck(unittest.TestCase):
+    def test_versioned_feature_wiki(self):
+        import check_help
+        check_help.validate(CHECK.parents[1])
+
+    def test_missing_guide_section_and_escaping_link_fail(self):
+        import check_help
+        site = {"docs/Guide.md": {"a-voice"}}
+        check_help.validate_target(site, "docs/Features.md", "Guide.md#a-voice")
+        for target in ["Guide.md#missing", "Moved.md", "../../outside.md", "file://example"]:
+            with self.assertRaises(ValueError):
+                check_help.validate_target(site, "docs/Features.md", target)
+
+
 class LaunchCheck(unittest.TestCase):
     def test_native_error_survives_the_package_log_tail(self):
         target = Path("Example.nest")

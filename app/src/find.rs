@@ -716,6 +716,24 @@ impl Studio {
 mod catalog_checks {
     use super::*;
     #[test]
+    fn the_feature_wiki_lists_the_actual_labels_and_key_bindings() {
+        let wiki = include_str!("../../docs/Features.md");
+        for e in ITEMS {
+            let prefix = format!("| [{}](Guide.md#", e.name);
+            let row = wiki
+                .lines()
+                .find(|l| l.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("Missing help for {}", e.name));
+            if !e.shortcut.is_empty() {
+                assert!(
+                    row.contains(&format!("`{}`", e.shortcut)),
+                    "Check shortcut for {}",
+                    e.name
+                );
+            }
+        }
+    }
+    #[test]
     fn every_visible_task_has_a_unique_key_and_can_be_found_by_its_full_name() {
         let app = Studio::silent();
         let mut keys = BTreeSet::new();

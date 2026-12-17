@@ -4,7 +4,7 @@ Tracknest is a native Windows music editor. Start with a blank arrangement. Sing
 
 **Windows x64 development source · 0.2.0-rc27**
 
-This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
+This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. Open **Help > Feature guide** (F1) in the app or browse the [feature wiki](docs/Features.md) by control name. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
 ## Start a song
 
@@ -13,7 +13,7 @@ This branch contains source code for testing. Build locally using the [instructi
 3. Choose **Arrange**. Drag a block onto a lane. Double-click it to edit its content. Use **File** to name the session and **Save** to create a portable `.nest` project.
 4. Balance channels in **Mixer**. In **Export**, use **Check master** to review loudness and peaks. Choose a stereo master, aligned stems, reusable blocks or a MIDI file.
 
-When you build a Windows package locally, it includes **Guide.md**, **Validation.md**, **Build.json**, **Third-party.md** and the full dependency notices in **Licenses.txt**. Open **Examples/Ode to Joy.nest** explicitly for a short synthetic rehearsal. **Examples/Two verses.nest** demonstrates separate editable arrangements. **Examples/Lantern Steps.nest** takes one original line through three contrasting sections. Double-click **Wide return**, then **Lift** to see the nested parts. Use Save As on a copy when experimenting.
+When you build a Windows package locally, it includes **Features.md**, **Guide.md**, **Workflows.md**, **Validation.md**, **Build.json**, **Third-party.md** and the full dependency notices in **Licenses.txt**. Open **Examples/Ode to Joy.nest** explicitly for a short synthetic rehearsal. **Examples/Two verses.nest** demonstrates separate editable arrangements. **Examples/Lantern Steps.nest** takes one original line through three contrasting sections. Double-click **Wide return**, then **Lift** to see the nested parts. Use Save As on a copy when experimenting.
 
 To repair a stereo loop, open **Examples/Channel repair.nest** or drop a stereo WAV in **Create**. Use **Edit range** to affect one input or both, then **Channel mix** for the two output rows. **Split L/R**, **Extract L**, **Extract R** and **Make mono** each keep the original. Try **Examples/Phrase balance.nest** for sample inspection and independent left and right gain curves. Click a peak in **Create** to zoom to a single source sample. Use **Gain curve** to shape the phrase. Projects with gain points require a version 4 reader or newer.
 

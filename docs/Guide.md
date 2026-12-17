@@ -10,7 +10,7 @@ The menu bar stays above the workspace. **File** handles songs and media. **Edit
 
 Choose **Create > Open as Panel** or **Window > Create panel** to see the current editor. Arrange, Mixer and Export have the same choice. The tab below the menu stays available when the menu closes. Changing panels keeps your project and undo history. For a first beat, choose **Create > Draw a beat**, add a few hits, choose **Arrange > Place at cursor**, then open **Mixer > Delay and reverb**.
 
-Press **F10** to focus File, then use Left or Right, Enter to open the menu, Tab to reach an action and Enter to choose it. Escape closes a menu. **Help > Feature guide** or **F1** opens this guide without a connection. **Help > Keyboard shortcuts** jumps to the key list. These actions stay unavailable while a recording or a safety prompt needs your attention.
+Press **F10** to focus File, then use Left or Right, Enter to open the menu, Tab to reach an action and Enter to choose it. Escape closes a menu. **Help > Feature guide** or **F1** opens the offline feature index. Select a control name for its instructions or type a label, such as **Strum**, in the filter. Select **Feature index** to return to the list. **Help > Keyboard shortcuts** jumps to the key list. These actions stay unavailable while a recording or a safety prompt needs your attention.
 
 ### Shape an instrumental part
 
@@ -366,6 +366,8 @@ Use **Choose destination** to write the file. Both 24-bit options stop at a samp
 Choose a new folder name for stems or blocks. The manifest records IDs, start times and tempo context. Basic whole-song folders use version 2. Selection and range details require at least version 3, bus routing version 4 and pan or delay curves version 5. The manifest lists the placement paths and mute choices or the exact interval and total frames including the tail. An audio source region uses native sample frames, an exclusive end frame and speed. A changed block includes its duration ratio and pitch in cents. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Each block entry includes its two fade lengths in 48 kHz project frames. A tail adds at least two seconds. Longer settings extend it up to one minute. Check the end of long echoes by ear. With custom effects, manifest version 6 includes the fixed sends, processors and return gain. **Aligned stems** contains one wet file named `return-effects.wav` or, with the original settings, `return-delay.wav`. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
 
 ## Save, recover and open by double-click
+
+Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .nest file. Use **Save project as…** for a separate version. Reopen your work using **File > Open project or recovery…**. On Windows, double-clicking opens it in whichever app you have chosen for .nest.
 
 ### Opening earlier and newer projects
 

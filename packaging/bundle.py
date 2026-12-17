@@ -1297,9 +1297,16 @@ def package(cli, root, extracted):
     app.mkdir()
     proof = root / "Verification"
     shutil.copy2(TARGET, app / "Tracknest.exe")
-    for rel in ["README.md", "CHANGELOG.md", "docs/Guide.md", "docs/Third-party.md",
+    for rel in ["CHANGELOG.md", "docs/Features.md", "docs/Guide.md", "docs/Workflows.md",
+                "docs/Third-party.md",
                 "docs/Validation.md", "packaging/Tracknest-Association.ps1"]:
         shutil.copy2(ROOT / rel, app / Path(rel).name)
+    # Offline readers find the same pages beside the executable. The source-only
+    # development notes are outside the portable collection.
+    readme = (ROOT / "README.md").read_text(encoding="utf-8").replace(
+        "[development notes](docs/Development.md)", "development notes in the source tree"
+    ).replace("](docs/", "](")
+    (app / "README.md").write_text(readme, encoding="utf-8")
     deps, licenses = generate_notices(app / "Licenses.txt")
     print("External dependencies",deps,"Distinct legal texts",licenses)
     exe = app / "Tracknest.exe"
