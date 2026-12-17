@@ -204,7 +204,11 @@ impl Studio {
                             Ok(id)
                         });
                         if let Some(id) = self.result(result) {
-                            self.edit(id);
+                            if crate::beats::Grid::read(&self.session.p, id).is_ok() {
+                                self.open_beat(id);
+                            } else {
+                                self.edit(id);
+                            }
                             self.tell(format!("{} added. Drag from Blocks to Arrange. Song tempo and source files are unchanged.",super::ui::plural(count,"block")));
                         }
                     }
@@ -533,14 +537,9 @@ impl Studio {
                 if path.extension().is_some_and(|ext| {
                     ext.eq_ignore_ascii_case("mid") || ext.eq_ignore_ascii_case("midi")
                 }) {
-                    let patterns = formats::read_midi(&path)?;
-                    for pattern in patterns.blocks.into_values() {
-                        if cancel.load(Ordering::Acquire) {
-                            return Err("Import cancelled".into());
-                        }
-                        id = draft.add(pattern);
-                        count += 1;
-                    }
+                    let added = crate::midi::import_blocks(&path, &mut draft, cancel)?;
+                    id = *added.last().ok_or("No MIDI patterns found")?;
+                    count += added.len();
                 } else {
                     let a = crate::decode::read(&path, cancel)?;
                     id = draft.add_audio_checked(stem(&path), a, cancel)?;
@@ -846,6 +845,7 @@ impl Studio {
             return;
         }
         let mode = self.render_mode;
+        let literal_keys = self.delivery.literal_keys;
         let (items, span, tail) = match mode {
             ExportKind::Audio(o @ (Output::Blocks | Output::Explode)) => {
                 let selection = match self.item_scope(o) {
@@ -875,7 +875,11 @@ impl Studio {
             move |cancel| {
                 let summary = match mode {
                     ExportKind::Midi => {
-                        formats::write_midi(&p, &path)?;
+                        if literal_keys {
+                            formats::write_midi(&p, &path)?;
+                        } else {
+                            crate::midi::write_drum_midi(&p, &path)?;
+                        }
                         format!("MIDI notes and tempo exported to {}", path.display())
                     }
                     ExportKind::Audio(output) => {

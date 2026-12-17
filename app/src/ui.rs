@@ -547,6 +547,7 @@ impl Studio {
         let down = |key| ctx.input(|i| i.key_pressed(key));
         if down(Key::Escape) {
             self.grid.gesture = None;
+            self.beat.cancel();
             self.drag = None;
             if self.active() {
                 self.stop(true)
@@ -892,6 +893,9 @@ impl Studio {
         let focus = ctx.memory(|m| m.focused());
         self.had_keyboard_focus = focus.is_some();
         self.had_edit_focus = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        if self.page != Page::Create || ctx.input(|i| !i.pointer.any_down()) {
+            self.beat.cancel();
+        }
         if ctx.input(|i| !i.pointer.any_down()) {
             self.session.end_gesture();
             self.drag = None;

@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc21 | Private Windows x64 candidate | 17 December 2026
+
+- Draw a beat from blank, Blocks or Find. Paint a row in one gesture. Use the keyboard, set individual hit strengths, adjust timing, add swing or repeat a bar.
+- Keep each used drum on its own editable track inside a group. Link the groove and make a separate fill with Deep Copy. Existing project versions can represent these notes.
+- Export kit keys on MIDI channel 10 or keep the written pitches. Other instruments skip the percussion channel. Import the supported kit sounds into separate tracks.
+- Try **Switchback**. The checks cover independent kick and snare prints, optional releases across a tempo change and two MIDI files with 87 notes each.
+
 ## 0.2.0-rc20 | Private Windows x64 candidate | 17 December 2026
 
 - Draw pan and delay send changes on tracks, inside reusable groups and on mixer buses. Buses also gain volume automation. Select **Automation** in Arrange or **Automate** on a mixer strip. Find offers 45 actions.

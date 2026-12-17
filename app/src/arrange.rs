@@ -204,10 +204,21 @@ impl Studio {
         });
         ui.add_space(5.);
         ui.horizontal(|ui| {
-            let new = primary(ui, "+ Pattern", MINT);
+            ui.spacing_mut().item_spacing.x = 4.;
+            ui.spacing_mut().button_padding.x = 7.;
+            let compact = ui.available_width() < 186.;
+            let new = primary(ui, if compact { "Pattern" } else { "+ Pattern" }, MINT);
             self.mark("new-pattern", new.rect);
             if new.clicked() {
                 self.new_pattern()
+            }
+            let beat = primary(ui, if compact { "Beat" } else { "+ Beat" }, LILAC);
+            self.mark("new-beat", beat.rect);
+            if beat
+                .on_hover_text("Draw a beat on a blank drum grid")
+                .clicked()
+            {
+                self.new_beat()
             }
             if ui
                 .button("Import")
@@ -226,7 +237,7 @@ impl Studio {
             self.mark("block-search", search.rect);
         }
         ui.separator();
-        let ids = self
+        let mut ids = self
             .session
             .p
             .blocks
@@ -235,6 +246,12 @@ impl Studio {
             .map(|b| b.id)
             .rev()
             .collect::<Vec<_>>();
+        // Keep the last beat above the individual patterns created while drawing.
+        if let Some(pin) = self.beat.pin(self.session.p.id) {
+            if let Some(index) = ids.iter().position(|&id| id == pin) {
+                ids[..=index].rotate_right(1);
+            }
+        }
         if ids.is_empty() {
             ui.add_space(11.);
             overline(ui, "YOUR SOUNDS");
@@ -441,7 +458,17 @@ impl Studio {
                     .colored_label(LILAC, short(name, if compact { 12 } else { 22 }))
                     .on_hover_text(name);
                 self.mark("breadcrumb-current", b.rect);
-                if ui.available_width() > 238. {
+                if crate::beats::Grid::read(&self.session.p, scope).is_ok() {
+                    let button = pill(ui, "Beat grid", false, LILAC);
+                    self.mark("beat-grid", button.rect);
+                    if button
+                        .on_hover_text("Edit this group as drum steps")
+                        .clicked()
+                    {
+                        self.open_beat(scope);
+                    }
+                }
+                if ui.available_width() > 300. {
                     hint(ui, usage_label(self.session.p.uses(scope)));
                 }
             }
@@ -1059,16 +1086,17 @@ impl Studio {
                 TEXT,
             );
             let gap = 8.;
-            let size = vec2(((rect.width() - 42.) / 3.).clamp(110., 146.), 36.);
+            let size = vec2(((rect.width() - 42.) / 4.).clamp(92., 146.), 36.);
             for (i, (key, label, accent)) in [
                 ("blank-record", "Record a line", CORAL),
                 ("blank-pattern", "Draw a pattern", MINT),
+                ("blank-beat", "Draw a beat", LILAC),
                 ("blank-import", "Import audio", BLUE),
             ]
             .into_iter()
             .enumerate()
             {
-                let center = point + vec2((i as f32 - 1.) * (size.x + gap), 9.);
+                let center = point + vec2((i as f32 - 1.5) * (size.x + gap), 9.);
                 let button = actions.put(
                     Rect::from_center_size(center, size),
                     egui::Button::new(RichText::new(label).strong().color(accent))
@@ -1099,6 +1127,7 @@ impl Studio {
                             self.prepare_vocal();
                         }
                         "blank-pattern" => self.new_pattern(),
+                        "blank-beat" => self.new_beat(),
                         _ => self.pick_audio(),
                     }
                 }

@@ -2,7 +2,7 @@
 
 ## Get your first line into the song
 
-Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
+Tracknest opens on **Arrange**. The blank canvas offers **Record a line**, **Draw a pattern**, **Draw a beat** and **Import audio**. Tab through these buttons and press Enter to activate one. Recording opens a preparation screen with the microphone off. The timeline also accepts drag-and-drop from **Blocks**.
 
 ### Find a command
 
@@ -11,6 +11,7 @@ Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K 
 | Try typing | What happens |
 | --- | --- |
 | `record a vocal` | Opens input setup with the mic off. Choose the source and start the take yourself |
+| `drum grid` | Starts an empty beat. Choose the hits and place the beat yourself |
 | `hum to notes` | Turns the selected recording into an editable melody. The dry recording stays in Blocks |
 | `fix clicks` or `room noise` | Opens Repair or Noise without applying an edit |
 | `swap left and right` | Opens Channel mix for a stereo recording. Choose Swap L/R to apply it |
@@ -90,6 +91,17 @@ The lane view is a temporary draft. The project saves the finished track as edit
 Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag the body of a note to move it, or pull either edge to resize. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
 
 Select a note to edit pitch, start, length or velocity. A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
+
+### Draw a beat and vary the ending
+
+1. Choose **Draw a beat** on the blank timeline, **+ Beat** in Blocks or search for `drum grid`. Each column is one sixteenth note. Try **Tight Kick** on 1 and 3 and **Room Snare** on 2 and 4. Click a sound name to hear it. **Hear beat** previews the pattern before you place it.
+2. Drag across **Metal Hat** to draw a row in one gesture. Start on a hit to erase or use the right button. Ctrl+Z undoes the stroke. Shift paints an accent. Turn the wheel on a hit to change its strength. Hold Shift for finer steps. Alt-click selects a hit without toggling it. With the grid focused, use the arrow keys, Enter or Space to toggle, and Delete to erase.
+3. Set **New hits** for the next stroke. Adjust **Velocity** for the selected hit or **Late** to delay it within its step. **60%** swing delays every second sixteenth by 48 ticks. Choose **Apply to beat** to move the existing offbeats in all bars. **Straight** and **Apply to beat** reset those delays.
+4. **+ Bar** adds a blank bar. **Repeat bar** appends editable notes from the current bar. **Trim last** removes an empty last bar. The grid supports one to eight bars of 4/4. To repeat an entire beat while keeping its edits linked, use **Linked Copy** on the timeline.
+5. Choose **Arrange** and drag the beat onto a track, or use **Place at cursor** in the editor. Double-click a placement to see the individual tracks. Use **Beat grid** there to change the shared rhythm. **Back to tracks** returns to the nested arrangement. If a part contains overlapping hits on one step, shifted placements or a different instrument, use the nested tracks and piano roll to keep the details.
+6. For a separate fill, select the last repeat and Shift-click **Deep Copy**. It moves to a new track at the same time with independent notes and mixer rows. Add a tom or a clap. Save and reopen. **Examples/Switchback.nest** has two linked bars and a separate fill at a faster tempo.
+
+To send just the kick and snare, export **Constituent blocks**. Use **Blocks and groups** for a complete beat or **Aligned stems** for the two song tracks and one shared return. Allow tails to let the last hits ring into the following bar. Turn them off for tightly trimmed loops.
 
 ## Change pitch or fit a phrase to the beat
 
@@ -235,6 +247,8 @@ Try **Examples/Ribbon Choir.nest**. **Lead** and **Harmony** share a compressor 
 | Blocks and groups | One trimmed file per placement, including each group as a single local mix |
 | Constituent blocks | One file per group child placement, excluding parent processing |
 | MIDI | Instrument note starts, ends, velocities and the tempo map. Audio, effects and sound design stay in the project |
+
+**Drum sounds on MIDI channel 10** maps the seven drum presets to standard kit keys. Turn it off for the pitches you wrote on normal instrument channels. When you open or import MIDI, supported channel 10 keys become tracks in a drum group. Other pitches on that channel appear in **Other keys**. MIDI preserves notes and tempo. Use a .nest project to retain group links, exact sounds, audio and mixing.
 
 ### Send one take or a group
 

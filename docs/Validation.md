@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc21
+
+1. Draw a beat from blank. Paint and erase across a row in both directions. Undo and redo a stroke. Try the keyboard, accents, wheel, typed strength and timing, swing, repeat, append and trim. In a quiet monitoring setup, compare the sound of individual drums and the full beat. Check timing at two playback rates.
+2. Drag a bar into Arrange and make two linked repeats. Change the third to a Deep Copy in place. Double-click the second and choose **Beat grid**. Edit a kick and confirm it changes in both linked placements. Add a tom to the third and confirm only the fill changes. Save, close, reopen and listen across the tempo boundary.
+3. In **Examples/Switchback.nest**, compare the aligned stems to the three grouped exports with tails. Try tight cuts and listen for the difference. Check the kick and snare as separate parts. Test a second MIDI device or editor with channel 10 mapping on and off.
+4. In **Verification/Drums** the silent rehearsal uses the actual grid, placements, copy controls and output choices with test destinations. It checks two linked bars, a separate fill, the switch from 96 to 120 BPM at frame 240,000 and 336,000 frames after reopen. A separate reader checks 87 note pairs in each MIDI, the accents, swing, tempi and channels. Decoded parts rebuild the groups, groups with releases rebuild the aligned stems, and stems reconstruct the master. A substituted snare should fail the kick check. WAV and FLAC should agree at 24 bits. No input device, loudspeaker, native chooser or external MIDI device is exercised here.
+
 ## Changes to check in 0.2.0-rc20
 
 1. Draw beats from blank. Drag a pattern into Arrange and add a bass part and a dry vocal. Make four linked uses of the beat. Add a tempo change in the middle and a melodic answer in the second half. Check by ear and on the meter that the first beat after the change stays aligned.

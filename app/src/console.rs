@@ -623,6 +623,12 @@ impl Studio {
                             Output::Explode=>"Each clip plays before parent channels and shared group effects."
                         });}
                     }else{
+                        let mut map = !self.delivery.literal_keys;
+                        let drums=ui.checkbox(&mut map,"Drum sounds on MIDI channel 10");
+                        self.mark("midi-percussion",drums.rect);
+                        if drums.changed(){self.delivery.literal_keys = !map;}
+                        hint(ui,if map{"Use kit keys for the seven drum sounds. Other instruments keep their written pitches."}else{"Keep every written pitch. All instruments use melodic channels."});
+                        ui.separator();
                         hint(ui,"Whole song. Audio, effects and instrument sounds stay in your .nest project.");
                     }
                     if !bundle && self.render_mode!=ExportKind::Midi {

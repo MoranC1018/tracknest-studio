@@ -364,6 +364,13 @@ impl Studio {
                             if primary(ui, "Draw a pattern", MINT).clicked() {
                                 self.new_pattern()
                             }
+                            let b = primary(ui, "Draw a beat", LILAC);
+                            self.mark("create-beat", b.rect);
+                            if b.on_hover_text("Draw drum hits together on a step grid")
+                                .clicked()
+                            {
+                                self.new_beat();
+                            }
                         });
                     });
                     ui.add_space(5.);
@@ -375,6 +382,12 @@ impl Studio {
     });
                     return;
                 };
+                if matches!(block.kind, Kind::Group { .. }) {
+                    if let Ok(kit) = crate::beats::Grid::read(&self.session.p, block.id) {
+                        self.beat_editor(ui, block, kit);
+                        return;
+                    }
+                }
                 let linked = self.session.p.uses(block.id);
                 let mut changed = false;
                 ui.horizontal_wrapped(|ui| {

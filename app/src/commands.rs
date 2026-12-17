@@ -24,6 +24,7 @@ pub enum Command {
         minor: bool,
     },
     Create(Block),
+    Beat(crate::beats::Edit),
     Comp(crate::comp::Comp),
     Edit(Block),
     Channels {
@@ -319,6 +320,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             Ok(0)
         }
         Create(b) => Ok(p.add(b)),
+        Beat(edit) => edit.apply(p),
         Comp(edit) => edit.apply(p),
         Channels { block, action } => crate::channels::derive(p, block, action),
         Edit(mut b) => {

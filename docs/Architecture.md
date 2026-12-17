@@ -14,6 +14,14 @@ Linked Copy creates a placement. Deep Copy recursively remaps editable objects u
 
 The song map uses 960 ticks per quarter, 4/4 and ordered step changes in thousandths of a beat per minute. The first tempo is at tick zero. Tracknest sums each segment in floating point before rounding at a 48 kHz frame boundary. Each note endpoint is mapped separately. Each vocal placement stores exact project-frame anchors, including a path for audio inside a group occurrence. Explicit moves re-anchor. Song tempo changes preserve the locked source duration. A future group tempo preset must preview a bounded edit to the song map with an explicit choice to apply it. Dropping a group never replaces song automation.
 
+### Beat editing and drum interchange
+
+A beat is a group. Each used sound has one track and a notes block placed at zero. The first hit creates its row at −9 dB. The grid is a view of existing notes, never a second copy of their timing. The version 1 Beat command validates one atomic paint stroke, a timing change, swing or a bar edit. A new hit lasts 120 ticks. The sixteenth-note step is 240 ticks and an offset must stay inside it. Swing delays the second step of each pair. Edits preserve existing note identities, original performance data and unrounded velocities unless a velocity is explicitly written.
+
+The grid accepts one to eight complete 4/4 bars. A complex group remains editable as nested tracks. Resizing requires that the affected child definitions have no other placements. An ordinary beat needs only project version 2. Existing automation or other features can require a newer version.
+
+The MIDI kit mapping uses channel 10 and keys 36, 35, 38, 39, 42, 82 and 45 for Tight Kick, Deep Kick, Room Snare, Hand Clap, Metal Hat, Dry Shaker and Low Tom. Melodic output cycles through the other 15 channels. A kit track carries its trailing rests to the end of the placed part. Kit import groups the supported keys by source track and preserves the remaining channel 10 notes in a separate pattern. Opening the song takes its tempo. Importing blocks keeps the current session map.
+
 ### Punch recording and bounded loops
 
 A desktop setup holds song-frame In and exclusive Out, a count of one to eight, a single lead-in and an optional existing song audio placement. Preparation checks project and revision, valid output bounds, source interval, duration, available IDs, tracks and blocks. The six-frame minimum gives at least one sample even at 8 kHz. Setup, rehearsal and device inspection cannot request input. Only an explicit start action supplies the verified input route. The command protocol grants no device permission.

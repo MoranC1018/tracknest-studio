@@ -9,6 +9,7 @@ use egui::{vec2, Align, Align2, Context, FontId, Key, Modifiers, RichText, Sense
 enum Task {
     Vocal,
     Pattern,
+    Beat,
     Import,
     MidiBlocks,
     Punch,
@@ -283,6 +284,7 @@ impl Studio {
         match task {
             Vocal => self.prepare_vocal(),
             Pattern => self.new_pattern(),
+            Beat => self.new_beat(),
             Import => self.pick_audio(),
             MidiBlocks => self.pick_midi_blocks(),
             Punch => self.start_punch(None),

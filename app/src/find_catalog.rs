@@ -37,7 +37,16 @@ pub(super) static ITEMS: &[Entry] = &[
         "Create",
         "Draw a pattern",
         "Start an empty piano roll and choose an instrument.",
-        "new notes piano roll drums beat keys synth instrument melody compose",
+        "new notes piano roll keys synth instrument melody compose",
+        "",
+    ),
+    entry(
+        Beat,
+        "beat",
+        "Create",
+        "Draw a beat",
+        "Open a blank drum grid with seven sounds.",
+        "new drum grid drums percussion rhythm groove swing step sequencer kit kick snare hi hat beats",
         "",
     ),
     entry(

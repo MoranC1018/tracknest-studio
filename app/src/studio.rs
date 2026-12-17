@@ -21,6 +21,11 @@ use std::{
 #[path = "arrange.rs"]
 mod arrange;
 #[cfg(test)]
+#[path = "beat_controls.rs"]
+mod beat_controls;
+#[path = "beat_ui.rs"]
+mod beat_ui;
+#[cfg(test)]
 #[path = "bus_control_tests.rs"]
 mod bus_controls;
 #[path = "bus_ui.rs"]
@@ -310,6 +315,7 @@ pub struct Studio {
     zoom: f32,
     snap: u64,
     grid: Grid,
+    beat: beat_ui::Editor,
     trim_frames: bool,
     wave: channel_ui::WaveView,
     peaks: Peaks,
@@ -378,6 +384,7 @@ impl Studio {
             zoom: 42.,
             snap: 240,
             grid: Grid::default(),
+            beat: beat_ui::Editor::default(),
             trim_frames: false,
             wave: Default::default(),
             peaks: Peaks::default(),
@@ -586,6 +593,7 @@ impl Studio {
         self.stop(false);
         self.drag = None;
         self.grid.gesture = None;
+        self.beat.cancel();
         if redo {
             self.session.redo();
         } else {

@@ -374,6 +374,192 @@ def verify_motion(proof, raw):
     return {"frames": frames, "peak_wet": wet_peak, "max_errors": errors}
 
 
+def drum_events(data):
+    """Read just the generated SMF subset independently of Tracknest's MIDI library."""
+    from io import BytesIO
+
+    def take(source, n):
+        part = source.read(n)
+        if len(part) != n:
+            raise ValueError("Truncated drum MIDI")
+        return part
+
+    def variable(source):
+        value = 0
+        for _ in range(4):
+            byte = take(source, 1)[0]
+            value = value * 128 + (byte & 127)
+            if byte < 128:
+                return value
+        raise ValueError("Invalid MIDI event delay")
+
+    stream = BytesIO(data)
+    if take(stream, 14) != bytes.fromhex("4d546864 00000006 0001 0003 03c0"):
+        raise ValueError("Expected two parts plus tempo at 960 PPQ")
+    tempo, events, ends = [], [], []
+    for index in range(3):
+        if take(stream, 4) != b"MTrk":
+            raise ValueError("Missing SMF track header")
+        row = BytesIO(take(stream, int.from_bytes(take(stream, 4), "big")))
+        tick = running = 0
+        while True:
+            tick += variable(row)
+            status = take(row, 1)[0]
+            if status == 255:
+                running = 0
+                kind = take(row, 1)[0]
+                payload = take(row, variable(row))
+                if kind == 0x2f:
+                    if payload or row.read(1):
+                        raise ValueError("Unexpected event after the MIDI ending")
+                    ends.append(tick)
+                    break
+                if kind == 0x51 and not index and len(payload) == 3:
+                    tempo.append((tick, int.from_bytes(payload, "big")))
+                elif kind != 3:
+                    raise ValueError("Unexpected drum MIDI metadata")
+                continue
+            if status >= 128:
+                running = status
+                key = take(row, 1)[0]
+            else:
+                key = status
+            velocity = take(row, 1)[0]
+            if not index or running >> 4 not in (8, 9) or max(key, velocity) > 127:
+                raise ValueError("Unexpected drum message or data byte")
+            events.append((index, tick, running, key, velocity))
+    if stream.read(1) or tempo != [(0, 625000), (7680, 500000)]:
+        raise ValueError("Wrong drum tempo map or trailing data")
+    return sorted(events), ends
+
+
+def verify_drums(proof, raw):
+    """Rebuild the linked rhythm and independent ending from their unprocessed parts."""
+    import math
+    import sys
+    from array import array
+
+    root = proof / "Drums"
+    tempo = [{"at": 0, "bpm": 96000}, {"at": 7680, "bpm": 120000}]
+    frames = 336000
+
+    def floats(path, length=frames):
+        data = array("f")
+        data.frombytes(raw(path))
+        if sys.byteorder != "little":
+            data.byteswap()
+        if len(data) != length * 2 or not all(map(math.isfinite, data)):
+            raise ValueError("Wrong drum print length or sample in " + path.name)
+        return data
+
+    def bundle(folder, size, tail=0):
+        base = root / folder
+        m = json.loads((base / "manifest.json").read_bytes())
+        files = m["files"]
+        if (m["version"] != 2 or m["sample_rate"] != 48000 or m["ppq"] != 960
+                or m["session"] != "Switchback" or m["tail_frames"] != tail or m["tempo_millibpm"] != tempo
+                or len(files) != size or len(set(item["file"] for item in files)) != size
+                or {item["file"] for item in files} != {path.name for path in base.glob("*.wav")}):
+            raise ValueError("Wrong drum export list or tempo in " + folder)
+        return m, [floats(base / row["file"], row["frames"]) for row in files]
+
+    s, stems = bundle("Stems", 3)
+    g, groups = bundle("Groups", 3)
+    p, parts = bundle("Parts", 14)
+    rings, ringing = bundle("Ringing", 3, 96000)
+    isolated = [array("d", [0.0]) * (2 * frames) for _ in range(2)]
+    release_peaks = []
+    master = floats(root / "Mix.wav")
+    if (not s["session_id"] == g["session_id"] == p["session_id"] == rings["session_id"] or s["master_db"] != -6
+            or any(row["frames"] != frames or row["start_frame"] for row in s["files"])
+            or s["files"][-1]["file"] != "return-delay.wav" or any(stems[-1])):
+        raise ValueError("Incorrect master level, start or wet signal")
+    bars = g["files"]
+    if ([row["name"] for row in bars] != ["Pocket", "Pocket", "Fill"]
+            or not bars[0]["definition"] == bars[1]["definition"] != bars[2]["definition"]
+            or len({row["placements"][0] for row in bars}) != 3):
+        raise ValueError("A linked placement, group identity or ending changed")
+
+    keys = {"Tight Kick": 36, "Room Snare": 38, "Metal Hat": 42, "Dry Shaker": 82,
+            "Low Tom": 45, "Hand Clap": 39}
+    notes, peaks, ids = [], [], []
+    error = 0.0
+    for i, (start, length) in enumerate([(0, 120000), (120000, 120000), (240000, 96000)]):
+        hits = {"Tight Kick": [0, 6, 8, 14], "Room Snare": [4, 12],
+                "Metal Hat": range(16), "Dry Shaker": [3, 7, 11, 15]}
+        track = int(i == 2)
+        if track:
+            hits["Room Snare"].append(15)
+            hits.update({"Low Tom": [8, 10, 12, 14, 15], "Hand Clap": [12]})
+        else:
+            hits["Tight Kick"].append(3)
+        outer = bars[i]
+        items = [(r, data) for r, data in zip(p["files"], parts) if r["start_frame"] == start]
+        if (len(items) != len(hits) or {r["name"] for r, _ in items} != hits.keys()
+                or outer["tracks"] != [s["files"][track]["track"]]
+                or any((row["start_frame"], row["frames"], row["start_tick"], row["tempo_bpm"])
+                       != (start, length, i * 3840, 120 if track else 96)
+                       for row in [outer] + [r for r, _ in items])):
+            raise ValueError("Unexpected beat placement, tempo or missing drum part")
+        identity = {}
+        for row, audio in items:
+            name = row["name"]
+            if row["placements"][:-1] != outer["placements"] or row["tracks"][:-1] != outer["tracks"]:
+                raise ValueError("Incorrect parent track or beat placement")
+            identity[name] = (row["definition"], row["tracks"][-1], row["placements"][-1])
+            for step in hits[name]:
+                tick = 240 * step + 48 * (step % 2)
+                sample = length * tick // 3840
+                velocity = 96
+                if name == "Metal Hat":
+                    velocity = 64 if step % 4 else 68
+                if name == "Tight Kick" and step == 3:
+                    velocity = 112
+                notes.append((track + 1, i * 3840 + tick, keys[name], velocity))
+                if max(map(abs, audio[2*sample:2*(sample+1200)])) < 0.005:
+                    raise ValueError("Expected a " + name + " hit in its own audio file")
+            if name == "Room Snare" and any(audio[:2 * (length // 4)]):
+                raise ValueError("Unexpected signal before the first snare")
+            if name == "Tight Kick":
+                at = length // 5
+                peaks.append(max(map(abs, audio[2*at:2*(at+1200)])))
+        ids.append(identity)
+        if (rings["files"][i] != dict(outer, frames=length + 96000)
+                or ringing[i][:2*length] != groups[i]):
+            raise ValueError("Adding the optional release changed the drum placement or its opening")
+        tail = ringing[i][2*length:]
+        release_peaks.append(max(map(abs, tail)))
+        for sample, value in enumerate(ringing[i][:2 * (frames-start)], 2 * start):
+            isolated[track][sample] += value
+        for stack, printed in zip(zip(*(data for _, data in items)), groups[i]):
+            error = max(error, abs(sum(stack) * 10**(-9/20) - printed))
+    if (ids[0] != ids[1] or {n for row in ids[0].values() for n in row}
+            & {n for row in ids[2].values() for n in row}):
+        raise ValueError("A copied track, placement or sound lost its identity")
+    if min(peaks[:2]) < 0.1 or peaks[2] > 0.001 or len(notes) != 87:
+        raise ValueError("The extra swung kick must affect just the two linked bars")
+    overlap_error = max(abs(a-b) for track in (0, 1)
+                        for a, b in zip(stems[track], isolated[track]))
+    if not 0.001 < min(release_peaks[:2]) or overlap_error >= 2e-6:
+        raise ValueError("The two linked beats and ending must sum with their natural releases")
+    mix_error = max(abs(sum(pair) * 10**(-6/20) - v) for pair, v in zip(zip(*stems), master))
+    if max(error, mix_error) >= 2e-6:
+        raise ValueError("Separate drum parts, group faders or final mix disagree")
+
+    for filename, kit in [("Kit.mid", True), ("Pitches.mid", False)]:
+        actual, ends = drum_events((root / filename).read_bytes())
+        expected = []
+        for track, tick, key, velocity in notes:
+            channel = 9 if kit else track - 1
+            expected.append((track, tick, 0x90 | channel, key, velocity))
+            expected.append((track, tick + 120, 0x80 | channel, key, 0))
+        if actual != sorted(expected) or (kit and ends != [7680, 7680, 11520]):
+            raise ValueError("Incorrect MIDI kit mapping, swing, length or dynamics in " + filename)
+    return {"parts_to_groups_max_error": error, "master_max_error": mix_error,
+            "release_peaks": release_peaks, "groups_to_stems_max_error": overlap_error,
+            "extra_kick_peaks": peaks, "note_pairs_per_file": len(notes), "sample_rate": 48000}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -434,6 +620,10 @@ def verify_masters(proof, report):
                 codec, "48000", 2, "24"):
             raise ValueError("Unexpected automated mix format in " + name)
     motion = verify_motion(proof, raw)
+    beat = decode(proof / "Drums/Delivery.wav")
+    if len(beat) != 6 * 336000 or beat != decode(proof / "Drums/Delivery.flac"):
+        raise ValueError("Drum deliveries differ between WAV and FLAC")
+    drums = verify_drums(proof, raw)
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -480,6 +670,8 @@ def verify_masters(proof, report):
             "opening_comparison": opening,
             "motion_pcm_s24le_sha256": hashlib.sha256(side).hexdigest(),
             "motion_comparison": motion,
+            "drum_pcm_s24le_sha256": hashlib.sha256(beat).hexdigest(),
+            "drum_comparison": drums,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -728,6 +920,17 @@ def main():
         raise ValueError("The beat-led rehearsal, routing or automation changed")
     for view in ["Pan the guide", "Delay on a word", "Automation in Mixer"]:
         shutil.copy2(proof / "Motion" / (view + ".png"), proof / (view + ".png"))
+    kit = report["drum_grid"]
+    expected = {"version": 2, "frames": 336000, "rate": 48000, "tempo": [96, 120], "swing": 60,
+                "starts": [0, 120000, 240000], "groups": 3, "with_tails": 3, "parts": 14, "stems": 3,
+                "linked": 2, "independent": 1, "midi_notes": 87, "midi_kits": 2}
+    if (any(kit[key] != value for key, value in expected.items()) or kit["hardware"] is not False
+            or kit["monitor_matches"] is not True or not 0 <= kit["stem_error"] < 2e-6
+            or len(kit["separate_drums"]) != 6 or not 0.04 < kit["peak"] < 0.89
+            or (proof / "Drums/Switchback.nest").read_bytes()[:8] != b"TRACKN02"):
+        raise ValueError("The drum rehearsal lost its tempo, drums, mix or portable save")
+    for view in ["Draw a beat", "Linked bars and fill", "Drum MIDI"]:
+        shutil.copy2(proof / "Drums" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -738,9 +941,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Pan the guide": "Check the eight pan points, linked rhythm and new backing part at the tempo change.",
-            "Delay on a word": "Check the two rows at compact width, readable scale and selected send value.",
-            "Automation in Mixer": "Check the Groove and Guide indicators and links to edit both active curves.",
+            "Draw a beat": "Check the selected kick, 60% swing, hi-hat accents and two linked uses.",
+            "Linked bars and fill": "Check the linked first two bars and the independent Fill at the faster tempo.",
+            "Drum MIDI": "Check the option for drum keys on channel 10 and separate audio choices.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -754,7 +957,7 @@ def main():
     examples = app / "Examples"
     examples.mkdir()
     expected_examples = {}
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest", "Find/Opening phrase.nest", "Motion/Side Street.nest", "Drums/Switchback.nest"]:
         project = examples / Path(rel).name
         if project.name.casefold() in expected_examples:
             raise ValueError(f"Duplicate example filename: {project.name}")

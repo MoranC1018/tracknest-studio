@@ -12,6 +12,7 @@ pub(super) struct Options {
     pub(super) range: Option<Excerpt>,
     pub(super) items: bool,
     pub(super) include_muted: bool,
+    pub(super) literal_keys: bool,
     range_tail: bool,
     frames: bool,
     checked: Option<Checked>,
