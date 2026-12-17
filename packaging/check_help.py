@@ -19,7 +19,8 @@ def validate_target(site: dict[str, set[str]], source: str, target: str) -> None
 
 def validate(root: Path) -> None:
     pages = ["README.md", "AGENTS.md", "docs/Features.md", "docs/Guide.md",
-             "docs/Workflows.md", "docs/Development.md", "docs/Production-Readiness.md"]
+             "docs/Workflows.md", "docs/Development.md", "docs/Production-Readiness.md",
+             "docs/Validation.md"]
     site = {}
     links = []
     for page in pages:

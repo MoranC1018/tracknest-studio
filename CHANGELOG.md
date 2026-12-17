@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Drag Arrange, Create, Mixer and Export tabs into independent windows. Dock them by the header or use Window to save, restore or reset the layout. Each window shares playback, edits and undo.
+- Closing a menu with Escape keeps the selection and the automation lane open. Delete no longer reaches clips underneath a menu.
 - Open tools from the menu bar or with Find. Press F10 for menu navigation and F1 for the offline feature guide.
 - Keep the opened project intact when an edit requires a newer format. Save As asks for a separate name. Unknown future formats show both versions before any editable load.
 - Set room decay, pre-delay and damping, and adjust delay time, tempo sync and feedback in Mixer. Route both effects in parallel or series. Separate sends, processor levels, EQ bypass and compressor order use project format 15. Tail-enabled exports follow the effects up to one minute.
