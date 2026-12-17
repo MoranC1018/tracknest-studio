@@ -31,6 +31,7 @@ enum Task {
     Bounce,
     Wave(Tool),
     Faders,
+    Monitor,
     AddBus,
     Route,
     Volume,
@@ -318,6 +319,7 @@ impl Studio {
                 self.edit(self.focus);
                 self.select_wave_tool(tool);
             }
+            Monitor => self.show_monitor(),
             Faders | Route | AddBus => {
                 self.page = Page::Mixer;
                 self.routing.open = task != Faders;

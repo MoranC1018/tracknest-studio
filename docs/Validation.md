@@ -2,6 +2,12 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc24
+
+1. Start blank, open Monitor and set a low level with Mute on. Confirm all four starting actions remain available at compact width. Use the native Windows picker to save a disposable beat. Reopen and export it in the same window. Check Ctrl+K, type headphones and use the arrow keys. Confirm another window starts with its own controls.
+2. With a listener at the controls, check the output device and physical volume. Use **Examples/Side Street.nest** and compare stereo with Mono, then listen through the tempo change. Check the song, preview, loop and count-in. Inspect the first gap and longest interruption after stopping. Compare headphone level against the unchanged mixer meters. Test recording only with a participant who explicitly chooses the input and starts the take.
+3. The device-free check opens the generated Side Street session while muted, transfers all 432,000 frames in 211-frame buffers and compares a separate mono pass at -18 dB with the original float mix. The package check independently reads the two transfer captures in **Verification/Monitor**, checks exact silence and the stereo average, and compares every byte of the stereo export made with Mono and Mute on. This check uses no physical device.
+
 ## Changes to check in 0.2.0-rc23
 
 1. Start blank. On a controlled listening path, mark part of a held note across a tempo change. Compare a ruler drag, a precise Shift drag and Ctrl+L on selected clips. Test both ends, then turn repeat off during a pass and listen through the ending. Repeat in a nested group. Back should restore the song mark. Try a short loop at several buffer sizes.
@@ -159,6 +165,10 @@ On Windows with the optional FFmpeg command-line tools, run `packaging\check-aud
 The independent transient test creates a ten-second original WAV and a gapless-tagged variable-bitrate MP3 from it. It places both at bar two, beat three at 96 BPM, changes the tempo at bar two to 120 BPM, then saves, reopens and exports separate stems. Compare short waveform windows at both clicks. The original RC2 measurement gave zero frames of offset at each cue and zero drift. Positive controls delayed the early and late windows by 37 and 48 frames. A separate test moves a musical note from frame 180,000 to 168,000 while the one-second absolute line plays from frame 180,000 to 228,000. This checks file placement only. It cannot establish input hardware latency.
 
 For a supplied recording, `Tracknest.exe --verify-import "source.mp3" "fresh report.json"` runs the file worker, checks a new unplaced block, activates Place at cursor and checks undo and redo. The numeric report includes source and arrangement lengths plus the sample peak of up to twelve seconds of silent rendering. It contains no source names or audio. The command refuses to replace an existing report.
+
+For a sustained software check, run `Tracknest.exe --verify-playback "source.wav" "new timing.json"`. Allow the length of the recording plus decoding and a second render. The command imports and places the file, undoes and redoes placement and consumes the real producer queue at 480 frames per 10 ms, including one second of ending audio. It compares both output channels with a separate 48 kHz offline render. It writes only anonymous measurements to a fresh JSON file. A stream comparison failure returns a nonzero exit even when a diagnostic report is available.
+
+**late_callbacks** counts wakeups at least one buffer late. **clock_restarts** counts pauses of one second or longer, after which the test restarts its deadline. Review both even when the audio matches. **missing_frames** records queue starvation. A run that lost frames or paused cannot establish sustained delivery. This check never opens a microphone or speaker and provides no hardware timing or listening verdict.
 
 ### Save and edit regression cases
 

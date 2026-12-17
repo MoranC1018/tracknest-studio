@@ -15,14 +15,20 @@ use tracknest::{check, studio};
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
-    if first.as_deref() == Some(OsStr::new("--verify-import")) {
+    let paced = first.as_deref() == Some(OsStr::new("--verify-playback"));
+    if paced || first.as_deref() == Some(OsStr::new("--verify-import")) {
         let (Some(source), Some(report)) = (
             args.next().map(PathBuf::from),
             args.next().map(PathBuf::from),
         ) else {
             std::process::exit(2);
         };
-        if args.next().is_some() || check::verify_import(&source, &report).is_err() {
+        let diagnose = if paced {
+            check::verify_playback
+        } else {
+            check::verify_import
+        };
+        if args.next().is_some() || diagnose(&source, &report).is_err() {
             std::process::exit(1);
         }
         return Ok(());

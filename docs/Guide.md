@@ -11,6 +11,7 @@ Choose **Find** on the top bar, use **File → Find a command** or press Ctrl+K 
 | Try typing | What happens |
 | --- | --- |
 | `record a vocal` | Opens input setup with the mic off. Choose the source and start the take yourself |
+| `headphones` | Opens Monitor. Set a listening level or hear the mix in mono |
 | `drum grid` | Starts an empty beat. Choose the hits and place the beat yourself |
 | `hum to notes` | Turns the selected recording into an editable melody. The dry recording stays in Blocks |
 | `fix clicks` or `room noise` | Opens Repair or Noise without applying an edit |
@@ -237,6 +238,17 @@ Each track and each bus has its own lanes. Moving a clip leaves the lane in plac
 3. Switch to **Pan**. Drag up for right and down for left. Click the value to type `L 40`, `Center` or `R 25`. A mono part moves between the speakers. A stereo part changes balance. With a point selected, Up and Down change either pan or send by one percentage point. Hold Shift for a tenth.
 4. Both curves hold their first value before the first point and the last value afterwards. Add a starting point when you want to begin in the center or with no echo. The fixed mixer setting returns when you bypass or clear that curve. Your other curves stay in place.
 5. In **Mixer**, choose **Automate** on **Groove**, then **Volume**. The beat and bass rise together at bar three as the tempo changes. Double-click **Street beat** in Arrange, select **Shaker** and open **Automation → Pan**. This shorter curve starts again in each copy. Press Alt+Left to return.
+
+## Set the headphone level
+
+1. Choose **Monitor** at the bottom right, or press **Ctrl+K**, type **headphones** and press **Enter**. When stopped, **Check output** reads the default Windows playback name and format. It sends no sound and leaves the microphone off. Check again after changing the output device.
+2. Choose **Mute**, lower **Level** and check the physical volume on your headphones. Use the arrow keys on the slider for 1 dB steps. Start a short passage, then release Mute at a low level. Playback and recording keep moving while muted. Windows may already have a short buffer of sound.
+3. Choose **Mono** to hear the average of left and right in both ears. If the vocal gets very quiet, inspect the source channels and polarity before changing the mix. **Reset level** returns to 0 dB while keeping Mute and Mono as set. The footer shows the current listening mode when the panel is closed.
+4. Use **Esc** to close the panel. During recording, **Space** or **Esc** stops and keeps the take. The panel can also be opened from the take editor. A new window starts in stereo at 0 dB. Opening another song in this window keeps your listening controls.
+
+If the footer shows **Gap**, check **Monitor** for the first missed audio measured from playback start and the longest interruption. Check a take against the backing near that moment. Silence while the queue fills or after the ending appears as padding. **Over** means the mix exceeded full scale before the listening level. Lower the contributing tracks or master. **Fault** means invalid samples were silenced. Check the source before exporting. The report covers delivery to the output buffer. It cannot confirm what played through the hardware.
+
+The level, Mute and Mono apply to song playback, previews and count-in. They leave your dry recording, master meters, exported files and Windows volume alone. This panel does not feed the microphone back into your headphones.
 
 ## Mix and export
 

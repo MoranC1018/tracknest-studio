@@ -270,7 +270,10 @@ impl Studio {
             self.tell("Preview prepared. Audio devices are off.");
             return;
         }
-        self.start_audio(Device::play_window(&score, d.window()), Transport::Preview);
+        self.start_audio(
+            self.listen.settings.play_window(&score, d.window()),
+            Transport::Preview,
+        );
     }
     fn commit_comp(&mut self, d: &Draft) -> bool {
         if let Err(e) = d.valid(&self.session.p) {
@@ -315,7 +318,7 @@ impl Studio {
             self.warn("The song changed. Reopen the selected takes.");
             return;
         }
-        if !typing {
+        if !typing && (d.confirm || !self.escape_monitor(ctx)) {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 if d.confirm {
                     d.confirm = false;
@@ -420,15 +423,20 @@ impl Studio {
             .exact_height(34.)
             .frame(strip(PANEL))
             .show(ctx, |ui| {
-                ui.add(
-                    egui::Label::new(RichText::new(&self.alert).color(if self.warning {
-                        CORAL
-                    } else {
-                        MUTED
-                    }))
-                    .truncate(),
-                )
-                .on_hover_text(&self.alert);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.monitor_button(ui, !d.confirm);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(&self.alert).color(if self.warning {
+                                CORAL
+                            } else {
+                                MUTED
+                            }))
+                            .truncate(),
+                        )
+                        .on_hover_text(&self.alert);
+                    });
+                });
             });
         egui::CentralPanel::default().frame(strip(BASE)).show(ctx,|ui|{
             ui.add_space(3.);
@@ -451,6 +459,9 @@ impl Studio {
             ui.add_enabled_ui(!d.pending(),|ui|self.comp_lanes(ui,&mut d));
             self.comp_options(ui,&mut d);
         });
+        if !d.confirm {
+            self.monitor_panel(ctx);
+        }
         match finish {
             Some(Finish::Create) if self.commit_comp(&d) => {}
             Some(Finish::Cancel) => {

@@ -194,7 +194,10 @@ impl Studio {
                         .on_hover_text("Play the lead-in and all passes with the mic off.");
                     self.mark("punch-preview", preview.rect);
                     if preview.clicked() && !self.silent {
-                        let res = Device::preview_passes(&self.session, plan.request());
+                        let res = self
+                            .listen
+                            .settings
+                            .preview_passes(&self.session, plan.request());
                         self.start_audio(res, Transport::Preview);
                     }
                     self.record_button(ui);

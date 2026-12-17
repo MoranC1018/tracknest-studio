@@ -48,6 +48,21 @@ pub enum Change {
     Strip(Id, Mix),
     Output(f32, f32),
 }
+#[path = "health.rs"]
+mod health;
+#[path = "monitor.rs"]
+mod monitor;
+#[path = "paced.rs"]
+pub(crate) mod paced;
+pub use monitor::Monitor;
+#[cfg(test)]
+#[path = "monitor_tests.rs"]
+mod monitor_tests;
+pub use health::PlaybackReport;
+use health::Transfer;
+#[cfg(test)]
+#[path = "transfer_tests.rs"]
+mod transfer_tests;
 const PLAY_TAIL: u64 = RATE as u64;
 struct Pipe {
     repeat: AtomicBool,
@@ -61,6 +76,9 @@ struct Pipe {
     failed: AtomicBool,
     elapsed: AtomicU64,
     starved: AtomicU64,
+    health: health::Counters,
+    weights: AtomicU64,
+    ramp_frames: u32,
     levels: Mutex<Levels>,
     error: Mutex<Option<String>>,
 }
@@ -78,6 +96,9 @@ impl Pipe {
             failed: false.into(),
             elapsed: 0.into(),
             starved: 0.into(),
+            health: Default::default(),
+            weights: Monitor::default().weights().into(),
+            ramp_frames: hz.div_ceil(200).max(1),
             levels: Mutex::default(),
             error: Mutex::default(),
         }
@@ -97,39 +118,80 @@ impl Pipe {
         &self,
         out: &mut [T],
         channels: usize,
-        arm: &mut Option<Arc<Capture>>,
+        transfer: &mut Transfer,
     ) {
-        if !self.ready.load(Acquire) || self.stop.load(Acquire) {
+        if channels == 0 || self.stop.load(Acquire) {
             out.fill(T::from_sample(0.));
             return;
         }
-        if let Some(input) = arm.as_ref() {
-            if !self.queue.is_empty() && self.elapsed.load(Acquire) == 0 {
-                input.arm()
-            }
+        let complete = out.len() / channels * channels;
+        let (out, padding) = out.split_at_mut(complete);
+        padding.fill(T::from_sample(0.));
+        if out.is_empty() {
+            return;
         }
-        let mut n = 0;
-        let mut starved = false;
+        let mut batch = PlaybackReport {
+            channels,
+            largest_buffer: (complete / channels) as u64,
+            ..Default::default()
+        };
+        if !self.ready.load(Acquire) {
+            out.fill(T::from_sample(0.));
+            batch.startup_silence = batch.largest_buffer;
+            self.publish(batch);
+            return;
+        }
+        transfer.ramp.refresh(self);
+        let mut first = transfer.arm.is_some() && self.elapsed.load(Acquire) == 0;
         for frame in out.chunks_exact_mut(channels) {
-            let [l, r] = if let Some(v) = self.queue.pop() {
-                n += 1;
-                v
+            // A final push can race an empty pop. Acquire EOF and check again
+            // before committing to silence so the last frame isn't lost.
+            let sampled = match self.queue.pop() {
+                Some(v) => Some(v),
+                None if self.eof.load(Acquire) => match self.queue.pop() {
+                    Some(v) => Some(v),
+                    None => {
+                        batch.end_padding += 1;
+                        None
+                    }
+                },
+                None => {
+                    batch.first_gap_after.get_or_insert(batch.delivered_frames);
+                    transfer.gap += 1;
+                    batch.longest_gap = batch.longest_gap.max(transfer.gap);
+                    batch.missing_frames += 1;
+                    None
+                }
+            };
+            let source = if let Some(v) = sampled {
+                if first {
+                    if let Some(input) = &transfer.arm {
+                        input.arm();
+                    }
+                    first = false;
+                }
+                transfer.gap = 0;
+                batch.delivered_frames += 1;
+                if v[0].is_finite() && v[1].is_finite() {
+                    batch.hot_frames += u64::from(v[0].abs() > 1. || v[1].abs() > 1.);
+                    v
+                } else {
+                    batch.invalid_frames += 1;
+                    [0.; 2]
+                }
             } else {
-                starved |= !self.eof.load(Acquire);
                 [0.; 2]
             };
+            let [l, r] = transfer.ramp.frame(source);
             if channels == 1 {
-                frame[0] = T::from_sample(((l + r) * 0.5).clamp(-1., 1.))
+                frame[0] = T::from_sample((l * 0.5 + r * 0.5).clamp(-1., 1.))
             } else {
                 frame[0] = T::from_sample(l.clamp(-1., 1.));
                 frame[1] = T::from_sample(r.clamp(-1., 1.));
                 frame[2..].fill(T::from_sample(0.))
             }
         }
-        self.elapsed.fetch_add(n, Release);
-        if starved {
-            self.starved.fetch_add(1, Relaxed);
-        }
+        self.publish(batch);
     }
 }
 pub fn record_range(p: &Project, at: u64, bars: u64) -> Result<(u64, u64)> {
@@ -309,6 +371,14 @@ pub fn rehearse_window(
 }
 
 pub fn rehearse(p: &Project, hz: u32, buffer: usize) -> Result<Vec<Stereo>> {
+    Ok(rehearse_monitor(p, hz, buffer, Monitor::default())?.0)
+}
+pub(crate) fn rehearse_monitor(
+    p: &Project,
+    hz: u32,
+    buffer: usize,
+    settings: Monitor,
+) -> Result<(Vec<Stereo>, PlaybackReport)> {
     if buffer == 0 || buffer > 2048 {
         return Err("Invalid rehearsal buffer".into());
     }
@@ -319,7 +389,7 @@ pub fn rehearse(p: &Project, hz: u32, buffer: usize) -> Result<Vec<Stereo>> {
     }
     let adapter = Adapter::new(r, hz, 0, len)?;
     let count = adapter.count;
-    drain(adapter, hz, buffer, count, false)
+    drain_with_monitor(adapter, hz, buffer, count, false, settings)
 }
 /// Run the same rate converter, producer and callback as playback, without
 /// opening a device. Collect only complete passes, omitting the final tail.
@@ -365,19 +435,31 @@ pub fn rehearse_marked(
     drain(adapter, hz, buffer, count, true)
 }
 fn drain(
-    mut adapter: Adapter,
+    adapter: Adapter,
     hz: u32,
     buffer: usize,
     frames: u64,
     repeat: bool,
 ) -> Result<Vec<Stereo>> {
+    Ok(drain_with_monitor(adapter, hz, buffer, frames, repeat, Monitor::default())?.0)
+}
+fn drain_with_monitor(
+    mut adapter: Adapter,
+    hz: u32,
+    buffer: usize,
+    frames: u64,
+    repeat: bool,
+    settings: Monitor,
+) -> Result<(Vec<Stereo>, PlaybackReport)> {
     if buffer == 0 || buffer > 2048 {
         return Err("Invalid rehearsal buffer".into());
     }
     let pipe = Pipe::new(hz);
+    pipe.monitor(settings);
     pipe.repeat.store(repeat, Release);
     let mut out = Vec::with_capacity(frames as usize);
     let mut buf = vec![0.; buffer * 2];
+    let mut sink = Transfer::default();
     while (out.len() as u64) < frames {
         while !pipe.eof.load(Acquire) && (!pipe.ready.load(Acquire) || pipe.queue.len() < buffer) {
             adapter.pump(&pipe)?;
@@ -388,10 +470,10 @@ fn drain(
         if n == 0 {
             return Err("Playback stopped before the requested pass".into());
         }
-        pipe.output::<f32>(&mut buf[..2 * n], 2, &mut None);
+        pipe.output::<f32>(&mut buf[..2 * n], 2, &mut sink);
         out.extend_from_slice(buf[..2 * n].as_chunks::<2>().0);
     }
-    Ok(out)
+    Ok((out, pipe.report(hz)))
 }
 /// The same playback window is used for guide rehearsal, actual recording
 /// and a silent test. Only a separate, verified input choice can arm a stream.
@@ -580,6 +662,31 @@ pub(crate) struct InputView {
     pub route: InputRoute,
     pub lanes: Vec<(InputLevel, Vec<f32>)>,
 }
+/// Inspect only the default playback endpoint. Do not query the
+/// recording endpoint, create a stream or send a test signal.
+pub(crate) fn output_info() -> Result<String> {
+    let output = cpal::default_host()
+        .default_output_device()
+        .ok_or("No default speaker or headphone output.")?;
+    let cfg = output.default_output_config().map_err(err)?;
+    check_output(&cfg)?;
+    Ok(format!(
+        "{} Hz  /  {} ch  /  {}  /  {}",
+        cfg.sample_rate().0,
+        cfg.channels(),
+        cfg.sample_format(),
+        output.name().map_err(err)?
+    ))
+}
+fn check_output(cfg: &cpal::SupportedStreamConfig) -> Result<()> {
+    if !(8000..=192000).contains(&cfg.sample_rate().0) || cfg.channels() == 0 {
+        return Err("Unsupported speaker format".into());
+    }
+    match cfg.sample_format() {
+        SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16 | SampleFormat::I32 => Ok(()),
+        other => Err(format!("Unsupported playback format {other}")),
+    }
+}
 /// Explicit device inspection reads endpoint metadata only. No streams.
 pub fn endpoints() -> Result<Endpoints> {
     let host = cpal::default_host();
@@ -631,26 +738,25 @@ pub struct Device {
 }
 impl Drop for Device {
     fn drop(&mut self) {
-        self.pipe.stop.store(true, Release);
-        self.output.take();
-        self.input.take();
+        self.finish_output()
     }
 }
-impl Device {
-    pub fn play(p: &Project, at: u64) -> Result<Self> {
-        Self::play_from_frame(p, p.frame(at), false)
+impl Monitor {
+    pub fn play(self, p: &Project, at: u64) -> Result<Device> {
+        self.play_from_frame(p, p.frame(at), false)
     }
-    pub(crate) fn play_from_frame(p: &Project, start: u64, repeat: bool) -> Result<Self> {
+    pub(crate) fn play_from_frame(self, p: &Project, start: u64, repeat: bool) -> Result<Device> {
         if p.tracks.iter().all(|t| t.clips.is_empty()) {
             return Err("Drop a block on the timeline before playing".into());
         }
-        Self::start(p, Window::new(start, 0, None), None, repeat)
+        Device::start(self, p, Window::new(start, 0, None), None, repeat)
     }
-    pub(crate) fn play_window(p: &Project, window: std::ops::Range<u64>) -> Result<Self> {
+    pub(crate) fn play_window(self, p: &Project, window: std::ops::Range<u64>) -> Result<Device> {
         if window.is_empty() || window.end > u64::from(RATE) * 86400 * 64 {
             return Err("Choose a nonempty preview within the song.".into());
         }
-        Self::start(
+        Device::start(
+            self,
             p,
             Window::new(window.start, 0, Some(window.end - window.start)),
             None,
@@ -658,14 +764,67 @@ impl Device {
         )
     }
 
+    pub fn play_marked(self, p: &Project, span: Excerpt) -> Result<Device> {
+        Device::start(self, p, Window::cycle(p, span)?, None, true)
+    }
+    pub fn play_excerpt(self, p: &Project, span: Excerpt, tail: u64) -> Result<Device> {
+        Device::start(self, p, Window::excerpt(p, span, tail)?, None, false)
+    }
+    pub fn record(self, p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Device> {
+        self.record_routed(p, at, bars, verified, InputRoute::Mix)
+    }
+    pub fn record_routed(
+        self,
+        p: &Project,
+        at: u64,
+        bars: u64,
+        verified: &Endpoints,
+        route: InputRoute,
+    ) -> Result<Device> {
+        let (lead, duration) = record_range(p, at, bars)?;
+        route.validate(verified.input_channels)?;
+        Device::start(
+            self,
+            p,
+            Window::new(p.frame(at), lead, Some(duration)),
+            Some((verified, route)),
+            false,
+        )
+    }
+    pub fn record_passes(
+        self,
+        s: &crate::commands::Session,
+        range: Punch,
+        verified: &Endpoints,
+        route: InputRoute,
+    ) -> Result<Device> {
+        let plan = range.prepare(s)?;
+        route.validate(verified.input_channels)?;
+        Device::start(
+            self,
+            &s.p,
+            Window::punch(plan),
+            Some((verified, route)),
+            false,
+        )
+    }
+    pub fn preview_passes(self, s: &crate::commands::Session, range: Punch) -> Result<Device> {
+        let plan = range.prepare(s)?;
+        Device::start(self, &s.p, Window::punch(plan), None, false)
+    }
+}
+impl Device {
+    pub fn play(p: &Project, at: u64) -> Result<Self> {
+        Monitor::default().play(p, at)
+    }
     pub fn play_marked(p: &Project, span: Excerpt) -> Result<Self> {
-        Self::start(p, Window::cycle(p, span)?, None, true)
+        Monitor::default().play_marked(p, span)
     }
     pub fn play_excerpt(p: &Project, span: Excerpt, tail: u64) -> Result<Self> {
-        Self::start(p, Window::excerpt(p, span, tail)?, None, false)
+        Monitor::default().play_excerpt(p, span, tail)
     }
     pub fn record(p: &Project, at: u64, bars: u64, verified: &Endpoints) -> Result<Self> {
-        Self::record_routed(p, at, bars, verified, InputRoute::Mix)
+        Monitor::default().record(p, at, bars, verified)
     }
     pub fn record_routed(
         p: &Project,
@@ -674,14 +833,7 @@ impl Device {
         verified: &Endpoints,
         route: InputRoute,
     ) -> Result<Self> {
-        let (lead, duration) = record_range(p, at, bars)?;
-        route.validate(verified.input_channels)?;
-        Self::start(
-            p,
-            Window::new(p.frame(at), lead, Some(duration)),
-            Some((verified, route)),
-            false,
-        )
+        Monitor::default().record_routed(p, at, bars, verified, route)
     }
     pub fn record_passes(
         s: &crate::commands::Session,
@@ -689,15 +841,13 @@ impl Device {
         verified: &Endpoints,
         route: InputRoute,
     ) -> Result<Self> {
-        let plan = range.prepare(s)?;
-        route.validate(verified.input_channels)?;
-        Self::start(&s.p, Window::punch(plan), Some((verified, route)), false)
+        Monitor::default().record_passes(s, range, verified, route)
     }
     pub fn preview_passes(s: &crate::commands::Session, range: Punch) -> Result<Self> {
-        let plan = range.prepare(s)?;
-        Self::start(&s.p, Window::punch(plan), None, false)
+        Monitor::default().preview_passes(s, range)
     }
     fn start(
+        monitor: Monitor,
         p: &Project,
         window: Window,
         confirmed: Option<(&Endpoints, InputRoute)>,
@@ -718,10 +868,9 @@ impl Device {
         let cfg = dev.default_output_config().map_err(err)?;
         let hz = cfg.sample_rate().0;
         let channels = cfg.channels() as usize;
-        if !(8000..=192000).contains(&hz) || channels == 0 {
-            return Err("Unsupported speaker format".into());
-        }
+        check_output(&cfg)?;
         let pipe = Arc::new(Pipe::new(hz));
+        pipe.monitor(monitor);
         pipe.repeat.store(repeat, Release);
         let mut capture = None;
         let mut input = None;
@@ -773,7 +922,10 @@ impl Device {
         }
         macro_rules! speakers {
             ($ty:ty) => {{
-                let mut gate = capture.clone();
+                let mut gate = Transfer {
+                    arm: capture.clone(),
+                    ..Default::default()
+                };
                 let sink = pipe.clone();
                 let failure = pipe.clone();
                 dev.build_output_stream(
@@ -939,13 +1091,16 @@ impl Device {
     pub(crate) fn microphone_open(&self) -> bool {
         self.input.is_some()
     }
+    pub(crate) fn finish_output(&mut self) {
+        self.pipe.stop.store(true, Release);
+        self.input.take();
+        self.output.take();
+    }
     pub fn stop(self) -> Result<Option<Asset>> {
         Ok(self.stop_measured()?.map(|(take, _)| take))
     }
     pub(crate) fn stop_measured(mut self) -> Result<Option<(Asset, crate::capture::InputLevel)>> {
-        self.pipe.stop.store(true, Release);
-        self.input.take();
-        self.output.take();
+        self.finish_output();
         self.capture
             .take()
             .map(|c| Ok((c.finish()?, c.level())))
@@ -955,6 +1110,13 @@ impl Device {
 
 #[cfg(test)]
 impl Device {
+    pub(crate) fn transfer_fixture(&self, samples: &[Stereo], out: &mut [f32]) {
+        for &x in samples {
+            self.pipe.queue.push(x).unwrap();
+        }
+        self.pipe.ready.store(true, Release);
+        self.pipe.output(out, 2, &mut Transfer::default());
+    }
     pub(crate) fn synthetic_playing() -> Self {
         Self {
             output: None,
@@ -1004,7 +1166,7 @@ mod playback_checks {
             if n == 0 {
                 break;
             }
-            pipe.output::<f32>(&mut block[..n * 2], 2, &mut None);
+            pipe.output::<f32>(&mut block[..n * 2], 2, &mut Transfer::default());
             pcm.extend_from_slice(block[..n * 2].as_chunks::<2>().0);
             let elapsed = pipe.elapsed.load(Acquire);
             assert_eq!(elapsed, pcm.len() as u64);
@@ -1044,24 +1206,64 @@ mod playback_checks {
     }
 
     #[test]
+    fn an_invalid_frame_must_never_reach_the_output_or_poison_the_next_frame() {
+        let pipe = Pipe::new(RATE);
+        for sample in [
+            [0.125, 0.5],
+            [f32::NAN, 0.75],
+            [-0.25, f32::INFINITY],
+            [-1.5, 1.],
+            [-0.2, 0.3],
+        ] {
+            pipe.queue.push(sample).unwrap();
+        }
+        pipe.ready.store(true, Release);
+        let mut chunk = [-0.7_f32; 10];
+        pipe.output(&mut chunk, 2, &mut Transfer::default());
+        assert_eq!(chunk, [0.125, 0.5, 0., 0., 0., 0., -1., 1., -0.2, 0.3]);
+        assert_eq!(pipe.elapsed.load(Acquire), 5);
+    }
+    #[test]
+    fn malformed_trailing_channels_are_silent_and_never_consume_a_partial_frame() {
+        let pipe = Pipe::new(RATE);
+        pipe.queue.push([0.4, -0.5]).unwrap();
+        pipe.queue.push([0.25, 0.125]).unwrap();
+        pipe.ready.store(true, Release);
+        let mut out = [0.68_f32; 7];
+        pipe.output(&mut out, 4, &mut Transfer::default());
+        assert_eq!(out, [0.4, -0.5, 0., 0., 0., 0., 0.]);
+        assert_eq!(pipe.elapsed.load(Acquire), 1);
+        assert_eq!(pipe.queue.len(), 1);
+    }
+    #[test]
+    fn empty_channels_produce_digital_silence_and_never_consume_audio() {
+        let p = Pipe::new(44100);
+        p.ready.store(true, Release);
+        p.queue.push([1.; 2]).unwrap();
+        let mut b = [0u16; 5];
+        p.output(&mut b, 0, &mut Transfer::default());
+        assert_eq!(b, [32768; 5]);
+        assert_eq!(p.queue.len(), 1);
+    }
+    #[test]
     fn queue_exhaustion_is_reported_only_between_first_sound_and_eof() {
         let pipe = Pipe::new(RATE);
         let mut chunk = [0.5; 32];
-        pipe.output(&mut chunk, 2, &mut None);
+        pipe.output(&mut chunk, 2, &mut Transfer::default());
         assert_eq!(chunk, [0.; 32]);
         assert_eq!(pipe.starved.load(Acquire), 0);
         pipe.ready.store(true, Release);
         pipe.queue.push([0.5, -0.5]).unwrap();
-        pipe.output(&mut chunk, 2, &mut None);
+        pipe.output(&mut chunk, 2, &mut Transfer::default());
         assert_eq!(chunk[0..2], [0.5, -0.5]);
         assert_eq!(pipe.starved.load(Acquire), 1);
         assert_eq!(pipe.elapsed.load(Acquire), 1);
         pipe.eof.store(true, Release);
-        pipe.output(&mut chunk, 2, &mut None);
+        pipe.output(&mut chunk, 2, &mut Transfer::default());
         assert_eq!(pipe.starved.load(Acquire), 1);
         pipe.stop.store(true, Release);
         pipe.queue.push([0.5, 0.5]).unwrap();
-        pipe.output(&mut chunk, 2, &mut None);
+        pipe.output(&mut chunk, 2, &mut Transfer::default());
         assert_eq!(chunk, [0.; 32]);
         assert_eq!(pipe.elapsed.load(Acquire), 1);
     }

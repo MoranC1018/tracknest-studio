@@ -311,7 +311,16 @@ enum Outcome {
     Measured(u64, delivery::MasterScope, formats::MasterCheck),
     Relink(String, Asset),
 }
+#[cfg(test)]
+#[path = "monitor_controls.rs"]
+mod monitor_controls;
+
+#[path = "monitor_ui.rs"]
+mod monitor_ui;
+use monitor_ui::Listening;
+
 pub struct Studio {
+    listen: Listening,
     finder: Option<find::Finder>,
     focus_tempo: bool,
     header_mark: Option<(u32, egui::TextureHandle)>,
@@ -420,6 +429,7 @@ impl Studio {
             autosave_at: Instant::now(),
             auto_revision: None,
             device: None,
+            listen: Listening::default(),
             held_take: None,
             discard_pending: false,
             transport: Transport::Song,
@@ -990,7 +1000,7 @@ impl Studio {
                 self.silent_span = Some(window);
                 return;
             }
-            Device::play_marked(&score, window)
+            self.listen.settings.play_marked(&score, window)
         } else {
             let mut from = score.frame(self.view.at + cursor);
             if self.scope() != 0 && cursor == 0 {
@@ -998,7 +1008,9 @@ impl Studio {
                     from = from.min(*frame);
                 }
             }
-            Device::play_from_frame(&score, from, self.view.cycle.repeat)
+            self.listen
+                .settings
+                .play_from_frame(&score, from, self.view.cycle.repeat)
         };
         self.reset_at = cursor;
         self.start_audio(result, Transport::Song);
@@ -1035,11 +1047,22 @@ impl Studio {
         let at = self.view.at + self.view.cursor;
         let res = if let Some(setup) = self.punch {
             setup.validate(self).and_then(|_| {
-                Device::record_passes(&self.session, setup.range, endpoints, self.input_route)
+                self.listen.settings.record_passes(
+                    &self.session,
+                    setup.range,
+                    endpoints,
+                    self.input_route,
+                )
             })
         } else {
             self.monitor_score().and_then(|score| {
-                Device::record_routed(&score, at, self.bars, endpoints, self.input_route)
+                self.listen.settings.record_routed(
+                    &score,
+                    at,
+                    self.bars,
+                    endpoints,
+                    self.input_route,
+                )
             })
         };
         self.reset_at = self.view.cursor;
@@ -1084,14 +1107,18 @@ impl Studio {
             self.silent_preview = Some(Box::new(p));
             return;
         }
-        self.start_audio(Device::play(&p, tick), Transport::Preview)
+        self.start_audio(self.listen.settings.play(&p, tick), Transport::Preview)
     }
     fn stop(&mut self, keep_take: bool) {
-        let Some(d) = self.device.take() else { return };
+        let Some(mut d) = self.device.take() else {
+            return;
+        };
+        d.finish_output();
         let issue = d.error();
         let origin = d.start;
         let passage = d.passage;
-        let drops = d.underruns();
+        let report = d.playback_report();
+        self.listen.last = Some(report);
         let take = d.stop_measured();
         self.discard_pending = false;
         self.levels = Levels::default();
@@ -1157,10 +1184,16 @@ impl Studio {
         }
         if let Some(e) = issue {
             self.warn(e)
-        } else if drops > 0 {
-            self.warn(format!(
-                "Audio missed {drops} buffers. Check the take against the backing."
-            ))
+        } else if report.missing_frames > 0 {
+            let missed = ui::plural(report.missing_frames as usize, "frame");
+            let context = if keep_take && self.transport == Transport::Recording {
+                "Check take timing against the backing."
+            } else {
+                "Open Monitor for details."
+            };
+            self.warn(format!("Playback missed {missed}. {context}"))
+        } else if report.invalid_frames > 0 {
+            self.warn("Invalid audio was silenced during playback. Check the mix before exporting.")
         }
     }
     fn poll_audio(&mut self) {

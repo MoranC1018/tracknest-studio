@@ -1,7 +1,7 @@
 [package]
 name = "tracknest"
 autobins = false
-version = "0.2.0-rc23"
+version = "0.2.0-rc24"
 edition = "2021"
 publish = false
 

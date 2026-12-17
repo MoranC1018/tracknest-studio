@@ -25,6 +25,8 @@ mod comp_gate;
 mod edge_gate;
 #[path = "find_gate.rs"]
 mod find_gate;
+#[path = "monitor_gate.rs"]
+mod monitor_gate;
 #[path = "motion_gate.rs"]
 mod motion_gate;
 #[path = "noise_gate.rs"]
@@ -515,6 +517,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     let buses = bus_gate::verify(&dir.join("Buses"))?;
     let search = find_gate::verify(&dir.join("Find"))?;
     let motion = motion_gate::verify(&dir.join("Motion"))?;
+    let monitor = monitor_gate::verify(&dir.join("Monitor"), &dir.join("Motion"))?;
     let drums = beat_gate::verify(&dir.join("Drums"))?;
     let edges = edge_gate::verify(&dir.join("Edges"))?;
     let ranges = range_gate::verify(&dir.join("Ranges"))?;
@@ -644,7 +647,7 @@ fn verify_new(dir: &Path) -> Result<()> {
     for name in ["Group loop.png", "Three sections.png"] {
         fs::rename(section_dir.join(name), dir.join(name)).map_err(err)?;
     }
-    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"mix_automation":motion,"drum_grid":drums,"clip_edges":edges,"rehearsal":ranges,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
+    let report = serde_json::json!({"application":"Tracknest","version":env!("CARGO_PKG_VERSION"),"test":"synthetic capture, no audio devices","notes":pitch,"bpm":[96,120],"frames":stats.frames,"rate":RATE,"peak_dbfs":db(stats.peak),"master_check":reading,"flac_frames":flac.frames,"monitor_matches":true,"stems_including_return":aligned.files,"max_stem_error":difference,"blocks":blocks.files,"verses":verses,"sections":sections,"partial_take":partial_take,"channel_repair":channels,"sample_edits":precision,"source_repair":restored,"automation":levels,"recorded_pair":recording,"take_comp":comp,"punch":punch,"excerpts":excerpts,"time_pitch":time_pitch,"click_repair":click,"noise_reduction":reduction,"bus_mix":buses,"commands":search,"mix_automation":motion,"listening":monitor,"drum_grid":drums,"clip_edges":edges,"rehearsal":ranges,"gestures":"pass","keyboard":{"tab_count":tabs,"enter":"created empty editable pattern"},"hardware":"not tested"});
     fs::write(
         dir.join("report.json"),
         serde_json::to_vec_pretty(&report).map_err(err)?,
@@ -682,10 +685,9 @@ pub fn native_open(ctx: &Context, app: &mut Studio, path: &Path) -> Result<()> {
     )?;
     Ok(())
 }
-/// Explicit diagnostic for user-supplied files. Produces no audio, screenshots,
-/// filenames, or source fingerprints. Never opens a playback or input device.
-pub fn verify_import(file: &Path, report: &Path) -> Result<()> {
-    use std::io::Write;
+/// Both silent checks open a blank window model, import via the real
+/// worker, press Place at cursor and round trip the placement in history.
+fn diagnostic_song(file: &Path, report: &Path) -> Result<Rig> {
     if report.try_exists().map_err(err)?
         || !report
             .extension()
@@ -704,9 +706,6 @@ pub fn verify_import(file: &Path, report: &Path) -> Result<()> {
         p.blocks.len() == 1 && p.media.len() == 1 && p.tracks.is_empty(),
         rig.app.notice(),
     )?;
-    let asset = p.media.values().next().ok_or("No imported source")?;
-    let (frames, rate, channels) = (asset.frames, asset.rate, asset.channels);
-    let cache = matches!(asset.data, Content::Indexed { .. });
     let block = rig.app.focus();
     need(
         p.blocks[&block].is_audio() && !rig.app.active(),
@@ -718,6 +717,33 @@ pub fn verify_import(file: &Path, report: &Path) -> Result<()> {
         p.tracks.len() == 1 && p.tracks[0].clips.len() == 1 && p.tracks[0].clips[0].block == block,
         "Imported audio did not reach the timeline",
     )?;
+    need(
+        rig.app.session.undo()
+            && rig.app.session.p.tracks.is_empty()
+            && rig.app.session.redo()
+            && rig.app.session.p.tracks.len() == 1,
+        "Placement undo or redo failed",
+    )?;
+    need(!rig.app.active(), "Unexpected audio activity")?;
+    Ok(rig)
+}
+fn write_diagnostic(report: &Path, data: &serde_json::Value) -> Result<()> {
+    use std::io::Write;
+    let content = serde_json::to_vec_pretty(data).map_err(err)?;
+    let mut f = fs::File::create_new(report).map_err(err)?;
+    f.write_all(&content)
+        .and_then(|_| f.sync_all())
+        .map_err(err)
+}
+
+/// Explicit diagnostic for user-supplied files. Produces no audio, screenshots,
+/// filenames, or source fingerprints. Never opens a playback or input device.
+pub fn verify_import(file: &Path, report: &Path) -> Result<()> {
+    let rig = diagnostic_song(file, report)?;
+    let p = &rig.app.session.p;
+    let asset = p.media.values().next().ok_or("No imported source")?;
+    let (frames, rate, channels) = (asset.frames, asset.rate, asset.channels);
+    let cache = matches!(asset.data, Content::Indexed { .. });
     let mut render = Renderer::new(p, 0)?;
     let end = render.end;
     let mut peak = 0f32;
@@ -730,14 +756,6 @@ pub fn verify_import(file: &Path, report: &Path) -> Result<()> {
             peak = peak.max(sample.abs());
         }
     }
-    need(
-        rig.app.session.undo()
-            && rig.app.session.p.tracks.is_empty()
-            && rig.app.session.redo()
-            && rig.app.session.p.tracks.len() == 1,
-        "Placement undo or redo failed",
-    )?;
-    need(!rig.app.active(), "Unexpected audio activity")?;
     let data = serde_json::json!({
         "version":1,"frames":frames,"sample_rate":rate,"channels":channels,
         "seconds":frames as f64/rate as f64,"paged":cache,
@@ -745,12 +763,32 @@ pub fn verify_import(file: &Path, report: &Path) -> Result<()> {
         "audited_frames":preview_frames,"audit_peak_dbfs":db(peak),
         "devices_opened":false,"undo_redo":true,"placement":"Place at cursor"
     });
-    let content = serde_json::to_vec_pretty(&data).map_err(err)?;
-    let mut f = fs::File::create_new(report).map_err(err)?;
-    f.write_all(&content)
-        .and_then(|_| f.sync_all())
-        .map_err(err)
+    write_diagnostic(report, &data)
 }
+/// Timed software delivery is a separate measurement from import or listening.
+/// Save a complete result even on a comparison failure. The command's exit
+/// status also reports the failure, so a dropped sample cannot pass quietly.
+pub fn verify_playback(file: &Path, report: &Path) -> Result<()> {
+    let rig = diagnostic_song(file, report)?;
+    let p = &rig.app.session.p;
+    let asset = p.media.values().next().ok_or("Missing source")?;
+    let summary = device::paced::run(p, &AtomicBool::new(false))?;
+    let mut data = serde_json::to_value(&summary).map_err(err)?;
+    data["version"] = 1.into();
+    data["clocked"] = true.into();
+    data["devices_opened"] = false.into();
+    data["undo_redo"] = true.into();
+    data["source_rate"] = asset.rate.into();
+    data["source_frames"] = asset.frames.into();
+    write_diagnostic(report, &data)?;
+    need(
+        summary.stream_matches_offline,
+        "Playback differed from offline output",
+    )
+}
+#[cfg(test)]
+#[path = "playback_diagnostics.rs"]
+mod playback_diagnostics;
 #[cfg(test)]
 mod import_diagnostics {
     use super::*;

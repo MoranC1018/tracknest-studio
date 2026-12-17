@@ -118,7 +118,7 @@ fn dropping_loop_continues_into_the_next_section_and_only_one_final_tail() {
         if n == 0 {
             break;
         }
-        pipe.output::<f32>(&mut block[..n * 2], 2, &mut None);
+        pipe.output::<f32>(&mut block[..n * 2], 2, &mut Transfer::default());
         run.extend_from_slice(block[..n * 2].as_chunks::<2>().0);
         let time = run.len() as u64;
         let period = span.end - span.start;

@@ -538,6 +538,9 @@ impl Studio {
         if self.busy() {
             return;
         }
+        if self.escape_monitor(ctx) {
+            return;
+        }
         // Escape clears egui's focus before this frame. Leave the event for
         // the field that had focus, without clearing the timeline selection.
         if self.had_edit_focus && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -850,6 +853,7 @@ impl Studio {
             .frame(strip(PANEL))
             .show(ctx, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.monitor_button(ui, enabled);
                     if self.recording() {
                         if self.device.as_ref().is_some_and(Device::microphone_open) {
                             ui.colored_label(CORAL, "MIC ON");
@@ -929,6 +933,9 @@ impl Studio {
                     Page::Export => self.export_panel(ui),
                 }
             });
+        if enabled {
+            self.monitor_panel(ctx);
+        }
         self.overlays(ctx);
         self.finder_panel(ctx);
         let focus = ctx.memory(|m| m.focused());

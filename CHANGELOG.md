@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc24 | Private Windows x64 candidate | 17 December 2026
+
+- Set headphone level, mute playback or listen in mono from **Monitor**. Each window remembers these controls across project changes. Use Find and type **headphones**.
+- Check the default output when stopped. Inspect the first missed playback frame, longest gap, excess level and invalid samples. Incomplete or invalid output frames produce silence.
+- Compare a full timed software playback with its offline render. The diagnostic writes anonymous measurements and uses no speakers or microphone.
+- Project compatibility is unchanged. Monitor settings stay outside the song and do not affect recording, export or undo.
+
 ## 0.2.0-rc23 | Private Windows x64 candidate | 17 December 2026
 
 - Drag the ruler to repeat a section, resize either end or press Ctrl+L to repeat selected clips. Press L to toggle repeat. A nested group has its own temporary range.

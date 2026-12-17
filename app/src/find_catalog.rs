@@ -312,6 +312,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        Monitor,
+        "monitor",
+        "Listen",
+        "Monitor output",
+        "Adjust playback level, mute or listen in mono.",
+        "monitor headphones sound speaker listen listening volume level stereo dropouts gaps output device playback health",
+        "",
+    ),
+    entry(
         Faders,
         "levels",
         "Mixer",

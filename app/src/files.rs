@@ -153,9 +153,7 @@ impl Studio {
                 Err(e) => self.warn(e),
                 Ok(Outcome::Loaded(project, path, message)) => {
                     let offline = project.offline_count();
-                    let silent = self.silent;
-                    *self = Self::new();
-                    self.silent = silent;
+                    self.new_document();
                     self.session = Session::from_project(project);
                     self.path = path;
                     if self.path.is_none() {
@@ -388,13 +386,23 @@ impl Studio {
             self.perform(intent)
         }
     }
+    fn new_document(&mut self) {
+        // Listening belongs to this window. A song must never unmute it.
+        let silent = self.silent;
+        let listen = std::mem::take(&mut self.listen);
+        *self = Self {
+            silent,
+            listen,
+            ..Self::new()
+        };
+    }
     pub(super) fn perform(&mut self, intent: Intent) {
         self.intent = None;
         if self.silent {
             return;
         }
         match intent {
-            Intent::New => *self = Self::new(),
+            Intent::New => self.new_document(),
             Intent::Close => self.closing = true,
             Intent::Open => {
                 if let Some(path) = pick_open(

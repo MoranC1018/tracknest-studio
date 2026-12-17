@@ -727,6 +727,47 @@ def verify_ranges(proof, raw, report):
             "independent_mix_matched": True, "separate_stems_matched": len(parts)}
 
 
+def verify_listening(proof, raw, report):
+    """Recreate the audition from the unchanged automation export in double precision."""
+    from math import isfinite
+    from struct import iter_unpack
+
+    folder = proof / "Monitor"
+    standard = proof / "Motion/Mix.wav"
+    printed = folder / "Stereo print.wav"
+    if checksum(standard) != checksum(printed) or report["stereo_export_unchanged"] is not True:
+        raise ValueError("Headphone changes reached the master export")
+    source, mono, silent = (raw(path) for path in (standard, folder / "Mono check.wav",
+                                                  folder / "Muted check.wav"))
+    frames = 432000
+    if (len(source) != frames * 8 or len(mono) != len(source) or silent != bytes(len(source))
+            or report["mono_db"] != -18 or report["hardware"] is not False):
+        raise ValueError("Muted transfer, sample count or monitor mode changed")
+    for name, size in (("mono", 480), ("silenced", 211)):
+        r = report[name]
+        if ((r["delivered_frames"], r["sample_rate"], r["channels"], r["largest_buffer"],
+             r["callbacks"]) != (frames, 48000, 2, size, (frames + size - 1) // size)
+                or r["first_gap_after"] is not None
+                or any(r[k] for k in ("missing_frames", "longest_gap", "starved_buffers", "invalid_frames",
+                                      "hot_frames", "startup_silence", "end_padding"))):
+            raise ValueError("Unexpected playback transfer counters")
+    gain = 10 ** (-18 / 20)
+    peak = diff = width = 0.0
+    for (left, right), (a, b) in zip(iter_unpack("<ff", source), iter_unpack("<ff", mono), strict=True):
+        if not all(map(isfinite, (left, right, a, b))) or a != b:
+            raise ValueError("Expected finite and identical mono channels")
+        ref = (left + right) * 0.5 * gain
+        diff = max(diff, abs(ref - a))
+        peak = max(peak, abs(a))
+        width = max(width, abs(left - right))
+    if (not 0.003 < peak < 1 or width < 0.01 or diff > 1e-7 or not 0 <= report["max_error"] < 1e-7
+            or abs(report["peak"] - peak) > 1e-7):
+        raise ValueError("The monitor differs from the scaled stereo average")
+    return {"rate": 48000, "frames": frames, "mono_db": -18, "peak": peak,
+            "stereo_difference_peak": width, "max_error": diff, "silence_frames": len(silent) // 8,
+            "stereo_print_identical": True, "hardware": False}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -799,6 +840,7 @@ def verify_masters(proof, report):
     if len(selected) != 6 * 207809 or selected != decode(proof / "Ranges/Delivery.flac"):
         raise ValueError("The named passage changed between 24-bit WAV and FLAC")
     ranges = verify_ranges(proof, raw, report["rehearsal"])
+    listening = verify_listening(proof, raw, report["listening"])
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -851,6 +893,7 @@ def verify_masters(proof, report):
             "edge_comparison": edges,
             "marked_pcm_s24le_sha256": hashlib.sha256(selected).hexdigest(),
             "range_comparison": ranges,
+            "listening_comparison": listening,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -1131,6 +1174,8 @@ def main():
         raise ValueError("The rehearsal missed a marked range, its clock, a take or a stem")
     for view in ["Rehearse a transition", "Prepare another take", "Print the passage"]:
         shutil.copy2(proof / "Ranges" / (view + ".png"), proof / (view + ".png"))
+    for view in ["Quiet start", "Check the guide in mono"]:
+        shutil.copy2(proof / "Monitor" / (view + ".png"), proof / (view + ".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -1141,9 +1186,8 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Rehearse a transition": "Check the blue ruler, tempo changes and named passage from the voice into the beat.",
-            "Prepare another take": "Check the exact frame positions, two passes and the input controls before recording.",
-            "Print the passage": "Match In and Out with the capture setup and check the measured length before delivery.",
+            "Quiet start": "Check that Mute and the headphone level are visible beside all four compact starter actions.",
+            "Check the guide in mono": "Check the pan curve, the listening level and the separate nine-second playback report.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
