@@ -20,6 +20,11 @@ use std::{
 };
 #[path = "arrange.rs"]
 mod arrange;
+#[cfg(test)]
+#[path = "bus_control_tests.rs"]
+mod bus_controls;
+#[path = "bus_ui.rs"]
+mod bus_ui;
 #[path = "channel_ui.rs"]
 mod channel_ui;
 #[path = "comp_ui.rs"]
@@ -240,7 +245,9 @@ impl ExportKind {
             Self::Midi => Some("mid"),
             Self::Audio(Output::Master | Output::Float) => Some("wav"),
             Self::Audio(Output::Flac) => Some("flac"),
-            Self::Audio(Output::Stems | Output::Blocks | Output::Explode) => None,
+            Self::Audio(Output::Stems | Output::TrackFeeds | Output::Blocks | Output::Explode) => {
+                None
+            }
         }
     }
 }
@@ -332,6 +339,7 @@ pub struct Studio {
     tail: bool,
     folder_name: String,
     advanced: bool,
+    routing: bus_ui::RoutingView,
     group_name: String,
     last_pick: Option<(Id, f64)>,
     reset_at: u64,
@@ -394,6 +402,7 @@ impl Studio {
             tail: true,
             folder_name: "Tracks".into(),
             advanced: false,
+            routing: Default::default(),
             group_name: "Section".into(),
             last_pick: None,
             reset_at: 0,
@@ -968,6 +977,7 @@ impl Studio {
                 p.add(block)
             };
             p.tracks.clear();
+            p.routing = Default::default();
             p.master_db = -6.;
             p.legacy = false;
             let t = p.add_track(0, "Preview")?;

@@ -40,9 +40,34 @@ pub fn reconstruction(p: &Project, folder: &Path, tail: u64) -> Result<f32> {
     let data: Value = serde_json::from_slice(&fs::read(folder.join("manifest.json")).map_err(err)?)
         .map_err(err)?;
     let entries = data["files"].as_array().ok_or("Missing stems")?;
+    let mut tracks = p
+        .tracks
+        .iter()
+        .map(|t| t.id)
+        .filter(|&id| p.output(id).is_none())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut buses = p
+        .buses()
+        .iter()
+        .map(|b| b.id)
+        .filter(|&id| p.output(id).is_none())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut wet = false;
+    for entry in entries {
+        let valid = match (entry["track"].as_u64(), entry["bus"].as_u64()) {
+            (Some(id), None) => tracks.remove(&id),
+            (None, Some(id)) => buses.remove(&id),
+            (None, None) if !wet && entry["file"] == "return-delay.wav" => {
+                wet = true;
+                true
+            }
+            _ => false,
+        };
+        check(valid, "Unexpected or duplicate mix input")?;
+    }
     check(
-        entries.len() == p.tracks.len() + 1,
-        "Wrong number of tracks or returns",
+        tracks.is_empty() && buses.is_empty() && wet,
+        "Missing master input or shared return",
     )?;
     let mut readers = Vec::new();
     let mut render = Renderer::new(p, tail)?;

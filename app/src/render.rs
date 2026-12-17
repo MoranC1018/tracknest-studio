@@ -2,7 +2,7 @@
 use crate::{media::Reader, project::*};
 use looproom_instruments::{preset, Voice};
 use looproom_mixer::{polarity, Compressor, Delay, Eq, Fader, Meter, Pan, Stereo};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Excerpt {
@@ -99,18 +99,32 @@ struct Channel {
     meter: usize,
     gated: bool,
     muted_by_parent: bool,
+    solo_inside: bool,
     input: Stereo,
     #[cfg(test)]
     ticks: u64,
 }
 impl Channel {
     fn new(t: &Track, parent: Option<usize>, origin: u64) -> Self {
+        Self::strip(
+            t.id,
+            t.mix,
+            parent,
+            crate::automation::Reader::new(&t.volume, origin),
+        )
+    }
+    fn strip(
+        id: Id,
+        value: Mix,
+        parent: Option<usize>,
+        automation: Option<Box<crate::automation::Reader>>,
+    ) -> Self {
         let mut ch = Self {
             through: 0,
-            id: t.id,
+            id,
             parent,
-            value: t.mix,
-            automation: crate::automation::Reader::new(&t.volume, origin),
+            value,
+            automation,
             pan: Pan::new(0.),
             eq: Eq::new(RATE),
             comp: Compressor::new(RATE),
@@ -118,11 +132,12 @@ impl Channel {
             meter: 0,
             gated: false,
             muted_by_parent: false,
+            solo_inside: false,
             input: [0.; 2],
             #[cfg(test)]
             ticks: 0,
         };
-        ch.configure(t.mix);
+        ch.configure(value);
         ch
     }
     fn configure(&mut self, m: Mix) {
@@ -252,7 +267,64 @@ pub(crate) struct LoopOrigin {
     next: usize,
     voices: Vec<Event>,
 }
+// Root song strips have a fixed processing order. Input tracks keep the
+// existing summation order. Child buses run before the buses they feed.
+// Group channels are still scheduled sparsely and keep local solo scope.
+struct Outputs {
+    order: Vec<usize>,
+    to: Vec<Option<usize>>,
+    audible: Vec<bool>,
+}
+impl Outputs {
+    fn compile(p: &Project) -> Self {
+        let n = p.tracks.len();
+        let buses: BTreeMap<_, _> = p
+            .buses()
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.id, n + i))
+            .collect();
+        let to: Vec<_> = p
+            .tracks
+            .iter()
+            .map(|t| t.id)
+            .chain(p.buses().iter().map(|b| b.id))
+            .map(|id| p.output(id).map(|bus| buses[&bus]))
+            .collect();
+        let mut order: Vec<_> = (0..n).rev().chain(n..to.len()).collect();
+        // Project validation checked all endpoints and rejected cycles.
+        order[n..].sort_by_cached_key(|&i| {
+            let depth = std::iter::successors(to[i], |&parent| to[parent]).count();
+            std::cmp::Reverse(depth)
+        });
+        Self {
+            audible: vec![true; to.len()],
+            order,
+            to,
+        }
+    }
+    fn solos(&mut self, channels: &[Channel]) {
+        let any = channels[..self.to.len()].iter().any(|c| c.value.solo);
+        if !any {
+            self.audible.fill(true);
+            return;
+        }
+        // Solo includes descendants of the chosen buses. Then open just
+        // the paths to the master, without admitting unrelated siblings.
+        for &i in self.order.iter().rev() {
+            self.audible[i] = channels[i].value.solo || self.to[i].is_some_and(|j| self.audible[j]);
+        }
+        for &i in &self.order {
+            if self.audible[i] {
+                if let Some(j) = self.to[i] {
+                    self.audible[j] = true;
+                }
+            }
+        }
+    }
+}
 pub struct Renderer {
+    outputs: Outputs,
     // This counter advances while looping. A playhead rewind must not
     // reverse gain smoothing or clear the shared delay.
     clock: u64,
@@ -261,7 +333,11 @@ pub struct Renderer {
     tailing: Vec<usize>,
     pub end: u64,
     pub cursor: u64,
+    /// Post-fader track taps, before any song bus.
     pub direct: Vec<Stereo>,
+    /// Post-fader bus taps in project order. Only destinations feeding
+    /// the master should be summed when reconstructing a mix.
+    pub bus_out: Vec<Stereo>,
     pub wet: Stereo,
     pub meters: Vec<Meter>,
     pub(crate) meter_ids: Vec<Id>,
@@ -323,6 +399,11 @@ impl Renderer {
         for t in &p.tracks {
             plan.channels.push(Channel::new(t, None, 0));
         }
+        for bus in p.buses() {
+            plan.channels
+                .push(Channel::strip(bus.id, bus.mix, None, None));
+        }
+        let outputs = Outputs::compile(p);
         for (index, t) in p.tracks.iter().enumerate() {
             for c in &t.clips {
                 // Even muted groups reserve the time of their earliest locked
@@ -345,7 +426,9 @@ impl Renderer {
             clock: 0,
             musical_time: crate::automation::Clock::new(p),
             ready: Ready::for_count(plan.channels.len()),
-            tailing: Vec::with_capacity(plan.channels.len() - count),
+            tailing: Vec::with_capacity(plan.channels.len() - outputs.to.len()),
+            outputs,
+            bus_out: vec![[0.; 2]; p.buses().len()],
             end: plan.end.saturating_add(tail),
             cursor: if isolated {
                 plan.first.min(plan.end)
@@ -372,26 +455,43 @@ impl Renderer {
         Ok(r)
     }
     fn route(&mut self, ramp: u32) {
-        let solo: HashSet<_> = self
-            .channels
-            .iter()
-            .filter(|c| c.value.solo)
-            .map(|c| c.parent)
-            .collect();
-        for i in 0..self.channels.len() {
-            let parent_muted = self.channels[i]
-                .parent
-                .is_some_and(|x| self.channels[x].gated || self.channels[x].muted_by_parent);
+        self.outputs.solos(&self.channels);
+        for c in &mut self.channels {
+            c.solo_inside = false;
+        }
+        let count = self.outputs.to.len();
+        for i in count..self.channels.len() {
+            if self.channels[i].value.solo {
+                if let Some(group) = self.channels[i].parent {
+                    self.channels[group].solo_inside = true;
+                }
+            }
+        }
+        // Calculate inherited send mutes from the destination towards
+        // the sources. Pre-bus track taps retain their own fader levels.
+        let top = self.outputs.order.iter().rev().copied();
+        for i in top.chain(count..self.channels.len()) {
+            let parent = if i < count {
+                self.outputs.to[i]
+            } else {
+                self.channels[i].parent
+            };
+            let parent_muted =
+                parent.is_some_and(|x| self.channels[x].gated || self.channels[x].muted_by_parent);
+            let audible = if i < count {
+                self.outputs.audible[i]
+            } else {
+                self.channels[i].value.solo || !parent.is_some_and(|x| self.channels[x].solo_inside)
+            };
             let c = &mut self.channels[i];
             c.sync_fade(self.clock);
             if c.parent.is_some() && c.ringing() {
                 self.ready.add(i);
             }
             c.muted_by_parent = parent_muted;
-            let gated = c.value.mute || (solo.contains(&c.parent) && !c.value.solo);
-            c.gated = gated;
+            c.gated = c.value.mute || !audible;
             c.fade.set_db(
-                if gated || c.value.db <= -90. {
+                if c.gated || c.value.db <= -90. {
                     f32::NEG_INFINITY
                 } else {
                     c.value.db
@@ -434,7 +534,7 @@ impl Renderer {
         for i in self.tailing.drain(..) {
             self.ready.add(i);
         }
-        let root_count = self.direct.len();
+        let root_count = self.outputs.to.len();
         for e in &mut self.active {
             if e.channel >= root_count {
                 self.ready.add(e.channel)
@@ -446,7 +546,7 @@ impl Renderer {
         let mut sum = [0.; 2];
         // Every root still produces a stem sample, including silent roots.
         // The mixer and meter path is unchanged for each scheduled strip.
-        let mut roots = (0..root_count).rev();
+        let mut roots = self.outputs.order.iter().copied();
         while let Some(i) = self.ready.pop().or_else(|| roots.next()) {
             let ch = &mut self.channels[i];
             if ch.through != self.clock {
@@ -465,7 +565,17 @@ impl Renderer {
                 add(&mut sends, signal.map(|x| x * ch.value.send));
             }
             add(&mut self.meter_frame[ch.meter], signal);
-            if let Some(parent) = ch.parent {
+            let output = if let Some(group) = ch.parent {
+                Some(group)
+            } else {
+                if i < self.direct.len() {
+                    self.direct[i] = signal;
+                } else {
+                    self.bus_out[i - self.direct.len()] = signal;
+                }
+                self.outputs.to[i]
+            };
+            if let Some(parent) = output {
                 if parent >= root_count {
                     self.ready.add(parent)
                 }
@@ -473,7 +583,6 @@ impl Renderer {
                 let balanced = target.pan.stereo(signal);
                 add(&mut target.input, balanced);
             } else {
-                self.direct[i] = signal;
                 add(&mut sum, signal)
             }
         }

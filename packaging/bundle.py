@@ -135,6 +135,60 @@ def verify_reduction(proof, report, raw):
     return {"background_db": floor, "tone_change_db": voice, "only_left_change": 45845}
 
 
+def verify_buses(proof, raw):
+    """Decode the actual master and both stem sets outside the application."""
+    from array import array
+    import math
+    import sys
+
+    root = proof / "Buses"
+
+    def floats(path):
+        pcm = array("f")
+        pcm.frombytes(raw(path))
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        if len(pcm) != 768000 or not all(map(math.isfinite, pcm)):
+            raise ValueError("Incorrect stereo bus length or non-finite sample")
+        return pcm
+
+    def prints(folder, kind, expected):
+        base = root / folder
+        manifest = json.loads((base / "manifest.json").read_bytes())
+        if manifest["version"] != 4 or manifest["mode"] != kind or manifest["master_db"] != -6:
+            raise ValueError("Unexpected stem policy")
+        items = manifest["files"]
+        if len(items) != expected or items[-1]["file"] != "return-delay.wav":
+            raise ValueError("Expected a single wet return after the channels")
+        paths = [item["file"] for item in items]
+        if set(paths) != {p.name for p in base.glob("*.wav")} or len(set(paths)) != expected:
+            raise ValueError("Invalid or duplicate stem file")
+        return manifest, [floats(base / name) for name in paths]
+
+    m, mix = prints("Stems", "master-inputs", 3)
+    f, feeds = prints("Feeds", "track-feeds", 5)
+    if m["routing"] != f["routing"] or mix[0] != feeds[3] or mix[-1] != feeds[-1]:
+        raise ValueError("These exports disagree on direct percussion, shared delay or routing")
+    voices, ensemble = [b["id"] for b in m["routing"]["buses"]]
+    tracks = [row["track"] for row in f["files"][:-1]]
+    if (m["routing"]["routes"] != {str(tracks[0]): voices, str(tracks[1]): voices,
+                                    str(voices): ensemble, str(tracks[2]): ensemble}
+            or m["files"][1]["bus"] != ensemble or m["files"][0]["track"] != tracks[3]):
+        raise ValueError("An editable channel has the wrong destination")
+    audio = floats(root / "Mix.wav")
+    gain = 10.0 ** (m["master_db"] / 20.0)
+
+    def difference(channels):
+        return max(abs(y - gain * sum(frame)) for y, frame in zip(audio, zip(*channels)))
+
+    error = difference(mix)
+    separation = difference(feeds)
+    if error > 2e-6 or separation < 0.005 or max(map(abs, mix[-1])) < 0.0001:
+        raise ValueError("Missing bus processing or incorrect reconstruction")
+    return {"master_input_error": error, "pre_bus_difference": separation,
+            "peak_wet": max(map(abs, mix[-1])), "voices": voices, "ensemble": ensemble}
+
+
 def verify_masters(proof, report):
     """Check the packaged executable independently. Never send playback to speakers."""
     wave = proof / "Ode to Joy.wav"
@@ -179,6 +233,10 @@ def verify_masters(proof, report):
         return subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path),
                                         "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"])
 
+    chorus = decode(proof / "Buses/Delivery.wav")
+    if len(chorus) != 6*384000 or chorus != decode(proof / "Buses/Delivery.flac"):
+        raise ValueError("Mixed bus WAV and FLAC differ")
+    routed = verify_buses(proof, raw)
     room = decode(proof / "Noise/Delivery.wav")
     if len(room) != 6*240000 or room != decode(proof / "Noise/Delivery.flac"):
         raise ValueError("Cleaned duet changed between WAV and FLAC")
@@ -220,6 +278,8 @@ def verify_masters(proof, report):
             "changed_interleaved_samples": changed,
             "noise_pcm_s24le_sha256": hashlib.sha256(room).hexdigest(),
             "room_comparison": reduction,
+            "chorus_pcm_s24le_sha256": hashlib.sha256(chorus).hexdigest(),
+            "bus_comparison": routed,
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -436,6 +496,17 @@ def main():
         raise ValueError("Noise profile, comparison, channel isolation or export changed")
     for view in ["Room tone", "Compare room noise", "Cleaned duet"]:
         shutil.copy2(proof / "Noise" / (view+".png"), proof / (view+".png"))
+    buses = report["bus_mix"]
+    if (buses["version"] != 10 or buses["rate"] != 48000 or buses["frames"] != 384000
+            or buses["inputs"] != [48000, 44100] or buses["tempo"] != [96, 120] or buses["tracks"] != 4
+            or buses["buses"] != 2 or buses["stems"] != 3 or buses["feeds"] != 5
+            or not 0.02 < buses["peak"] < 0.90 or not 0 <= buses["stem_error"] < 2e-6
+            or not buses["pre_bus_difference"] > 0.005 or buses["hardware"] is not False
+            or buses["monitor_matches"] is not True
+            or (proof / "Buses/Ribbon Choir.nest").read_bytes()[:8] != b"TRACKN10"):
+        raise ValueError("Bus rehearsal, output choices or project version changed")
+    for view in ["Route the voices", "Shared faders", "Tracks before buses"]:
+        shutil.copy2(proof / "Buses" / (view+".png"), proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -446,9 +517,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Room tone": "Check the highlighted room-only interval on the right input and the source selection labels.",
-            "Compare room noise": "At 980 by 640, compare the sample bounds with the listening interval and locate all three previews.",
-            "Cleaned duet": "After reopening, check the separate repair and reduced noise badges, two linked uses and the untouched take.",
+            "Route the voices": "At 980 by 640, follow the two voices through Ensemble. Check the blocked loop and action column.",
+            "Shared faders": "Check the reopened bus strips, faders, track destinations, sends and the volume lane indicator.",
+            "Tracks before buses": "Check which export recreates the mix and which preserves separate track feeds.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -461,7 +532,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest", "Clicks/Quiet Interval.nest", "Noise/Room Light.nest", "Buses/Ribbon Choir.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -497,7 +568,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 16:
+    if len(installed_examples) != 17:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

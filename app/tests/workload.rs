@@ -88,6 +88,50 @@ fn with_lanes(mut p: Project) -> Project {
     p.validate().unwrap();
     p
 }
+fn through_buses(p: &Project) -> Project {
+    let mut mix = Session::from_project(p.clone());
+    let mut inputs = Vec::new();
+    for (index, pair) in p.tracks.chunks(2).enumerate() {
+        let id = mix
+            .apply(Command::Bus {
+                name: format!("Pair {index}"),
+                inputs: pair.iter().map(|t| t.id).collect(),
+            })
+            .unwrap();
+        mix.apply(Command::Mix {
+            track: id,
+            value: Mix {
+                db: -1.,
+                compression: true,
+                threshold: -26.,
+                send: 0.14,
+                eq: [-2., 1., 2.],
+                ..Default::default()
+            },
+        })
+        .unwrap();
+        inputs.push(id);
+    }
+    let sum = mix
+        .apply(Command::Bus {
+            name: "Ensemble".into(),
+            inputs,
+        })
+        .unwrap();
+    mix.apply(Command::Mix {
+        track: sum,
+        value: Mix {
+            db: -1.5,
+            compression: true,
+            threshold: -22.,
+            eq: [1., -0.5, 0.],
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    assert_eq!(mix.p.buses().len(), 5);
+    mix.p
+}
 fn render(p: &Project) -> (Value, Vec<[f32; 2]>) {
     let start = Instant::now();
     let mut renderer = Renderer::new(p, 0).unwrap();
@@ -129,6 +173,9 @@ fn song_workload() {
         "Silent future automation changed active groups"
     );
     assert!(actual != automated, "The measured lanes were inaudible");
+    let (bus_metrics, bus_sound) = render(&through_buses(&automating));
+    assert!(bus_sound != automated);
+    assert!(bus_sound == render(&through_buses(&with_lanes(dense(1)))).1);
     let mut lane = Rig::new(1240., 776.);
     lane.app.session = Session::from_project(automating);
     lane.frame(vec![]);
@@ -223,7 +270,7 @@ fn song_workload() {
     stream.seek_forward(10 * RATE as u64).unwrap();
     let seek = ms(start);
     let report = json!({"version":env!("CARGO_PKG_VERSION"),"device":false,"rate":RATE,"wall_times":true,
-        "lane_one_bar":short_levels,"lane_sixty_four_bars":long_levels,"lane_egui_frame":lane_layout,
+        "five_buses":bus_metrics,"lane_one_bar":short_levels,"lane_sixty_four_bars":long_levels,"lane_egui_frame":lane_layout,
         "points_per_root":LIMIT,"points_per_nested_track":BAR+1,
         "one_bar":short,"sixty_four_bars":nested,"eight_tracks_nested_depth":2,"root_clips":512,"egui_frame":layout,
         "project_edit_and_frame":edits,"long_stereo_frames":frames,"long_read_and_overview_ms":load,"peak_zoom":zoom,

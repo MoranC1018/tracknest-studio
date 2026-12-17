@@ -67,7 +67,7 @@ impl Default for Mix {
     }
 }
 impl Mix {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         (-90.0..=12.0).contains(&self.db)
             && (-1.0..=1.0).contains(&self.pan)
             && (0.0..=1.0).contains(&self.send)
@@ -266,6 +266,8 @@ pub(crate) struct TakeOrigin {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "crate::bus::Routing::empty")]
+    pub(crate) routing: crate::bus::Routing,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) pending_takes: BTreeMap<Id, TakeOrigin>,
     pub id: Id,
@@ -317,6 +319,7 @@ impl Project {
     pub fn new() -> Self {
         Self {
             id: new_project_id(),
+            routing: Default::default(),
             next: 1,
             name: "Untitled".into(),
             tempos: vec![Tempo { at: 0, bpm: 96_000 }],
@@ -657,6 +660,7 @@ impl Project {
                 }
             }
         }
+        self.check_routing(&mut check)?;
         for t in self.all_tracks() {
             check(t.id)?;
             if !t.volume.valid() {

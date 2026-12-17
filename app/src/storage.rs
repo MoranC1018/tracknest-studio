@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06, TRACKN07, TRACKN08 and TRACKN09 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06, TRACKN07, TRACKN08, TRACKN09 and TRACKN10 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -96,7 +96,11 @@ const LEVELS: &[u8; 8] = b"TRACKN06";
 const TAKE_TIMES: &[u8; 8] = b"TRACKN07";
 const TIME_PITCH: &[u8; 8] = b"TRACKN08";
 const REDUCTION: &[u8; 8] = b"TRACKN09";
+const BUSES: &[u8; 8] = b"TRACKN10";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if !p.routing.empty() {
+        return BUSES;
+    }
     if p.blocks.values().any(|b| b.noise().is_some()) {
         return REDUCTION;
     }
@@ -139,6 +143,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == TAKE_TIMES
         || magic == TIME_PITCH
         || magic == REDUCTION
+        || magic == BUSES
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")

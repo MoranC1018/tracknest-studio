@@ -79,6 +79,17 @@ pub enum Command {
         db: f32,
         return_db: f32,
     },
+    /// Insert a stereo bus between song strips and their common destination.
+    Bus {
+        name: String,
+        inputs: Vec<Id>,
+    },
+    /// None routes to the master. Only top-level tracks and buses can be routed.
+    Route {
+        strip: Id,
+        bus: Option<Id>,
+    },
+    RemoveBus(Id),
     RemoveTrack(Id),
     Batch(Vec<Command>),
 }
@@ -268,7 +279,11 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
     match cmd {
         Track { scope, name } => p.add_track(scope, name),
         TrackName { track, name } => {
-            p.track_mut(track)?.name = name;
+            if let Some(bus) = p.bus_mut(track) {
+                bus.name = name;
+            } else {
+                p.track_mut(track)?.name = name;
+            }
             Ok(track)
         }
         Name(name) => {
@@ -412,6 +427,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                 let target = p.track_mut(dst)?;
                 target.mix = mix;
                 target.volume = volume;
+                p.inherit_output(original, dst);
                 dst
             } else {
                 original
@@ -433,7 +449,11 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             Ok(track)
         }
         Mix { track, value } => {
-            p.track_mut(track)?.mix = value;
+            if let Some(bus) = p.bus_mut(track) {
+                bus.mix = value;
+            } else {
+                p.track_mut(track)?.mix = value;
+            }
             Ok(track)
         }
         Master { db, return_db } => {
@@ -441,9 +461,13 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             p.return_db = return_db;
             Ok(0)
         }
+        Bus { name, inputs } => p.new_bus(name, inputs),
+        Route { strip, bus } => p.route_to(strip, bus),
+        RemoveBus(id) => p.remove_bus(id),
         RemoveTrack(id) => {
             let scope = p.scope_of(id).ok_or("Unknown track")?;
             p.tracks_in_mut(scope)?.retain(|t| t.id != id);
+            p.disconnect(id);
             Ok(0)
         }
         Batch(commands) => {
@@ -519,6 +543,9 @@ fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
             row.clips.push(child);
         }
         if !row.clips.is_empty() {
+            if p.output(first) != p.output(t.id) {
+                return Err("These tracks use different outputs. Route them together before grouping, or group them separately.".into());
+            }
             rows.push(row)
         }
     }
@@ -543,6 +570,7 @@ fn group(p: &mut Project, clips: Vec<Id>, name: String) -> Result<Id> {
     });
     let track = p.add_track(scope, name)?;
     let id = p.place(track, block, start)?;
+    p.inherit_output(first, track);
     if scope == 0 {
         p.track_mut(track)?.clips[0].locks = locks;
     } else {

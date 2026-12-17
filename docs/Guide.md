@@ -156,7 +156,7 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** Mixer buses require .nest version 10 and RC18 or newer. Noise reduction requires .nest version 9 and RC17 or newer. An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 
@@ -189,11 +189,24 @@ A lane belongs to a track. Moving a clip leaves the lane in place. To repeat a f
 
 Use **Mixer** for level, pan, mute, solo and polarity. Peak readings are sample peaks. Reset a channel's peak by clicking it. The master starts at −6 dB. **Details** reveals three-band EQ, compression and additional channel settings. The delay is a shared, fully wet 250 ms return. The send comes after the channel fader. If the master clips, lower the master or the contributing channels before 24-bit export.
 
+### Mix voices with one fader
+
+1. In the song **Mixer**, choose **+ Bus**. Name the bus **Voices**. A bus collects several channels so they share processing and one fader. All tracks start at **Master**. The **Routing** page shows each current output. Changing the routing stops playback.
+2. Choose **Add** beside the lead and harmony. To change an existing assignment, choose **Move here**. Each channel has a single destination. **To master** returns it to the main mix. Use **Find a channel** for longer sessions.
+3. Choose **Show faders** and adjust **Voices**. Solo that bus to hear the combination, or solo a single voice to hear it through its buses. Muting a bus stops new sends from that branch. An existing delay can still decay. Open **Details** to apply EQ or compression to the summed voices. The volume lanes on the original tracks remain independent.
+4. To balance those voices together with the piano, create another bus named **Ensemble**. Add **Keys** and **Voices** to it. To change a bus destination, select the bus and use **Output**. Tracknest marks assignments that would feed a bus back into itself. Removing a bus requires moving all its inputs elsewhere. You can undo these changes.
+5. In an arrangement group, mix its internal channels as usual. Assign the song track carrying that group to a bus. A deep copy starts at the same output and can be rerouted independently. Clips on different outputs need a common destination before grouping.
+
+Try **Examples/Ribbon Choir.nest**. **Lead** and **Harmony** share a compressor in **Voices**. That bus and **Keys** feed **Ensemble**. **Pulse** goes straight to the master. The recording sources are generated. To recreate the mix externally, add the Pulse, Ensemble and delay files once, then apply the master gain. For an independent remix choose **Tracks before buses**. Bus compression changes with the combined signal, so these separate tracks can sound different together.
+
+### Choose an output
+
 | Output | Contents |
 | --- | --- |
 | Master WAV | Stereo, 48 kHz, 24-bit PCM with dither, or 32-bit float for further processing |
 | Master FLAC | The same 24-bit samples as the 24-bit WAV. Compressed without loss. Tracknest verifies the full stream before saving |
-| Aligned stems | One 32-bit float WAV per top-level track plus one wet return. Sum these once, then apply the master trim |
+| Aligned stems | One 32-bit float WAV per track or bus feeding the master directly, plus one wet return. Add these once and apply the master trim. Earlier session saturation is excluded |
+| Tracks before buses | In songs with buses, one aligned file per track after track effects and automation. Bus effects and bus mutes are skipped. The wet file is for reference. The manifest records the routing |
 | Blocks and groups | One trimmed file per placement, including each group as a single local mix |
 | Constituent blocks | One file per group child placement, excluding parent processing |
 | MIDI | Instrument note starts, ends, velocities and the tempo map. Audio, effects and sound design stay in the project |
@@ -207,7 +220,7 @@ Use **Mixer** for level, pan, mute, solo and polarity. Peak readings are sample 
 
 ### Send a section of the mix
 
-Select a stereo master or **Aligned stems**, then choose **Time range**. If clips are selected, their earliest start and latest end give the initial boundaries. Choose **Use selected bounds** to refresh them. All audible parts of the song inside this interval contribute to the mix. To export just the individual clips, use **Selected clips** instead.
+Select a stereo master, **Aligned stems** or **Tracks before buses**, then choose **Time range**. If clips are selected, their earliest start and latest end give the initial boundaries. Choose **Use selected bounds** to refresh them. All audible parts of the song inside this interval contribute to the mix. To export just the individual clips, use **Selected clips** instead.
 
 Drag **In** and **Out** or click to type minutes and seconds. **Frames** switches to exact 48 kHz song positions. The first frame is included and Out is the first frame left out. **Hear range** previews the cut. A late start can take time while earlier notes and effects are processed. For a natural ending, let notes and effects ring for two seconds. This stops recordings at Out and releases sustained instruments without starting the next phrase. Choose **Whole song** to restore a complete mix. MIDI always exports the song.
 

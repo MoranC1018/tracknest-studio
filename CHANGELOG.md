@@ -1,5 +1,11 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc18 | Private Windows x64 candidate | 17 December 2026
+
+- Create named stereo buses in Mixer. Route channels together for shared levels, pan, EQ, compression and sends. Trace each destination, search by channel name and undo routing changes.
+- Export aligned master inputs to recreate the mix, or choose Tracks before buses for separate parts. Each mode includes a single wet delay file. Projects with buses use version 10.
+- Try Ribbon Choir, a generated vocal-led exercise with a later harmony, a tempo change, two buses and a direct drum part.
+
 ## 0.2.0-rc17 | Private Windows x64 candidate | 17 December 2026
 
 - Reduce steady noise on a chosen input in Create. Sample a quiet passage and hear the original, proposed change and removed sound before applying.

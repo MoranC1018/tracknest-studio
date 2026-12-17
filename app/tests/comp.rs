@@ -392,3 +392,30 @@ fn independent_results_can_be_found_in_blocks_even_after_repeating_the_same_comp
     assert_eq!(tracks.len(), s.p.tracks.len());
     assert_eq!(s.p.media.len(), 2);
 }
+
+#[test]
+fn the_primary_take_determines_the_comp_bus_and_dry_comparison_is_portable() {
+    let (mut s, a, b) = pair([0.3, -0.2]);
+    let first = s.p.owner(a).unwrap().id;
+    let bus = s
+        .apply(Command::Bus {
+            name: "Vocal blend".into(),
+            inputs: vec![first],
+        })
+        .unwrap();
+    let v = edit(a, b);
+    for use_comp in [false, true] {
+        let dry = v.audition(&s.p, use_comp, false).unwrap();
+        assert!(dry.buses().is_empty());
+        assert_eq!(dry.tracks.len(), 1);
+        let with_band = v.audition(&s.p, use_comp, true).unwrap();
+        assert_eq!(
+            with_band.output(with_band.tracks.last().unwrap().id),
+            Some(bus)
+        );
+    }
+    let comp = s.apply(Command::Comp(v)).unwrap();
+    assert_eq!(s.p.output(comp), Some(bus));
+    assert!(s.undo() && s.p.output(comp).is_none());
+    assert!(s.redo() && s.p.output(comp) == Some(bus));
+}

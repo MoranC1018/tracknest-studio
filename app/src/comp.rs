@@ -246,6 +246,7 @@ impl Comp {
                 }
             }
             let id = preview.add_track(0, "Main take")?;
+            preview.inherit_output(primary.id, id);
             let track = preview.track_mut(id)?;
             track.mix = primary.mix;
             track.volume = primary.volume.clone();
@@ -254,6 +255,7 @@ impl Comp {
         };
         if !backing {
             preview.tracks.retain(|t| t.id == compare);
+            preview.routing = Default::default();
             let t = preview.track_mut(compare)?;
             t.mix.mute = false;
             t.mix.solo = false;
@@ -274,6 +276,7 @@ impl Comp {
         );
         let mix = primary.mix;
         let volume = primary.volume.clone();
+        let primary_id = primary.id;
         let takes = self
             .takes
             .iter()
@@ -326,6 +329,7 @@ impl Comp {
             }
         }
         let id = p.add_track(0, name)?;
+        p.inherit_output(primary_id, id);
         let track = p.track_mut(id)?;
         track.mix = mix;
         track.volume = volume;

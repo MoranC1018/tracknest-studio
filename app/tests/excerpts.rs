@@ -314,3 +314,155 @@ fn invalid_or_cancelled_range_never_replaces_a_file_or_publishes_a_folder() {
     assert_eq!(fs::read(&file).unwrap(), b"preserve");
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
 }
+
+#[test]
+fn mix_inputs_sum_after_bus_compression_and_track_feeds_remain_separate() {
+    use tracknest::{
+        commands::{Command, Session},
+        render::{amp, Renderer},
+    };
+    let mut p = signal(44231);
+    keys(&mut p, true);
+    p.master_db = -5.;
+    p.return_db = -8.;
+    p.tempos.push(Tempo {
+        at: PPQ,
+        bpm: 120000,
+    });
+    let lead = p.tracks[0].id;
+    let line = p.tracks[0].clips[0].block;
+    let double = p.add_track(0, "Double").unwrap();
+    p.place(double, line, 0).unwrap();
+    p.track_mut(double).unwrap().mix.db = -4.;
+    let mut s = Session::from_project(p);
+    let inner = s
+        .apply(Command::Bus {
+            name: "Pair".into(),
+            inputs: vec![lead, double],
+        })
+        .unwrap();
+    let outer = s
+        .apply(Command::Bus {
+            name: "Voices".into(),
+            inputs: vec![inner],
+        })
+        .unwrap();
+    for id in [inner, outer] {
+        s.apply(Command::Mix {
+            track: id,
+            value: Mix {
+                eq: [2., -1., 0.5],
+                db: -1.,
+                pan: 0.2,
+                compression: true,
+                threshold: -41.,
+                send: 0.35,
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    }
+    let temp = Files::new();
+    let file = temp.path("Layered.nest");
+    storage::save(&s.p, &file).unwrap();
+    let p = storage::open(&file).unwrap();
+    let stop = AtomicBool::new(false);
+    for (i, scope) in [
+        None,
+        Some(Excerpt {
+            start: 11344,
+            end: 30017,
+        }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = scope.map_or(0, |w| w.start);
+        let tail = 13124;
+        let run = |dir: &Path, output| match scope {
+            None => formats::export(&p, dir, output, tail, &stop).unwrap(),
+            Some(w) => print(&p, dir, output, w, tail),
+        };
+        let master = temp.path(&format!("Master {i}.wav"));
+        let n = run(&master, Output::Float).frames;
+        let audio = floats(&master);
+        let mix = temp.path(&format!("Stems {i}"));
+        let tracks = temp.path(&format!("Feeds {i}"));
+        assert_eq!(run(&mix, Output::Stems).files, 3);
+        assert_eq!(run(&tracks, Output::TrackFeeds).files, 4);
+        let m = info(&mix);
+        let feeds = info(&tracks);
+        assert_eq!(m["version"], 4);
+        assert_eq!(m["mode"], "master-inputs");
+        assert_eq!(feeds["mode"], "track-feeds");
+        assert_eq!(feeds["routing"], m["routing"]);
+        assert_eq!(feeds["routing"]["routes"][lead.to_string()], inner);
+        assert_eq!(feeds["routing"]["routes"][inner.to_string()], outer);
+        assert_eq!(feeds["return_db"], p.return_db);
+        assert_eq!(m["tempo_millibpm"].as_array().unwrap().len(), 2);
+        if scope.is_some() {
+            assert_eq!(m["scope"]["start_frame"], start);
+        }
+        let mut sum = vec![0f32; n as usize * 2];
+        let mut wet = Vec::new();
+        let mut seen = 0;
+        for item in m["files"].as_array().unwrap() {
+            assert_eq!(item["start_frame"], start);
+            assert_eq!(item["frames"], n);
+            let v = wave(&mix, item);
+            assert_eq!(v.len() as u64, n);
+            if item["bus"].is_u64() {
+                seen += 1;
+                assert_eq!(item["bus"], outer);
+            } else if item["track"].is_u64() {
+                assert_eq!(item["track"], p.tracks[1].id);
+            } else {
+                assert_eq!(item["file"], "return-delay.wav");
+                wet.clone_from(&v);
+            }
+            for (dst, x) in sum.iter_mut().zip(v.as_flattened()) {
+                *dst += x;
+            }
+        }
+        assert_eq!(seen, 1);
+        assert!(wet.iter().flatten().any(|x| x.abs() > 0.001));
+        let level = amp(p.master_db);
+        assert!(sum
+            .iter()
+            .zip(&audio)
+            .all(|(x, y)| (x * level - y).abs() < 1e-6));
+        let taps: Vec<_> = feeds["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| wave(&tracks, item))
+            .collect();
+        assert!(taps[3] == wet);
+        let mut source = Renderer::new(&p, tail).unwrap();
+        source.seek_forward(start).unwrap();
+        let until = scope.map_or(source.end, |w| w.end);
+        while source.cursor < until {
+            let at = (source.cursor - start) as usize;
+            source.next_frame().unwrap();
+            for (tap, dry) in taps.iter().zip(&source.direct) {
+                assert_eq!(tap[at], *dry);
+            }
+        }
+        assert!(taps[0]
+            .iter()
+            .zip(&taps[1])
+            .zip(&taps[2])
+            .zip(&taps[3])
+            .zip(audio.as_chunks::<2>().0)
+            .any(
+                |((((a, b), c), d), y)| ((a[0] + b[0] + c[0] + d[0]) * level - y[0]).abs() > 0.01
+            ));
+        let reject = temp.path(&format!("Cancel {i}"));
+        assert!(
+            formats::export(&p, &reject, Output::TrackFeeds, 0, &AtomicBool::new(true)).is_err()
+                && !reject.exists()
+        );
+        assert!(formats::export(&p, &mix, Output::TrackFeeds, 0, &stop).is_err());
+        assert_eq!(m, info(&mix));
+    }
+}

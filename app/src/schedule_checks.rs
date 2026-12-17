@@ -1,6 +1,7 @@
 //! Keep a reference that runs every channel on every sample. The production
 //! scheduler must also preserve summation order, sends and meter decay.
 use super::*;
+use std::collections::HashSet;
 use std::f32::consts::TAU;
 
 impl Renderer {

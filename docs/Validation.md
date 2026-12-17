@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc18
+
+1. Open **Ribbon Choir.nest**. Use **Mixer → Routing** to trace **Lead** and **Harmony** through **Voices** and **Ensemble**. Solo the harmony, solo both voices, mute their parent and check that the drum remains. Listen for a natural decay on any delay already ringing. Try Details on the Voices bus.
+2. Start blank. Use Tab and Enter to create a bus with two inputs. Name it, add a second bus, route the first into it, undo and redo. Try a loop. Check that a busy bus cannot be removed and a disconnected bus can. Search by part of a long track name and reopen the project in another directory.
+3. Turn off the export tail on **Ribbon Choir**. Sum the three **Aligned stems** and apply the −6 dB master. Compare this against the float master. **Tracks before buses** should give four individual tracks plus a separate wet reference. Confirm both sets use the same delay file. Try a range crossing the 96 to 120 BPM boundary and cancel an export to a fresh folder.
+4. The device-free rehearsal begins with two generated takes at 48 kHz and 44.1 kHz. It checks the reopened 384,000-frame master, both stem sets, the three mix formats and each track tap. The opt-in workload adds five processed buses to the automated 512-clip project. Real playback and hardware latency require separate assessment.
+
 ## Changes to check in 0.2.0-rc17
 
 1. From a blank arrangement import a stereo take with a short quiet lead. Or open **Room Light.nest → Untouched room take**. In **Noise**, select the first 0.300 seconds on **R**. Choose **Use as noise sample**, change the listening range and check **Show sample**. All three previews must leave the session clean.

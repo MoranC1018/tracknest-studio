@@ -26,7 +26,10 @@ pub enum Output {
     Master,
     Flac,
     Float,
+    /// Aligned master inputs, including outer buses and one wet return.
     Stems,
+    /// Aligned post-track feeds, before bus processing, plus a reference return.
+    TrackFeeds,
     Blocks,
     Explode,
 }
@@ -207,6 +210,7 @@ pub fn isolated_project(p: &Project, clip: &Placement) -> Result<Project> {
     q.master_db = 0.;
     q.legacy = false;
     q.tracks.clear();
+    q.routing = Default::default();
     let t = q.add_track(0, "Block")?;
     let mut clip = clip.clone();
     clip.id = q.alloc();
@@ -231,45 +235,86 @@ fn stems(
     span: Option<Excerpt>,
     cancel: &AtomicBool,
     entries: &mut Vec<Value>,
+    mode: Output,
 ) -> Result<Report> {
+    enum Tap {
+        Track(usize),
+        Bus(usize),
+        Wet,
+    }
     let mut r = prepare(p, span, tail, cancel)?;
     let offset = r.cursor;
     let frames = r.end - offset;
-    let mut report = Report {
-        frames,
-        files: p.tracks.len() + 1,
-        peak: 0.,
-    };
+    let feeds = mode == Output::TrackFeeds;
     let mut writers = vec![];
-    for (i, t) in p.tracks.iter().enumerate() {
-        let file = format!("track-{:03}-{}.wav", i + 1, t.id);
-        writers.push(writer(
+    let mut file_for = |tap, file: String, mut entry: Value| -> Result<()> {
+        check(cancel)?;
+        let stream = writer(
             File::create_new(folder.join(&file)).map_err(err)?,
             frames,
             true,
-        )?);
-        entries.push(json!({"file":file,"track":t.id,"name":t.name,"start_frame":offset,"frames":frames,"role":"post-fader direct"}));
+        )?;
+        entry["file"] = json!(file);
+        entry["start_frame"] = json!(offset);
+        entry["frames"] = json!(frames);
+        entries.push(entry);
+        writers.push((tap, stream));
+        Ok(())
+    };
+    for (i, t) in p.tracks.iter().enumerate() {
+        if !feeds && p.output(t.id).is_some() {
+            continue;
+        }
+        let role = if feeds {
+            "track before song buses"
+        } else {
+            "post-fader direct"
+        };
+        file_for(
+            Tap::Track(i),
+            format!("track-{:03}-{}.wav", i + 1, t.id),
+            json!({"track":t.id,"name":t.name,"role":role}),
+        )?;
     }
-    let file = "return-delay.wav";
-    writers.push(writer(
-        File::create_new(folder.join(file)).map_err(err)?,
+    if !feeds {
+        // Printing a child in addition to its parent would add it twice.
+        for (i, b) in p.buses().iter().enumerate() {
+            if p.output(b.id).is_none() {
+                file_for(
+                    Tap::Bus(i),
+                    format!("bus-{:03}-{}.wav", i + 1, b.id),
+                    json!({"bus":b.id,"name":b.name,"role":"post-fader bus to master"}),
+                )?;
+            }
+        }
+    }
+    let role = if feeds {
+        "wet return, reference only"
+    } else {
+        "wet return, add once"
+    };
+    file_for(Tap::Wet, "return-delay.wav".into(), json!({"role":role}))?;
+    let mut report = Report {
         frames,
-        true,
-    )?);
-    entries.push(
-        json!({"file":file,"start_frame":offset,"frames":frames,"role":"wet return, add once"}),
-    );
+        files: writers.len(),
+        peak: 0.,
+    };
     while r.cursor < r.end {
         if r.cursor.is_multiple_of(1024) {
             check(cancel)?
         }
         r.next_frame()?;
-        for (w, &sample) in writers.iter_mut().zip(r.direct.iter().chain([&r.wet])) {
+        for (tap, w) in &mut writers {
+            let sample = match tap {
+                Tap::Track(i) => r.direct[*i],
+                Tap::Bus(i) => r.bus_out[*i],
+                Tap::Wet => r.wet,
+            };
             report.observe(sample)?;
             put(w, sample)?;
         }
     }
-    for (w, entry) in writers.into_iter().zip(entries.iter()) {
+    for ((_, w), entry) in writers.into_iter().zip(entries.iter()) {
         w.finalize().map_err(err)?;
         checked_file(&folder.join(entry["file"].as_str().unwrap()), frames)?;
     }
@@ -586,8 +631,9 @@ fn deliver(
     fs::create_dir(&folder).map_err(err)?;
     let done = (|| -> Result<Report> {
         let mut entries = vec![];
-        let report = if mode == Output::Stems {
-            stems(p, &folder, tail, span, cancel, &mut entries)?
+        let aligned = matches!(mode, Output::Stems | Output::TrackFeeds);
+        let report = if aligned {
+            stems(p, &folder, tail, span, cancel, &mut entries, mode)?
         } else {
             blocks(
                 p,
@@ -600,6 +646,8 @@ fn deliver(
             )?
         };
         let policy=match mode{
+    Output::TrackFeeds=>"Remix source tracks after their own faders and before song buses. Bus effects and bus mutes are excluded. The wet return is a separate reference. These files need not sum to the mix.",
+    Output::Stems if !p.buses().is_empty()=>"Sum the direct master inputs, outer buses and one wet return. Then apply the master gain. Bus processing is included. Legacy session saturation and fades are excluded.",
     Output::Stems=>"Sum the aligned direct tracks and one wet return, then apply the master gain. Legacy session saturation and fades are excluded.",
     Output::Explode=>"Individual placements before track processing. Parent placement mutes apply unless explicitly overridden. Parent group processing is excluded.",
     _=>"Individual placements before track processing. Groups include their own child mix and wet send."
@@ -612,6 +660,22 @@ fn deliver(
         if let Some(w) = span {
             manifest["version"] = json!(3);
             manifest["scope"] = json!({"kind":"range","start_frame":w.start,"end_frame":w.end,"frames":report.frames,"end_exclusive":true});
+        }
+        if aligned && (!p.buses().is_empty() || mode == Output::TrackFeeds) {
+            manifest["version"] = json!(4);
+            manifest["mode"] = json!(if mode == Output::TrackFeeds {
+                "track-feeds"
+            } else {
+                "master-inputs"
+            });
+            manifest["return_db"] = json!(p.return_db);
+            manifest["routing"] = json!(p.routing);
+            manifest["track_sends"] = Value::Object(
+                p.tracks
+                    .iter()
+                    .map(|t| (t.id.to_string(), json!(t.mix.send)))
+                    .collect(),
+            );
         }
         let mut m = File::create_new(folder.join("manifest.json")).map_err(err)?;
         m.write_all(&serde_json::to_vec_pretty(&manifest).map_err(err)?)

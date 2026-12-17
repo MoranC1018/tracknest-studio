@@ -107,14 +107,23 @@ impl Studio {
         }
     }
     fn mix_strip(&mut self, ui: &mut Ui, id: Id, index: usize, h: f32) {
-        let t = self.session.p.track(id).unwrap();
-        let mut m = t.mix;
+        let p = &self.session.p;
+        let bus = p.bus(id).is_some();
+        let (mut m, mut name, col, written, reading) = if let Some(b) = p.bus(id) {
+            (b.mix, b.name.clone(), LILAC, false, false)
+        } else if let Some(t) = p.track(id) {
+            let color = t.clips.first().map_or(MUTED, |c| tint(&p.blocks[&c.block]));
+            (
+                t.mix,
+                t.name.clone(),
+                color,
+                !t.volume.empty(),
+                t.volume.active(),
+            )
+        } else {
+            return;
+        };
         let original = m;
-        let mut name = t.name.clone();
-        let col = t
-            .clips
-            .first()
-            .map_or(MUTED, |c| tint(&self.session.p.blocks[&c.block]));
         let level = self
             .levels
             .tracks
@@ -123,20 +132,31 @@ impl Studio {
             .map(|v| v.1)
             .unwrap_or_default();
         ui.set_width(138.);
-        let written = !t.volume.empty();
-        let reading = t.volume.active();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
             ui.spacing_mut().button_padding.x = 5.;
-            ui.colored_label(col, format!("TRACK {:02}", index + 1));
-            let b = pill(ui, "Volume", written, if reading { LILAC } else { GOLD });
-            self.mark(format!("mix-volume-{id}"), b.rect);
-            if b.on_hover_text(
-                "Open track volume automation in Arrange. This fader stays independent.",
-            )
-            .clicked()
-            {
-                self.open_volume(id)
+            if bus {
+                ui.colored_label(col, format!("BUS {:02}", index + 1));
+                let count = self.session.p.inputs(id).count();
+                let inspect = ui.button(plural(count, "input"));
+                self.mark(format!("bus-open-{id}"), inspect.rect);
+                if inspect
+                    .on_hover_text("Manage the inputs of this bus.")
+                    .clicked()
+                {
+                    self.inspect_bus(id);
+                }
+            } else {
+                ui.colored_label(col, format!("TRACK {:02}", index + 1));
+                let b = pill(ui, "Volume", written, if reading { LILAC } else { GOLD });
+                self.mark(format!("mix-volume-{id}"), b.rect);
+                if b.on_hover_text(
+                    "Open track volume automation in Arrange. This fader stays independent.",
+                )
+                .clicked()
+                {
+                    self.open_volume(id)
+                }
             }
         });
         if ui
@@ -145,13 +165,18 @@ impl Studio {
         {
             self.apply(Command::TrackName { track: id, name });
         }
+        if self.scope() == 0 && !self.session.p.buses().is_empty() {
+            self.bus_link(ui, id);
+        }
         ui.horizontal(|ui| {
             let b = pill(ui, "M", m.mute, CORAL);
             self.mark(format!("mute-{id}"), b.rect);
             if b.on_hover_text("Mute direct audio and sends").clicked() {
                 m.mute = !m.mute
             }
-            if pill(ui, "S", m.solo, GOLD).on_hover_text("Solo").clicked() {
+            let solo = pill(ui, "S", m.solo, GOLD);
+            self.mark(format!("solo-{id}"), solo.rect);
+            if solo.on_hover_text("Solo").clicked() {
                 m.solo = !m.solo
             }
             if pill(ui, "Ø", m.polarity, BLUE)
@@ -175,13 +200,14 @@ impl Studio {
         self.show_peak(ui, id);
         let fader_area = ui.scope(|ui| fader(ui, &mut m.db, level, h)).response.rect;
         self.mark(format!("level-{id}"), fader_area);
-        ui.add(
+        let send = ui.add(
             DragValue::new(&mut m.send)
                 .range(0.0..=1.)
                 .speed(0.01)
                 .fixed_decimals(2)
                 .prefix("Delay send "),
         );
+        self.mark(format!("delay-send-{id}"), send.rect);
         if self.advanced {
             ui.separator();
             overline(ui, "CHANNEL EQ");
@@ -194,8 +220,9 @@ impl Studio {
                         .suffix(" dB"),
                 );
             }
-            ui.checkbox(&mut m.compression, "Compress");
-            ui.add_enabled(
+            let compress = ui.checkbox(&mut m.compression, "Compress");
+            self.mark(format!("compress-{id}"), compress.rect);
+            let threshold = ui.add_enabled(
                 m.compression,
                 DragValue::new(&mut m.threshold)
                     .range(-60.0..=0.)
@@ -203,6 +230,7 @@ impl Studio {
                     .prefix("At ")
                     .suffix(" dB"),
             );
+            self.mark(format!("threshold-{id}"), threshold.rect);
             hint(ui, "3:1  /  10 ms  /  140 ms");
             if ui.button("Reset strip").clicked() {
                 m = Mix::default()
@@ -270,13 +298,47 @@ impl Studio {
                     self.page = Page::Mixer
                 }
             }
-            if pill(ui, "Details", self.advanced, MINT).clicked() {
-                self.advanced = !self.advanced
+            if self.scope() == 0 {
+                self.route_toolbar(ui);
             }
-            hint(ui, "Fader, pan, mute and solo update during playback. Volume opens the automation lane.");
+            if self.scope() != 0 || !self.routing.open {
+                let advanced = pill(ui, "Details", self.advanced, MINT);
+                self.mark("mix-details", advanced.rect);
+                if advanced
+                    .on_hover_text("Show EQ, compression and return settings.")
+                    .clicked()
+                {
+                    self.advanced = !self.advanced;
+                }
+                hint(
+                    ui,
+                    "Faders update during playback. Volume opens automation.",
+                );
+            } else {
+                hint(
+                    ui,
+                    "One output per channel. Changing the routing stops playback.",
+                );
+            }
         });
         ui.add_space(5.);
-        let height = (ui.available_height() - 301.).clamp(124., 315.);
+        if self.scope() == 0 && self.routing.open {
+            self.routing_panel(ui);
+            return;
+        }
+        let buses = if self.scope() == 0 {
+            self.session
+                .p
+                .buses()
+                .iter()
+                .map(|b| b.id)
+                .collect::<Vec<_>>()
+        } else {
+            vec![]
+        };
+        let controls =
+            if self.advanced { 483. } else { 301. } + if buses.is_empty() { 0. } else { 22. };
+        let height = (ui.available_height() - controls).clamp(124., 315.);
         let ids = self
             .session
             .p
@@ -290,7 +352,7 @@ impl Studio {
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     card().show(ui, |ui| ui.vertical(|ui| self.master(ui, height)));
-                    if ids.is_empty() {
+                    if ids.is_empty() && buses.is_empty() {
                         ui.vertical(|ui| {
                             ui.add_space(48.);
                             ui.heading("No channels yet");
@@ -308,11 +370,20 @@ impl Studio {
                         .id_salt("channels")
                         .show(ui, |ui| {
                             ui.horizontal_top(|ui| {
-                                for (index, id) in ids.iter().copied().enumerate() {
+                                for (index, id) in buses
+                                    .iter()
+                                    .copied()
+                                    .enumerate()
+                                    .chain(ids.iter().copied().enumerate())
+                                {
                                     ui.push_id(id, |ui| {
-                                        card().show(ui, |ui| {
+                                        let strip = card().show(ui, |ui| {
                                             ui.vertical(|ui| self.mix_strip(ui, id, index, height))
                                         });
+                                        if self.routing.reveal == Some(id) {
+                                            strip.response.scroll_to_me(Some(egui::Align::Min));
+                                            self.routing.reveal = None;
+                                        }
                                     });
                                 }
                             });
@@ -444,6 +515,13 @@ impl Studio {
         }
     }
     pub(super) fn export_panel(&mut self, ui: &mut Ui) {
+        let routed = !self.session.p.buses().is_empty();
+        if !routed && self.render_mode == ExportKind::Audio(Output::TrackFeeds) {
+            self.render_mode = ExportKind::Audio(Output::Stems);
+            if self.folder_name == "Track feeds" {
+                self.folder_name = "Stems".into();
+            }
+        }
         let populated = self.session.p.tracks.iter().any(|t| !t.clips.is_empty());
         let offline = self.session.p.offline_count();
         let duration = self.session.p.song_frames();
@@ -459,11 +537,13 @@ impl Studio {
                         ("wav",ExportKind::Audio(Output::Master),"WAV · 24-bit","Dithered stereo mix. Clipping stops export.",""),
                         ("flac",ExportKind::Audio(Output::Flac),"FLAC · 24-bit","The same samples as 24-bit WAV, compressed losslessly.",""),
                         ("float",ExportKind::Audio(Output::Float),"WAV · 32-bit float","Full precision for further mastering.",""),
-                        ("stems",ExportKind::Audio(Output::Stems),"Aligned stems","One post-fader file per track plus one shared return.","Stems"),
+                        ("stems",ExportKind::Audio(Output::Stems),"Aligned stems",if routed{"Direct tracks, final buses and one wet return."}else{"One post-fader file per track plus one shared return."},"Stems"),
+                        ("feeds",ExportKind::Audio(Output::TrackFeeds),"Tracks before buses","One file per track for remixing. Includes a reference return.","Track feeds"),
                         ("blocks",ExportKind::Audio(Output::Blocks),"Blocks and groups","Trim each placement. Keep groups together.","Blocks"),
                         ("parts",ExportKind::Audio(Output::Explode),"Constituent blocks","Expand groups into individual clips.","Constituents"),
                         ("midi",ExportKind::Midi,"MIDI","Instrument notes, velocities and song tempo.","")
                     ] {
+                        if key=="feeds" && !routed {continue;}
                         if key=="stems" || key=="midi" {
                             ui.add_space(2.);
                             ui.separator();
@@ -495,6 +575,8 @@ impl Studio {
                         hint(ui,match mode{
                             Output::Master|Output::Float=>"Includes the shared delay and master fader.",
                             Output::Flac=>"Includes the shared delay and master fader. Tracknest checks the full file before saving. Clipping stops export.",
+                            Output::TrackFeeds=>"These track files skip bus effects and bus mutes. The separate wet return is for reference. Use Aligned stems to match the mix.",
+                            Output::Stems if routed=>"Sum the final buses, direct tracks and one wet return. Apply master gain once after summing.",
                             Output::Stems=>"Sum all tracks and the wet return once. Apply the master gain after summing.",
                             Output::Blocks=>"Each group includes its internal mix. The parent track is bypassed.",
                             Output::Explode=>"Each clip plays before parent channels and shared group effects."
