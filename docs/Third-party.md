@@ -8,6 +8,10 @@ This development branch contains source code. The notices below describe the dep
 
 The egui font dependency includes Ubuntu Light, Hack, Noto Emoji and emoji-icon-font. The inventory checks the Ubuntu Font Licence, the Hack notices, the SIL Open Font License and the icon font MIT notice in the locked font crate.
 
+## Windows panel locations
+
+The Windows build uses [WinSafe 0.0.29](https://docs.rs/winsafe/0.0.29/winsafe/) under the MIT license. Only its user and kernel features are enabled. Tracknest asks Windows for monitor work areas when placing and restoring panels. The package notice inventory includes the crate's LICENSE.md.
+
 ## Imported audio
 
 The application uses unmodified Symphonia 0.5.5 crates for audio decoding under the Mozilla Public License 2.0. Licenses.txt includes the MPL text and download links for the exact source archives. The license copy was verified against [upstream source revision 6d533f2](https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE). The source bundle also includes packaging/MPL-2.0.txt. The included synthetic checks can be rerun with FFmpeg installed separately. Tracknest does not call FFmpeg to open audio.

@@ -28,7 +28,7 @@ flacenc = { version = "=0.5.1", default-features = false }
 ebur128 = { version = "=0.1.11", default-features = false }
 [target.'cfg(windows)'.dependencies]
 rfd = {version = "=0.15.3", default-features = false}
-windows = {version = "=0.58.0", features = ["UI_WindowManagement", "Foundation_Collections"]}
+winsafe = {version = "=0.0.29", features = ["user"]}
 
 [profile.dev]
 debug = 0

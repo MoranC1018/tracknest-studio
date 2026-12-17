@@ -159,24 +159,26 @@ impl Layout {
 
 #[cfg(windows)]
 pub(super) fn displays() -> Vec<Rect> {
-    use windows::UI::WindowManagement::WindowingEnvironment;
+    // EnumDisplayMonitors has no WinRT apartment lifetime. Activating
+    // WindowingEnvironment on the rendering thread can leave native windows
+    // alive after the event loop and the application have both exited.
+    use winsafe::{prelude::Handle, HDC};
     let mut list = Vec::new();
-    if let Ok(environments) = WindowingEnvironment::FindAll() {
-        for environment in environments {
-            if let Ok(regions) = environment.GetDisplayRegions() {
-                for region in regions {
-                    if !region.IsVisible().unwrap_or(false) {
-                        continue;
-                    }
-                    if let (Ok(p), Ok(s)) = (region.WorkAreaOffset(), region.WorkAreaSize()) {
-                        let r = Rect::from_min_size(pos2(p.X, p.Y), vec2(s.Width, s.Height));
-                        if r.is_positive() && r.is_finite() && !list.contains(&r) {
-                            list.push(r);
-                        }
-                    }
-                }
+    let result = HDC::NULL.EnumDisplayMonitors(None, |monitor, _, _| {
+        if let Ok(info) = monitor.GetMonitorInfo() {
+            let area = info.rcWork;
+            let r = Rect::from_min_max(
+                pos2(area.left as f32, area.top as f32),
+                pos2(area.right as f32, area.bottom as f32),
+            );
+            if r.is_positive() && !list.contains(&r) {
+                list.push(r);
             }
         }
+        true
+    });
+    if result.is_err() {
+        return Vec::new();
     }
     list.sort_by(|a, b| {
         a.min
