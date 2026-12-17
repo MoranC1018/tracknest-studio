@@ -415,8 +415,11 @@ impl Studio {
                 || i.consume_key(Modifiers::NONE, Key::ArrowUp);
             let new = i.consume_key(Modifiers::NONE, Key::Tab)
                 || i.consume_key(Modifiers::NONE, Key::ArrowDown);
-            let accept = i.consume_key(Modifiers::SHIFT, Key::Enter)
-                || i.consume_key(Modifiers::NONE, Key::Enter);
+            // The frame can end after Shift is released. Preserve the Enter
+            // event's modifier so a replacement cannot become a second voice.
+            let shift_enter = i.consume_key(Modifiers::SHIFT, Key::Enter);
+            let enter = i.consume_key(Modifiers::NONE, Key::Enter);
+            let accept = (shift_enter || enter).then_some(shift_enter);
             let cancel = i.consume_key(Modifiers::NONE, Key::Escape);
             (old, new, accept, cancel)
         });
@@ -471,8 +474,8 @@ impl Studio {
                     };
                     f.reveal = true;
                 }
-                if accept {
-                    choose = f.found.get(f.index).copied()
+                if let Some(shift) = accept {
+                    choose = f.found.get(f.index).map(|&hit| (hit, shift));
                 }
                 ui.add_space(5.);
                 let h = visible_rows.min(if count == 0 { 2. } else { count as f32 }) * 54. - 3.;
@@ -494,7 +497,7 @@ impl Studio {
                             let selected = n == f.index;
                             if self.choice_row(ui, *hit, selected, f.reveal) {
                                 f.index = n;
-                                choose = Some(*hit);
+                                choose = Some((*hit, ui.input(|i| i.modifiers.shift)));
                             }
                         }
                     });
@@ -511,7 +514,7 @@ impl Studio {
             });
         self.mark("find-panel", modal.response.rect);
         close |= cancel || modal.backdrop_response.clicked();
-        if close || choose.is_some_and(|hit| hit.reason.is_none()) {
+        if close || choose.is_some_and(|(hit, _)| hit.reason.is_none()) {
             ctx.memory_mut(|m| {
                 m.surrender_focus(input);
                 if close {
@@ -521,8 +524,8 @@ impl Studio {
                 }
             });
             if !close {
-                if let Some(hit) = choose {
-                    self.use_task(hit.entry.task, ctx.input(|i| i.modifiers.shift));
+                if let Some((hit, shift)) = choose {
+                    self.use_task(hit.entry.task, shift);
                 }
             }
             ctx.request_repaint();

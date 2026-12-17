@@ -289,6 +289,49 @@ fn linked_and_deep_group_actions_follow_the_same_transactions_as_the_timeline() 
 }
 
 #[test]
+fn deep_copy_uses_shift_at_enter_press_even_when_released_in_the_same_frame() {
+    for group in [false, true] {
+        for replace in [true, false] {
+            let (mut r, _, _) = arranged(980., 640.);
+            if group {
+                run(&mut r, "Group placements");
+            }
+            let original = r.app.selected()[0];
+            let shared = r.app.focus();
+            run(&mut r, "Linked Copy");
+            let second = r.app.selected()[0];
+            let start = r.app.session.p.clip(second).unwrap().at;
+            find(&mut r, "make unique");
+            // A fast key chord can change the modifier state before the next paint.
+            let enter = |pressed| Event::Key {
+                key: Key::Enter,
+                physical_key: Some(Key::Enter),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers {
+                    shift: pressed == replace,
+                    ..Modifiers::NONE
+                },
+            };
+            r.frame(vec![enter(true), enter(false)]);
+            r.frame(vec![]);
+            let copy = r.app.selected()[0];
+            assert_ne!(copy, second);
+            assert_ne!(r.app.focus(), shared);
+            assert_eq!(r.app.session.p.clip(original).unwrap().block, shared);
+            assert_eq!(r.app.session.p.clip(copy).unwrap().at, start);
+            assert_eq!(r.app.session.p.clip(second).is_none(), replace);
+            run(&mut r, "Undo");
+            assert!(r.app.session.p.clip(copy).is_none());
+            assert_eq!(r.app.session.p.clip(second).unwrap().block, shared);
+            run(&mut r, "Redo");
+            assert!(r.app.session.p.clip(copy).is_some());
+            assert_eq!(r.app.session.p.clip(second).is_none(), replace);
+        }
+    }
+}
+
+#[test]
 fn repeated_enter_never_passes_through_to_the_new_page() {
     let (mut r, clip, _) = arranged(980., 640.);
     find(&mut r, "linked copy");

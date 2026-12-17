@@ -1,5 +1,9 @@
 # Tracknest Studio changelog
 
+## Unreleased
+
+- Find now uses the Shift key state at the moment you press Enter. A quick Shift+Enter on Deep Copy replaces the selected clip or group without leaving a second part playing over it.
+
 ## 0.2.0-rc27 | Private Windows x64 candidate | 17 December 2026
 
 - Choose a recording input and a listening output in Create. Use Monitor to change just the headphones or speakers. Playback, auditions and previews use the same output in this window.
