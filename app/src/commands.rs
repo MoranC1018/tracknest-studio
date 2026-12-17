@@ -210,6 +210,7 @@ impl Session {
             draft.pending_takes.retain(|id, _| !placed.contains(id));
         }
         draft.refresh_locks(&self.p);
+        crate::storage::check_capacity(&draft)?;
         if self.gesture == Some(true) {
             self.p = draft;
         } else {

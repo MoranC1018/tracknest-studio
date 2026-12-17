@@ -96,6 +96,9 @@ impl Map {
     pub fn empty(&self) -> bool {
         self.0.is_none()
     }
+    pub(crate) fn maximum_bytes(&self) -> usize {
+        self.parts().len() * 256
+    }
     fn parts(&self) -> &[Part] {
         self.0.as_ref().map_or(&[], |m| m.parts.as_slice())
     }

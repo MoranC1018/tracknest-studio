@@ -159,6 +159,8 @@ pub enum Kind {
         from: u64,
         to: u64,
         speed: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        elastic: Option<Arc<crate::elastic::Map>>,
         #[serde(default, skip_serializing_if = "crate::channels::Route::neutral")]
         channels: Arc<crate::channels::Route>,
     },
@@ -216,9 +218,10 @@ impl Block {
         } = &self.kind
         {
             let rate = p.media.get(source)?.rate;
-            let frames = ((to.saturating_sub(*from)) as f64 * RATE as f64
-                / (rate as f64 * *speed as f64))
-                .round() as u64;
+            let frames =
+                ((to.saturating_sub(*from)) as f64 * RATE as f64 * self.time_pitch().length
+                    / (rate as f64 * *speed as f64))
+                    .round() as u64;
             // A final input sample at a high device rate can occupy less
             // than half a project frame. A nonempty slice must stay playable.
             return Some(frames.max(u64::from(to > from)));
@@ -627,8 +630,12 @@ impl Project {
                     from,
                     to,
                     speed,
+                    elastic,
                     channels,
                 } => {
+                    if let Some(map) = elastic {
+                        map.validate(source, &self.media[source])?;
+                    }
                     channels.validate(&self.media[source])?;
                     if from >= to
                         || *to > self.media[source].frames

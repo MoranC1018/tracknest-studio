@@ -160,6 +160,7 @@ impl Channel {
 enum Sound {
     Synth(Voice),
     Classic(crate::song::ClassicVoice),
+    Elastic(Box<crate::elastic::Playback>),
     Audio {
         reader: Reader,
         processor: crate::channels::Processor,
@@ -221,6 +222,7 @@ impl Event {
                 [x, x]
             }
             Sound::Classic(v) => [v.sample(age as usize); 2],
+            Sound::Elastic(v) => v.frame(age)?,
             Sound::Audio {
                 reader,
                 processor,
@@ -290,7 +292,9 @@ impl Renderer {
             for e in &mut r.events {
                 match &e.sound {
                     Sound::Synth(_) => e.off = e.off.min(span.end),
-                    Sound::Classic(_) | Sound::Audio { .. } => e.until = e.until.min(span.end),
+                    Sound::Classic(_) | Sound::Elastic(_) | Sound::Audio { .. } => {
+                        e.until = e.until.min(span.end)
+                    }
                 }
             }
         }
@@ -594,16 +598,27 @@ impl Plan<'_> {
                 to,
                 speed,
                 channels,
+                elastic,
             } => {
                 let a = &p.media[source];
-                let step = a.rate as f64 / RATE as f64 * (*speed as f64);
-                let reader = a.reader()?;
-                let sound = Sound::Audio {
-                    reader,
-                    processor: channels.processor(a)?,
-                    from: *from as f64 + c.offset as f64 * step,
-                    until: *to,
-                    step,
+                let sound = if let Some(map) = elastic {
+                    Sound::Elastic(Box::new(crate::elastic::Playback::new(
+                        a,
+                        channels,
+                        map.clone(),
+                        *from..*to,
+                        *speed,
+                        c.offset,
+                    )?))
+                } else {
+                    let step = a.rate as f64 / RATE as f64 * (*speed as f64);
+                    Sound::Audio {
+                        reader: a.reader()?,
+                        processor: channels.processor(a)?,
+                        from: *from as f64 + c.offset as f64 * step,
+                        until: *to,
+                        step,
+                    }
                 };
                 self.events.push(Event {
                     channel,

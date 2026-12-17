@@ -1,4 +1,4 @@
-//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06 and TRACKN07 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! TRACKN02, TRACKN03, TRACKN04, TRACKN05, TRACKN06, TRACKN07 and TRACKN08 use the same layout with an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -11,6 +11,75 @@ use std::sync::{
 };
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const MANIFEST_LIMIT: u64 = 32 * 1024 * 1024;
+// Keep the save worker and the editing transaction on the same size limit.
+// Stop the JSON encoder before it can allocate an arbitrarily large buffer.
+struct Limited<W> {
+    inner: W,
+    remaining: usize,
+}
+impl<W: Write> Write for Limited<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.len() > self.remaining {
+            return Err(std::io::Error::other("Project metadata exceeds 32 MiB. Use linked placements or fewer independent edits."));
+        }
+        let n = self.inner.write(buf)?;
+        self.remaining -= n;
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+fn encode_manifest(p: &Project, out: impl Write, limit: usize) -> Result<()> {
+    serde_json::to_writer(
+        Limited {
+            inner: out,
+            remaining: limit,
+        },
+        p,
+    )
+    .map_err(err)
+}
+
+/// Most edits are far below the limit. Bound the serialized fields by their
+/// collection lengths, worst-case JSON escaping and generous fixed fields.
+/// Near the boundary, count the actual encoding without building a copy.
+pub(crate) fn check_capacity(p: &Project) -> Result<()> {
+    // A later save may have to reference a superseded recovery hash, and
+    // undo preserves the largest allocated ID even if its edit is undone.
+    const AVAILABLE: usize = MANIFEST_LIMIT as usize - 192;
+    let mut bytes = 8192 + p.tempos.len() * 128 + p.pending_takes.len() * 256 + p.media.len() * 256;
+    for b in p.blocks.values() {
+        bytes += 2048 + 6 * b.name.len();
+        match &b.kind {
+            Kind::Notes { notes, .. } => bytes += notes.len() * 384,
+            Kind::Group { .. } => {}
+            Kind::Audio {
+                elastic, channels, ..
+            } => {
+                if let Some(map) = elastic {
+                    bytes += map.maximum_bytes();
+                }
+                for input in &channels.inputs {
+                    bytes += input.envelope.len() * 192
+                        + input.curve.len() * 96
+                        + input.repairs.maximum_bytes();
+                }
+            }
+        }
+    }
+    for t in p.all_tracks() {
+        bytes += 2048 + 6 * t.name.len() + t.volume.points.len() * 96 + t.clips.len() * 512;
+        for key in t.clips.iter().flat_map(|c| c.locks.keys()) {
+            bytes += 32 + 6 * key.len();
+        }
+    }
+    if bytes > AVAILABLE {
+        encode_manifest(p, std::io::sink(), AVAILABLE)?;
+    }
+    Ok(())
+}
+
 const MAGIC: &[u8; 8] = b"TRACKN02";
 // Route-aware files must not be opened by a reader that silently drops
 // unknown JSON fields. Untouched version 2 material retains its original format.
@@ -19,7 +88,19 @@ const CURVES: &[u8; 8] = b"TRACKN04";
 const REPAIRS: &[u8; 8] = b"TRACKN05";
 const LEVELS: &[u8; 8] = b"TRACKN06";
 const TAKE_TIMES: &[u8; 8] = b"TRACKN07";
+const TIME_PITCH: &[u8; 8] = b"TRACKN08";
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.blocks.values().any(|b| {
+        matches!(
+            b.kind,
+            Kind::Audio {
+                elastic: Some(_),
+                ..
+            }
+        )
+    }) {
+        return TIME_PITCH;
+    }
     if !p.pending_takes.is_empty() {
         return TAKE_TIMES;
     }
@@ -46,6 +127,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == REPAIRS
         || magic == LEVELS
         || magic == TAKE_TIMES
+        || magic == TIME_PITCH
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
@@ -264,10 +346,8 @@ pub fn save_checked(p: &Project, path: &Path, cancel: &AtomicBool) -> Result<()>
     } else {
         revision(p, &autosave_path(path))?
     };
-    let manifest = serde_json::to_vec(&snapshot).map_err(err)?;
-    if manifest.len() as u64 > MANIFEST_LIMIT {
-        return Err("Project manifest exceeds 32 MiB".into());
-    }
+    let mut manifest = Vec::new();
+    encode_manifest(&snapshot, &mut manifest, MANIFEST_LIMIT as usize)?;
     stage_mode(
         path,
         exists,
@@ -526,6 +606,7 @@ pub fn migrate(old: song::Song) -> Result<Project> {
                             from,
                             to,
                             speed,
+                            elastic: None,
                             channels: Default::default(),
                         },
                     })
@@ -563,6 +644,40 @@ pub fn migrate(old: song::Song) -> Result<Project> {
 #[cfg(test)]
 mod safety {
     use super::*;
+    #[test]
+    fn many_small_patterns_can_still_save_when_the_size_estimate_exceeds_the_limit() {
+        let mut s = crate::commands::Session::new();
+        s.transaction(|p| {
+            for _ in 0..16500 {
+                p.add(Block::notes(
+                    "A short pattern name",
+                    "soft-keys",
+                    BAR,
+                    vec![Note::new(48, 0, PPQ)],
+                ));
+            }
+            Ok(p.id)
+        })
+        .unwrap();
+        let path = std::env::temp_dir().join(format!("Tracknest-limit-{}.nest", s.p.id));
+        save(&s.p, &path).unwrap();
+        let actual = open(&path).unwrap();
+        assert!(s.p.blocks == actual.blocks);
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn bounded_encoder_writes_the_same_bytes_and_stops_at_its_limit() {
+        let mut p = Project::new();
+        p.name = "A story in \"seconds\"".into();
+        let data = serde_json::to_vec(&p).unwrap();
+        let mut out = vec![];
+        encode_manifest(&p, &mut out, data.len()).unwrap();
+        assert_eq!(out, data);
+        out.clear();
+        assert!(encode_manifest(&p, &mut out, data.len() - 1).is_err());
+        assert!(out.len() < data.len());
+    }
+
     #[test]
     fn tracknest_projects_cannot_overwrite_legacy_files_or_an_unrelated_backup() {
         let dir = std::env::temp_dir().join(format!("Tracknest-safety-{}", Project::new().id));

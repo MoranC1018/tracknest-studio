@@ -10,6 +10,8 @@ use egui::{pos2, vec2, DragValue, RichText, Sense, Stroke, Ui};
 
 #[path = "curve_ui.rs"]
 mod curve;
+#[path = "time_ui.rs"]
+mod timing;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Tool {
@@ -19,6 +21,7 @@ enum Tool {
     Repair,
     Curve,
     Mix,
+    Timing,
 }
 #[derive(Default)]
 pub(super) struct WaveView {
@@ -32,6 +35,7 @@ pub(super) struct WaveView {
     target_db: f32,
     join: Id,
     point: Option<(usize, u64)>,
+    timing: timing::Draft,
     window: Window,
     pub(super) detail: wave::Detail,
     jump: Option<(usize, u64)>,
@@ -285,14 +289,15 @@ impl Studio {
         });
         let mut derive = None;
         ui.horizontal_wrapped(|ui|{
-            if narrow{ui.spacing_mut().button_padding.x=6.;ui.spacing_mut().item_spacing.x=5.;}
-            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
+            if narrow{ui.spacing_mut().button_padding.x=4.;ui.spacing_mut().item_spacing.x=4.;}
+            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Time & pitch","channel-time",Tool::Timing),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
                 if mode==Tool::Mix && one.is_some(){continue}
                 let b=pill(ui,name,view.tool==mode,MINT);self.mark(key,b.rect);
                 if b.clicked() && view.tool!=mode{
                     view.tool=mode;
                     self.tell(match mode{
                         Tool::Trim=>"Trim keeps the original recording. Drag either boundary to adjust the part.",
+                        Tool::Timing=>"Adjust the whole block, including linked uses. Hear a change before applying it.",
                         Tool::Range=>"Select an input and range to set gain, fade or silence it.",
                         Tool::Repair=>"Repairs change this block and its linked copies. Deep Copy first to change one occurrence.",
                         Tool::Curve=>"Click to add a gain point. Drag to shape the phrase, or type the frame and level.",
@@ -307,7 +312,7 @@ impl Studio {
                     self.mark(format!("range-{label}"),b.rect);
                     if b.on_hover_text("Both edits the two inputs together. Choose one side to keep the other unchanged.").clicked(){view.select(side)}
                 }
-            }else if stereo && layout==Layout::Stereo{
+            }else if view.tool!=Tool::Timing && stereo && layout==Layout::Stereo{
                 ui.separator();
                 for (label,key,action,tip) in [
                     ("Split L/R","channel-split",Action::Split,"Two editable blocks. Each retains its contribution to the stereo mix."),
@@ -318,7 +323,7 @@ impl Studio {
                     let button=ui.button(label);self.mark(key,button.rect);
                     if button.on_hover_text(tip).clicked(){derive=Some(action)}
                 }
-            }else if layout.part(){
+            }else if view.tool!=Tool::Timing && layout.part(){
                 ui.separator();
                 self.join_parts(ui,block,&mut view,&mut derive);
             }
@@ -337,6 +342,7 @@ impl Studio {
             Tool::Range | Tool::Repair => changed |= self.range_tools(ui, block, &info, &mut view),
             Tool::Curve => changed |= self.curve_tools(ui, block, &info, &mut view),
             Tool::Mix => changed |= self.source_mix(ui, block),
+            Tool::Timing => self.time_pitch_controls(ui, block, &mut view.timing),
         }
         if let Some((side, frame)) = view.jump.take() {
             view.tool = Tool::Range;
@@ -389,7 +395,7 @@ impl Studio {
         if matches.is_empty() {
             hint(
                 ui,
-                "Join needs the opposite side with matching trim and speed.",
+                "Join needs the opposite side with matching trim, speed, time and pitch.",
             );
             return;
         }
@@ -701,7 +707,7 @@ impl Studio {
                 MINT,
             );
         }
-        if view.tool != Tool::Mix {
+        if !matches!(view.tool, Tool::Mix | Tool::Timing) {
             if let Some(pointer) = response
                 .interact_pointer_pos()
                 .filter(|_| response.dragged() || response.clicked())
@@ -779,7 +785,12 @@ impl Studio {
                 }
             });
         }
-        hint(ui,"Drag an edge or type a time. Trim applies to the whole block. Speed changes pitch and duration.");
+        let fx = block.time_pitch();
+        if fx != crate::elastic::Settings::default() {
+            hint(ui,format!("Time & pitch active   {:.2}%   {:+.2} semitones. Speed also changes pitch and duration.",fx.length*100.,f64::from(fx.cents)/100.));
+        } else {
+            hint(ui,"Drag an edge or type a time. Trim applies to the whole block. Speed changes pitch and duration.");
+        }
         changed
     }
 

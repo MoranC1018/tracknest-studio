@@ -1,5 +1,12 @@
 # Tracknest Studio changelog
 
+## 0.2.0-rc15 | Private Windows x64 candidate | 17 December 2026
+
+- Adjust the pitch or duration of an audio block independently. Fit beats across tempo changes, type a target time or frame count and compare both versions before applying.
+- Keep the original take in a version 8 project. Undo, reset and reuse the edit through linked placements. Reject changes that would cut an existing slice or exceed the native metadata budget.
+- Open **Answering Lines.nest** to compare the edited phrase, a linked repeat and an independent harmony. Check the pitches in the individual files and compare the master, aligned stems and shared return.
+- Review the sound on real vocals, bass and percussion before relying on a large shift. Formant correction and automatic tuning remain open.
+
 ## 0.2.0-rc14 | Private Windows x64 candidate | 17 December 2026
 
 - Export a selected take, individual nested clips or a whole group. Audition one file and optionally unmute it for export while keeping the song unchanged.

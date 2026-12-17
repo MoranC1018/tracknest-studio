@@ -74,6 +74,19 @@ Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note valu
 
 Select a note to edit pitch, start, length or velocity. A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
 
+## Change pitch or fit a phrase to the beat
+
+1. Double-click the audio clip in **Arrange**, then choose **Time & pitch**. Check the linked clip count. If you want to change only this occurrence, return to Arrange and Shift-click **Deep Copy** first.
+2. Try **Pitch** at **+3.00 semitones**. The length stays the same. A hundredth of a semitone is one cent. Use **Length** to stretch or shorten the phrase without retuning it. You can type a duration such as 0:02.125 or switch on **Frames** and type 102000. The target uses the 48 kHz song clock. Source trim uses the recording’s own sample rate.
+3. For a beat fit, choose a beat count. Click **From clip** to switch to the song cursor, or switch back to the selected clip. Check the bar and beat, then press **Fit to beats**. The calculation uses the current tempo changes once. It leaves the clip’s start and any existing placement trims alone. Refit explicitly if you change tempo later.
+4. Compare **Hear original** and **Hear change**. Both keep the source trim, speed and channel edits. **Apply** updates the full audio block and every linked use. **Reset** removes this tool’s settings from that block. Undo either command with Ctrl+Z. The two controls in **Trim** for start and end still refer to the original recording.
+
+Try **Answering Lines.nest**. At beat four of bar one, one beat at 96 BPM and three at 120 BPM last 2.125 seconds. The first two phrases share the three-semitone lift and that exact duration. The separate part underneath the repeat still lasts two seconds and plays at its recorded pitch.
+
+The tool covers half to double the duration and one octave up or down. It applies a constant change to the whole trimmed recording. To tune only one phrase, isolate it as its own editable block first. If a placed slice would run past the new end, shorten that slice first. The waveform shows the original source after repairs. **Extract notes** follows that performance at the original rate. The **Speed** control couples duration and pitch and still works alongside these settings.
+
+Listen for changes in vowel tone, low notes and drum attacks, especially with large shifts or a complete mix. This version has no formant control or automatic tuning. Long recordings are analysed in full on a cancellable worker. Use **Save As** before making a version for an older reader.
+
 ## Repair an input or build a stereo pair
 
 Open an audio block in **Create**. The upper waveform is the left input and the lower waveform is the right input. Read their individual peaks before changing gain. The waveform includes source repairs. The trim, range and gain edits appear on top. The peak readings reflect the full source after repairs and before level changes. It does not include downstream track effects.
@@ -117,12 +130,12 @@ The centre line means 100%. The original first and last samples stay at 100% unl
 - **Channel mix** shows the two output rows. Each row combines percentages from L and R after range gain and input controls. Direct sends 100% to the matching output and 0% to the other one. **Swap L/R** exchanges the rows. **Crossfeed** sends 85% straight and 15% across. Enter negative values to subtract a signal. Use **Check master** if signals add together.
 - **Width** sets a symmetric matrix. At 0% each side receives the average. At 100% each keeps its source. Values above 100% increase differences and may overload. **Direct** resets the matrix. **Reset inputs** leaves range edits and the matrix in place.
 - **Split L/R** creates two editable blocks in **Blocks**. These retain each input's routing to the outputs. Place both at the same start on equivalent tracks to reconstruct the pair. The original block is still there. Avoid playing the original and the pair together unless layering is intentional.
-- **Join stereo** creates another editable block from matching opposite parts. They must share the same source, trim and speed. When more than one partner matches, choose one by name and ID. Both original parts stay available.
+- **Join stereo** creates another editable block from matching opposite parts. Their source, trim, speed, time and pitch must match. When more than one partner matches, choose one by name and ID. Both original parts stay available.
 - **Extract L** and **Extract R** create independent mono blocks using the chosen input before the matrix. **Make mono** creates a mono block from the average of the two routed outputs. Opposite polarities can cancel. The track's equal-power pan then applies to mono blocks. Stereo parts use balance. The master output remains stereo.
 
 Open **Examples/Channel repair.nest** to try a four-second example. The left input has interference from one to two seconds. Its level is set to silence there. The right rhythm continues. Inspect the 85/15 routing, isolated L and R contributions and rejoined block. Only the rejoined block is placed on the timeline.
 
-**Compatibility.** Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
+**Compatibility.** An applied time or pitch change requires .nest version 8 and RC15 or newer. Unplaced takes with a recorded start require .nest version 7 and RC11 or newer. After placement, Tracknest uses the earliest version that can represent all edits. Track volume lanes, including bypassed curves, require .nest version 6 and RC10 or newer. Source repairs require .nest version 5 and RC9 or newer. Gain points require at least version 4 and RC8. Other channel edits use version 3 and RC6 or newer. Sessions without these changes keep the version 2 layout. Readers that predate these edits reject newer files. Use **Save As** before making changes to preserve an older copy. The source audio is embedded once even when several blocks use it.
 
 ## Arrange and reuse
 
@@ -185,7 +198,7 @@ The waveform shows the stereo mix before dither. Click it to seek in **Arrange**
 
 Use **Choose destination** to write the file. Both 24-bit options stop at a sample peak of 0 dBFS or higher. Lower the master fader to leave headroom. The float WAV preserves overs for further work. MP3, M4A and Ogg are import formats.
 
-Choose a new folder name for stems or blocks. The manifest records IDs, start times and tempo context. Whole-song folders use version 2. Selected files and range stems use version 3. It lists the placement paths and mute choices or the exact interval and total frames including the tail. An audio source region uses native sample frames, an exclusive end frame and speed. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
+Choose a new folder name for stems or blocks. The manifest records IDs, start times and tempo context. Whole-song folders use version 2. Selected files and range stems use version 3. It lists the placement paths and mute choices or the exact interval and total frames including the tail. An audio source region uses native sample frames, an exclusive end frame and speed. A changed block includes its duration ratio and pitch in cents. Placement trim uses 48 kHz project frames for audio or ticks for patterns. Optional tails add two seconds. Empty tracks produce silent aligned files. Legacy saturation and fades are outside the linear stem sum.
 
 ## Save, recover and open by double-click
 

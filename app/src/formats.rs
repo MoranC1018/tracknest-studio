@@ -316,6 +316,7 @@ fn blocks(
                 to,
                 speed,
                 channels,
+                ..
             } => Some(json!({
                 "start_frame":from,"end_frame_exclusive":to,"sample_rate":p.media[source].rate,
                 "speed":speed,"source_channels":p.media[source].channels,"routing":channels
@@ -329,6 +330,12 @@ fn blocks(
             "placement_trim":{"offset":c.offset,"span":c.span,"unit":if b.is_audio(){"project_frames"}else{"ticks"}},
             "muted":c.mute,"gain_db":c.gain,"pan":c.pan
         });
+        if let Kind::Audio {
+            elastic: Some(map), ..
+        } = &b.kind
+        {
+            entry["source_region"]["time_pitch"] = json!(map.settings());
+        }
         if selection.is_some() || item.parent_muted {
             entry["parent_muted"] = json!(item.parent_muted);
             entry["rendered_muted"] = json!(actual.mute);

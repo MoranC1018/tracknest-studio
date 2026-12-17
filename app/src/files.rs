@@ -196,6 +196,26 @@ impl Studio {
                         }
                     }
                 }
+                Ok(Outcome::Timed(prepared, preview)) => {
+                    if job.abort.load(Ordering::Acquire) {
+                        self.tell("Time and pitch edit cancelled. Audio unchanged.");
+                    } else if preview {
+                        match prepared.audition(&self.session) {
+                            Ok(b) => self.preview(b, None),
+                            Err(e) => self.warn(e),
+                        }
+                    } else {
+                        match prepared.command(&self.session) {
+                            Ok(cmd) => {
+                                self.session.end_gesture();
+                                if self.apply(cmd).is_some() {
+                                    self.tell("Time and pitch updated. Undo restores the previous settings. The recording is intact.")
+                                }
+                            }
+                            Err(e) => self.warn(e),
+                        }
+                    }
+                }
                 Ok(Outcome::Repaired(prepared)) => {
                     // Cancel can arrive between the final sample and delivery.
                     if job.abort.load(Ordering::Acquire) {
@@ -494,6 +514,37 @@ impl Studio {
         })
     }
 
+    pub(super) fn time_pitch_action(
+        &mut self,
+        id: Id,
+        settings: crate::elastic::Settings,
+        preview: bool,
+    ) {
+        if self.recording() {
+            self.warn("Finish recording before changing time or pitch.");
+            return;
+        }
+        let plan = match crate::elastic::Plan::new(&self.session, id, settings) {
+            Ok(v) => v,
+            Err(e) => {
+                self.warn(e);
+                return;
+            }
+        };
+        self.launch(
+            if preview {
+                "Preparing a preview"
+            } else {
+                "Preparing time and pitch"
+            },
+            false,
+            true,
+            move |cancel| {
+                plan.run(cancel)
+                    .map(|prepared| Outcome::Timed(prepared, preview))
+            },
+        )
+    }
     pub(super) fn repair_input(
         &mut self,
         id: Id,

@@ -2,6 +2,13 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Changes to check in 0.2.0-rc15
+
+1. Open **Answering Lines.nest**. Double-click the first **Held answer**. In **Time & pitch** confirm a two-second source, +3 semitones, 106.25% and 102,000 target frames. Confirm that two placements follow edits. Use the original and changed previews. Check Reset, Ctrl+Z and Ctrl+Y, then reopen. The shorter independent answer should still play at its original pitch.
+2. From a fresh song, record or import a phrase, fit it across a tempo step, compare the clip and cursor references, change the tempo again and verify that audio keeps its start and fitted duration. Test an impossible fit, an interrupted analysis, custom frame entry, a trimmed linked clip and both sides of a stereo pair. Verify typing and Tab at the smallest window.
+3. Compare the first and last consonants of a sung line, breath noise, sustained bass and sharp attacks at small shifts and at the range extremes. Listen for roughness, doubling and tonal changes. Confirm the same result from the hardware output and a reimported master. Keep this listening check separate from the generated input check.
+4. In **Verification/Time pitch**, check all three selected files, four direct stems, one wet return and both 24-bit deliveries. The linked notes should be near 261.63 Hz and the independent note near 220 Hz. The master lasts 318,000 frames. Verify a version 8 project in the new executable and rejection without file changes in an older build.
+
 ## Changes to check in 0.2.0-rc14
 
 1. Open **Morning Signal punch.nest**, fit the song and select the muted **Pass 02** on its own track. In **Export → Blocks and groups → Selected clips**, check the silence warning. Enable **Unmute for these files only**, turn off the tail, then **Hear clip** and export. Expect one 150,013-frame stereo file starting at song frame 90,017. Recheck that the take stays muted in Arrange. Change selection and confirm the override clears.

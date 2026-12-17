@@ -135,6 +135,9 @@ def verify_masters(proof, report):
     phrase = decode(proof / "Excerpts/Phrase.wav")
     if phrase != punches[6*110003:6*214015] or phrase != decode(proof / "Excerpts/Phrase.flac"):
         raise ValueError("The excerpt differs from the full master at its original offset")
+    answer = decode(proof / "Time pitch/Delivery.wav")
+    if len(answer) != 6*318000 or answer != decode(proof / "Time pitch/Delivery.flac"):
+        raise ValueError("Changed pitch or duration in 24-bit WAV and FLAC")
     recorded = decode(proof / "Recording/Delivery.wav")
     if len(recorded) != 6*336000 or recorded != decode(proof / "Recording/Delivery.flac"):
         raise ValueError("The corrected stereo take differs in 24-bit WAV and FLAC")
@@ -159,6 +162,7 @@ def verify_masters(proof, report):
             "automation_pcm_s24le_sha256": hashlib.sha256(automation).hexdigest(),
             "recorded_pcm_s24le_sha256": hashlib.sha256(recorded).hexdigest(),
             "comp_pcm_s24le_sha256": hashlib.sha256(comp).hexdigest(),
+            "time_pitch_pcm_s24le_sha256": hashlib.sha256(answer).hexdigest(),
             "punch_pcm_s24le_sha256": hashlib.sha256(punches).hexdigest(),
             "passage_pcm_s24le_sha256": hashlib.sha256(phrase).hexdigest(),
             "wav_bytes": wave.stat().st_size, "flac_bytes": flac.stat().st_size,
@@ -339,6 +343,19 @@ def main():
         raise ValueError("Selected take, start frame or measured excerpt changed")
     for view in ["Selected take", "Measure passage", "Aligned passage"]:
         shutil.copy2(proof / "Excerpts" / (view+".png"),proof / (view+".png"))
+    answer = report["time_pitch"]
+    if (answer["source_rate"] != 44100 or answer["source_frames"] != 88200
+            or answer["source_assets"] != 1 or answer["linked"] != 2
+            or answer["changed_frames"] != 102000 or answer["independent_frames"] != 96000
+            or not abs(answer["measured_hz"] - 261.625565) < 0.45
+            or not abs(answer["independent_hz"] - 220.0) < 0.1
+            or answer["mix_frames"] != 318000 or answer["matches_monitor"] is not True
+            or answer["files"] != 3 or answer["stems"] != 5
+            or not 0 <= answer["max_stem_error"] < 2e-6
+            or (proof / "Time pitch/Answering Lines.nest").read_bytes()[:8] != b"TRACKN08"):
+        raise ValueError("Pitch, block duration, copy identity or tempo changed")
+    for view in ["Pitch and beats", "Exact duration", "Linked answer"]:
+        shutil.copy2(proof / "Time pitch" / (view+".png"),proof / (view+".png"))
     if report["version"] != cli.tag:
         raise ValueError("Executable and package version disagree")
     if cli.test_evidence:
@@ -349,9 +366,9 @@ def main():
         shots = root / "Screenshots"
         shots.mkdir()
         checklist = {
-            "Selected take": "Check that Pass 02 is selected and can be heard and printed while muted in the song.",
-            "Measure passage": "Check the frame fields, duration, peak marker and master measurements at the tempo change.",
-            "Aligned passage": "Check the compact stem settings, shared return policy and destination button.",
+            "Pitch and beats": "At 980 by 640, check the three semitones, four beats from the selected clip and preview controls.",
+            "Exact duration": "After reopening, compare the original two seconds with the applied 102,000 frames. Check linked use and Reset.",
+            "Linked answer": "Check two linked phrases, the independent shorter part underneath, and the tempo change.",
         }
         record = {"build":cli.tag, "commit":revision, "executable_sha256":checksum(exe),
                   "method":"Offscreen render of the packaged executable's egui draw commands. No desktop capture or audio device.",
@@ -364,7 +381,7 @@ def main():
         shutil.copy2(shots/"Review.json",proof/"Screenshots.json")
     examples = app / "Examples"
     examples.mkdir()
-    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest"]:
+    for rel in ["Ode to Joy.nest", "Verses/Two verses.nest", "Sections/Lantern Steps.nest", "Stereo/Channel repair.nest", "Precision/Phrase balance.nest", "Repairs/Restored phrase.nest", "Automation/Tidal Lines.nest", "Recording/Two inputs.nest", "Recording/Placed pair.nest", "Comp/Two performances.nest", "Comp/Morning Signal.nest", "Punch/Morning Signal passes.nest", "Punch/Morning Signal punch.nest", "Time pitch/Answering Lines.nest"]:
         project = examples / Path(rel).name
         shutil.copy2(proof / rel, project)
         before = checksum(project)
@@ -400,7 +417,7 @@ def main():
         raise ValueError("The extracted executable or Shell icon differs from the staged build")
     subprocess.run([installed, "--verify", extracted/"Result"], check=True)
     installed_examples = sorted((extracted/"Tracknest/Examples").glob("*.nest"))
-    if len(installed_examples) != 13:
+    if len(installed_examples) != 14:
         raise ValueError("Incomplete extracted sample set")
     for sample in installed_examples:
         before = checksum(sample)

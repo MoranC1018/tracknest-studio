@@ -7,6 +7,7 @@ pub mod commands;
 pub mod comp;
 mod decode;
 pub mod device;
+pub mod elastic;
 pub mod fixture;
 pub mod formats;
 pub mod media;

@@ -64,7 +64,7 @@ fn shot(r: &mut Rig, folder: &Path, index: usize) -> Result<()> {
     )?;
     r.screenshot(&folder.join(format!("{}.png", VIEWS[index])))
 }
-fn deliver(r: &mut Rig, folder: &Path, file: &str) -> Result<()> {
+pub(super) fn deliver(r: &mut Rig, folder: &Path, file: &str) -> Result<()> {
     let path = folder.join(file);
     r.hit("export-ready")?;
     r.app.export_to(path.clone());
@@ -77,10 +77,10 @@ fn deliver(r: &mut Rig, folder: &Path, file: &str) -> Result<()> {
         "Export edited the session or played through an endpoint",
     )
 }
-fn manifest(dir: &Path) -> Result<Value> {
+pub(super) fn manifest(dir: &Path) -> Result<Value> {
     serde_json::from_slice(&fs::read(dir.join("manifest.json")).map_err(err)?).map_err(err)
 }
-fn wave(path: &Path) -> Result<Vec<f32>> {
+pub(super) fn wave(path: &Path) -> Result<Vec<f32>> {
     let mut f = hound::WavReader::open(path).map_err(err)?;
     let s = f.spec();
     need(

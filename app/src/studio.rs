@@ -267,6 +267,7 @@ enum Outcome {
     Decoded(Project, u64, Id, usize),
     Pattern(Block),
     Repaired(crate::repair::Prepared),
+    Timed(crate::elastic::Prepared, bool),
     Finished(String),
     Rescued(PathBuf),
     Measured(u64, delivery::MasterScope, formats::MasterCheck),
@@ -1498,3 +1499,7 @@ mod take_safety {
 #[cfg(test)]
 #[path = "punch_control_tests.rs"]
 mod punch_controls;
+
+#[cfg(test)]
+#[path = "time_control_tests.rs"]
+mod timing_controls;

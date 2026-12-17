@@ -18,7 +18,7 @@ pub(super) fn source_time(frame: u64, rate: u32) -> String {
         format!("{minutes}:{seconds:02}.{:06}", us % 1_000_000)
     }
 }
-fn parse_time(text: &str, rate: u32) -> Option<f64> {
+pub(super) fn parse_time(text: &str, rate: u32) -> Option<f64> {
     let t = text.trim().trim_end_matches('s').trim_end();
     let seconds = if let Some((m, s)) = t.split_once(':') {
         let min = m.parse::<u32>().ok()?;
