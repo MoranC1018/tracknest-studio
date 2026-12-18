@@ -34,7 +34,7 @@ Want one gentler repeat of a guitar part? Right-click its clip in **Arrange**, o
 - Each field follows the instrument, then the pattern, then the note. A clip value takes priority over all three. **By note** means that the notes differ. **Set here** holds a value, including zero. **Inherit** releases one override. **Reset all** releases every override at this level. Choose **Apply** to keep the reset.
 - A purple button or dot marks an override. Hover over a clip or note for values. Both copy modes carry the placement settings. Changing one placement leaves its siblings alone. Inside a linked group, all instances share the inner placement. Use **Deep Copy** on the group first to change just one repeat.
 
-Performance overrides require .nest format 17. Use a new name when upgrading. Audio renders include these edits. MIDI export keeps the written keys, timing and velocities and omits this instrument processing.
+Punch Kick, Wire Snare and Pedal Hat need .nest format 18, including when a pattern is still in the bin. Performance overrides require .nest format 17. Use a new name when upgrading. Audio renders include these edits. MIDI export keeps the written keys, timing and velocities and omits this instrument processing.
 
 ### Play single-note recordings as an instrument
 
@@ -411,7 +411,7 @@ Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .ne
 
 ### Opening earlier and newer projects
 
-This build reads .nest formats 2 through 17. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
+This build reads .nest formats 2 through 18. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
 
 **Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
 

@@ -30,6 +30,8 @@ fn cents_shift_pitched_and_drum_resonances_without_moving_their_attack() {
         ("steel-strings", 220),
         ("frame-drum", 89),
         ("deep-kick", 46),
+        ("punch-kick", 49),
+        ("wire-snare", 161),
     ] {
         let base = tone(name, 0);
         let up = tone(name, 500);
@@ -41,12 +43,29 @@ fn cents_shift_pitched_and_drum_resonances_without_moving_their_attack() {
 }
 
 #[test]
+fn struck_heads_ring_at_different_pitches_after_a_brief_attack() {
+    for (name, hz, margin) in [("punch-kick", 49, 3.), ("wire-snare", 161, 6.)] {
+        let hit = tone(name, 0);
+        let centre = fundamental(&hit[1450..6200], hz);
+        assert!((centre - hz as f32).abs() < margin, "{name} at {centre} Hz");
+    }
+    let snare = tone("wire-snare", 0);
+    let power = |s: &[f32]| s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32;
+    let attack = power(&snare[..1230]);
+    let tail = power(&snare[2400..3630]);
+    assert!(
+        attack > 0.03 && attack > tail * 5. && tail > 0.0001,
+        "snare attack {attack} tail {tail}"
+    );
+}
+
+#[test]
 fn raising_noise_only_pieces_brightens_their_colour() {
     let brightness = |x: Vec<f32>| {
         x.windows(2).map(|v| (v[1] - v[0]).powi(2)).sum::<f32>()
             / x.iter().map(|v| v * v).sum::<f32>()
     };
-    for name in ["metal-hat", "dry-shaker"] {
+    for name in ["metal-hat", "dry-shaker", "pedal-hat"] {
         let [down, norm, up] = [-600, 0, 600].map(|c| brightness(tone(name, c)));
         assert!(down < norm && norm < up, "{name}: {down} {norm} {up}");
     }

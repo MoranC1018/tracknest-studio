@@ -1,6 +1,6 @@
 use looproom_instruments::*;
 
-const SOUNDS: [&str; 7] = [
+const SOUNDS: [&str; 10] = [
     "hammer-piano",
     "finger-bass",
     "steel-strings",
@@ -8,6 +8,9 @@ const SOUNDS: [&str; 7] = [
     "drift-ensemble",
     "brush-snare",
     "frame-drum",
+    "punch-kick",
+    "wire-snare",
+    "pedal-hat",
 ];
 
 fn render(id: &str, v: f32, seed: u32) -> Vec<f32> {

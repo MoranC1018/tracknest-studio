@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::TAU;
 mod body;
+mod struck;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -43,6 +44,9 @@ enum Mode {
     Ensemble,
     Brush,
     Frame,
+    Punch,
+    Wire,
+    Pedal,
 }
 
 macro_rules! p {
@@ -50,7 +54,7 @@ macro_rules! p {
         Preset{id:$id,name:$name,family:Family::$f,partials:[$($h),+],attack:$a,decay:$d,sustain:$s,release:$r,mode:Mode::$mode}
     };
 }
-pub static PRESETS: [Preset; 35] = [
+pub static PRESETS: [Preset; 38] = [
     p!(
         "soft-keys",
         "Felt Keys",
@@ -436,12 +440,49 @@ pub static PRESETS: [Preset; 35] = [
         0.,
         0.06
     ),
+    p!(
+        "punch-kick",
+        "Punch Kick",
+        Drums,
+        Punch,
+        [1., 0., 0., 0., 0.],
+        0.00065,
+        0.48,
+        0.,
+        0.06
+    ),
+    p!(
+        "wire-snare",
+        "Wire Snare",
+        Drums,
+        Wire,
+        [1., 0., 0., 0., 0.],
+        0.00038,
+        0.34,
+        0.,
+        0.06
+    ),
+    p!(
+        "pedal-hat",
+        "Pedal Hat",
+        Drums,
+        Pedal,
+        [1., 0., 0., 0., 0.],
+        0.00065,
+        0.15,
+        0.,
+        0.04
+    ),
 ];
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
 }
 
 impl Preset {
+    /// Struck instruments added after the original resonant bank.
+    pub fn uses_struck_kit(&self) -> bool {
+        matches!(self.mode, Mode::Punch | Mode::Wire | Mode::Pedal)
+    }
     /// The additional resonant models require a new instrument bank.
     pub fn uses_resonators(&self) -> bool {
         matches!(
@@ -475,6 +516,7 @@ pub struct Voice {
     noise_band: f32,
     ratio: f32,
     body: Option<Box<body::Body>>,
+    hit: Option<Box<struck::Hit>>,
 }
 impl Voice {
     pub fn new(
@@ -537,6 +579,7 @@ impl Voice {
             dt,
             velocity,
             body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),
+            hit: struck::Hit::new(p.mode, dt, velocity, seed, ratio),
             ratio,
             release_age: -1.,
             release_env: 0.,
@@ -575,6 +618,8 @@ impl Voice {
         };
         let raw = if let Some(body) = &mut self.body {
             body.next()
+        } else if let Some(hit) = &mut self.hit {
+            hit.next()
         } else if self.p.family == Family::Drums {
             self.drum_sample()
         } else {

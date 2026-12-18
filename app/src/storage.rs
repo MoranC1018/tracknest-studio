@@ -1,4 +1,4 @@
-//! Versions TRACKN02 through TRACKN17 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN18 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -125,10 +125,11 @@ const PLAYED: &[u8; 8] = b"TRACKN14";
 const SPACE: &[u8; 8] = b"TRACKN15";
 const LOCAL: &[u8; 8] = b"TRACKN16";
 const PLAYING: &[u8; 8] = b"TRACKN17";
+const STRUCK: &[u8; 8] = b"TRACKN18";
 const fn number(header: &[u8; 8]) -> u8 {
     (header[6] - b'0') * 10 + header[7] - b'0'
 }
-pub const LATEST: u8 = number(PLAYING);
+pub const LATEST: u8 = number(STRUCK);
 
 /// A file declaring an unknown schema cannot be decoded even as a partial
 /// project. Stop before reading its manifest or adopting its save path.
@@ -154,6 +155,12 @@ pub(crate) fn upgrade_at(p: &Project, path: &Path) -> Option<(u8, u8)> {
 }
 
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.blocks.values().any(|b| {
+        matches!(&b.kind, Kind::Notes { preset, .. }
+            if looproom_instruments::preset(preset).is_some_and(|s| s.uses_struck_kit()))
+    }) {
+        return STRUCK;
+    }
     if p.blocks.values().any(|b| {
         matches!(&b.kind, Kind::Notes{playing,notes,..}
         if !playing.empty() || notes.iter().any(|n|!n.playing.empty()))
@@ -247,6 +254,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == SPACE
         || magic == LOCAL
         || magic == PLAYING
+        || magic == STRUCK
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")

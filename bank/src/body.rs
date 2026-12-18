@@ -3,11 +3,34 @@
 use super::{Mode, TAU};
 
 #[derive(Clone, Copy)]
-struct Partial {
+pub(super) struct Partial {
     x: f32,
     y: f32,
     cos: f32,
     sin: f32,
+}
+impl Partial {
+    pub(super) fn new(freq: f32, level: f32, loss: f32, phase: f32, dt: f32) -> Option<Self> {
+        if freq * dt > 0.46 || level.abs() < 0.00001 {
+            return None;
+        }
+        let (sin, cos) = (freq * TAU * dt).sin_cos();
+        let (y, x) = phase.sin_cos();
+        let scale = (-loss * dt).exp();
+        Some(Self {
+            x: x * level,
+            y: y * level,
+            cos: cos * scale,
+            sin: sin * scale,
+        })
+    }
+    #[inline]
+    pub(super) fn next(&mut self) -> f32 {
+        let x = self.x * self.cos - self.y * self.sin;
+        self.y = self.x * self.sin + self.y * self.cos;
+        self.x = x;
+        self.y
+    }
 }
 #[derive(Clone)]
 pub(super) struct Body {
@@ -49,18 +72,9 @@ impl Body {
             depth: 1.,
         };
         let mut tone = |freq: f32, level: f32, loss: f32, phase: f32| {
-            if freq * dt > 0.46 || level.abs() < 0.00001 {
-                return;
+            if let Some(mode) = Partial::new(freq, level, loss, phase, dt) {
+                b.modes.push(mode);
             }
-            let (sin, cos) = (freq * TAU * dt).sin_cos();
-            let (y, x) = phase.sin_cos();
-            let scale = (-loss * dt).exp();
-            b.modes.push(Partial {
-                x: x * level,
-                y: y * level,
-                cos: cos * scale,
-                sin: sin * scale,
-            });
         };
         let mut state = seed.wrapping_add(0x35ce_171f);
         let mut variation = || {
@@ -211,10 +225,7 @@ impl Body {
     pub(super) fn next(&mut self) -> f32 {
         let mut signal = 0.;
         for m in &mut self.modes {
-            let x = m.x * m.cos - m.y * m.sin;
-            m.y = m.x * m.sin + m.y * m.cos;
-            m.x = x;
-            signal += m.y;
+            signal += m.next();
         }
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let flow = (self.seed >> 8) as f32 / 8388608. - 1.;

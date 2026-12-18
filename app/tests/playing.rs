@@ -127,6 +127,53 @@ fn linked_placements_and_nested_deep_copies_preserve_the_right_values() {
 }
 
 #[test]
+fn struck_instruments_need_format_18_even_before_placement() {
+    let root = scratch::dir("kit-format");
+    for (name, prior) in [
+        ("punch-kick", "deep-kick"),
+        ("wire-snare", "room-snare"),
+        ("pedal-hat", "metal-hat"),
+    ] {
+        let (mut s, c, b) = song(prior);
+        clip(
+            &mut s,
+            c,
+            Playing {
+                cents: Some(42),
+                ..Default::default()
+            },
+        );
+        let old = root.join(format!("{prior}.nest"));
+        storage::save(&s.p, &old).unwrap();
+        let bytes = fs::read(&old).unwrap();
+        assert_eq!(&bytes[..8], b"TRACKN17");
+        let mut p = storage::open(&old).unwrap();
+        let original = read(&p);
+        let blank = p.add(Block::notes("Spare", name, BAR, vec![]));
+        assert_eq!(storage::required_version(&p), 18);
+        p.blocks.remove(&blank);
+        assert_eq!(storage::required_version(&p), 17);
+        let Kind::Notes { preset, .. } = &mut p.blocks.get_mut(&b).unwrap().kind else {
+            unreachable!()
+        };
+        *preset = name.into();
+        let sound = read(&p);
+        assert!(sound != original);
+        assert!(storage::save(&p, &old).is_err());
+        assert_eq!(bytes, fs::read(&old).unwrap());
+        let path = root.join(format!("{name}.nest"));
+        storage::save(&p, &path).unwrap();
+        let mut updated = fs::read(&path).unwrap();
+        assert_eq!(&updated[..8], b"TRACKN18");
+        assert!(sound == read(&storage::open(&path).unwrap()));
+        updated[..8].copy_from_slice(b"TRACKN17");
+        let mislabeled = root.join(format!("invalid-{name}.nest"));
+        fs::write(&mislabeled, updated).unwrap();
+        assert!(storage::open(&mislabeled).is_err());
+    }
+}
+
+#[test]
 fn portable_overrides_need_a_new_header_and_are_present_in_the_export() {
     let (s, c, _) = song("hammer-piano");
     let initial = read(&s.p);
