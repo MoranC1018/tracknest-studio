@@ -80,15 +80,14 @@ fn press(r: &mut Rig, name: &str, change: bool) -> Result<()> {
         &format!("{name} failed: {}", r.app.notice()),
     )
 }
-fn choose_instrument(r: &mut Rig, sound: &str) -> Result<()> {
+pub(crate) fn pick_sound(r: &mut Rig, sound: &str) -> Result<()> {
     press(r, "instrument-picker", false)?;
     for _ in 0..9 {
         let bounds = r.hit("instrument-list")?;
         let target = r.hit(&format!("sound-{sound}"))?.center();
         if bounds.shrink(3.).contains(target) {
             r.click(target);
-            settle(r)?;
-            break;
+            return settle(r);
         }
         r.wheel(
             bounds.center(),
@@ -102,6 +101,10 @@ fn choose_instrument(r: &mut Rig, sound: &str) -> Result<()> {
             r.frame(vec![]);
         }
     }
+    Err(format!("Instrument {sound} was outside the picker"))
+}
+fn choose_instrument(r: &mut Rig, sound: &str) -> Result<()> {
+    pick_sound(r, sound)?;
     press(r, "apply-sound", true)
 }
 /// The source remains available on a muted, independently editable track.

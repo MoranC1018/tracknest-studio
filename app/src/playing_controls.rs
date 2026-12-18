@@ -72,6 +72,37 @@ fn audition(r: &mut Rig, what: &str) -> Vec<[f32; 2]> {
     crate::device::rehearse(&p, RATE, 384).unwrap()
 }
 #[test]
+fn try_paired_strings_on_a_linked_pattern_before_applying_or_undoing() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let (mut r, block, a, b) = setup(w, h);
+        r.double(&format!("clip-{a}")).unwrap();
+        wait_for_ui(&mut r);
+        let before = r.app.session.p.blocks[&block].clone();
+        let preview = audition(&mut r, "try-melody");
+        let rev = r.app.session.rev;
+        crate::check::pick_sound(&mut r, "paired-strings").unwrap();
+        assert_eq!(r.app.sound, "paired-strings");
+        assert_eq!(r.app.session.rev, rev);
+        let after = audition(&mut r, "try-melody");
+        assert!(preview != after);
+        assert_eq!(r.app.session.p.blocks[&block], before);
+        press(&mut r, "apply-sound");
+        assert_eq!(r.app.session.p.uses(block), 2);
+        assert_eq!(r.app.session.p.clip(b).unwrap().block, block);
+        let now = &r.app.session.p.blocks[&block];
+        assert_eq!(now.notes_ref(), before.notes_ref());
+        assert!(matches!(&now.kind,Kind::Notes{preset,..} if preset=="paired-strings"));
+        assert!(audition(&mut r, "try-melody") == after);
+        if w > 1000. {
+            shot(&mut r, "Paired Strings");
+        }
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        wait_for_ui(&mut r);
+        assert_eq!(r.app.session.p.blocks[&block], before);
+    }
+}
+
+#[test]
 fn collapsed_hints_name_only_pinned_fields_and_distinguish_explicit_zero() {
     let (r, id, placement, _) = setup(980., 640.);
     let mut b = r.app.session.p.blocks[&id].clone();

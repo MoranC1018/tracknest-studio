@@ -484,7 +484,9 @@ impl Studio {
                     Kind::Notes { preset, .. } => {
                         ui.horizontal_wrapped(|ui| {
                             self.sounds(ui);
-                            if ui.button("Try melody").clicked() {
+                            let trial=ui.button("Try melody");
+                            self.mark("try-melody",trial.rect);
+                            if trial.clicked() {
                                 let mut audition = block.clone();
                                 if let Kind::Notes { preset, .. } = &mut audition.kind {
                                     preset.clone_from(&self.sound)
