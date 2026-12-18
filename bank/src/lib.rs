@@ -473,6 +473,7 @@ pub struct Voice {
     rng: u32,
     last_noise: f32,
     noise_band: f32,
+    ratio: f32,
     body: Option<Box<body::Body>>,
 }
 impl Voice {
@@ -483,11 +484,24 @@ impl Voice {
         sample_rate: u32,
         seed: u32,
     ) -> Option<Self> {
-        if !(8000..=384000).contains(&sample_rate) || midi > 127 {
+        Self::tuned(p, midi, velocity, sample_rate, seed, 0)
+    }
+    /// Pitch the vibrating body without speeding up the envelope or changing
+    /// the hit's random seed. Noise-only pieces change spectral colour.
+    pub fn tuned(
+        p: &'static Preset,
+        midi: u8,
+        velocity: f32,
+        sample_rate: u32,
+        seed: u32,
+        cents: i16,
+    ) -> Option<Self> {
+        if !(8000..=384000).contains(&sample_rate) || midi > 127 || !(-600..=600).contains(&cents) {
             return None;
         }
         let dt = (sample_rate as f32).recip();
-        let hz = 440.0 * 2f32.powf((midi as f32 - 69.) / 12.);
+        let ratio = 2f32.powf(f32::from(cents) / 1200.);
+        let hz = 440.0 * 2f32.powf((midi as f32 - 69.) / 12.) * ratio;
         let ratios = if matches!(p.mode, Mode::Bell) {
             [1., 2.01, 2.77, 4.14, 5.43]
         } else {
@@ -522,7 +536,8 @@ impl Voice {
             t: 0.,
             dt,
             velocity,
-            body: body::Body::new(p.mode, hz, dt, velocity, seed),
+            body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),
+            ratio,
             release_age: -1.,
             release_env: 0.,
             rng: seed | 1,
@@ -593,9 +608,14 @@ impl Voice {
         self.rng ^= self.rng >> 17;
         self.rng ^= self.rng << 5;
         let n = (self.rng as f32 / u32::MAX as f32) * 2. - 1.;
-        let hi = (n - self.last_noise) * 0.5;
+        let difference = (n - self.last_noise) * 0.5;
+        let hi = if self.ratio < 1. {
+            difference * self.ratio + n * (1. - self.ratio)
+        } else {
+            difference - (self.ratio - 1.) * (n + self.last_noise) * 0.25
+        };
         self.last_noise = n;
-        self.noise_band += (n - self.noise_band) * (self.dt * 8300.).min(0.9);
+        self.noise_band += (n - self.noise_band) * (self.dt * 8300. * self.ratio).min(0.9);
         let mid = n - self.noise_band;
         let fall = 1. / (1. + self.t * 105.);
         let f = match self.p.mode {
@@ -603,7 +623,7 @@ impl Voice {
             Mode::Tom => 104. + 96. * fall,
             _ => 175. + 44. * fall,
         };
-        self.phase[0] = (self.phase[0] + self.dt * f).fract();
+        self.phase[0] = (self.phase[0] + self.dt * f * self.ratio).fract();
         let tone = (TAU * self.phase[0]).sin();
         match self.p.mode {
             Mode::Kick => 0.9 * tone + 0.085 * fall * self.p.partials[1] * hi,

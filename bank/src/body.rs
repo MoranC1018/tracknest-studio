@@ -22,7 +22,14 @@ pub(super) struct Body {
     depth: f32,
 }
 impl Body {
-    pub(super) fn new(kind: Mode, hz: f32, dt: f32, v: f32, seed: u32) -> Option<Box<Self>> {
+    pub(super) fn new(
+        kind: Mode,
+        hz: f32,
+        dt: f32,
+        v: f32,
+        seed: u32,
+        tuning: f32,
+    ) -> Option<Box<Self>> {
         use Mode::*;
         if !matches!(
             kind,
@@ -168,7 +175,7 @@ impl Body {
             }
             Brush | Frame => {
                 let brush = matches!(kind, Brush);
-                let root = (if brush { 176. } else { 89. }) * (1. + drift * 0.029);
+                let root = (if brush { 176. } else { 89. }) * (1. + drift * 0.029) * tuning;
                 for (ratio, level, loss) in [
                     (1., 0.66, 6.),
                     (1.55, 0.38, 12.),
