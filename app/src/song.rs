@@ -407,6 +407,8 @@ pub(crate) struct ClassicVoice {
     gain: f32,
     length: usize,
     mode: ClassicMode,
+    tuning: f32,
+    previous_hat: f32,
 }
 #[derive(Clone, Copy)]
 enum ClassicMode {
@@ -420,6 +422,8 @@ impl ClassicVoice {
             hz,
             gain,
             length,
+            tuning: 1.,
+            previous_hat: 0.,
             mode: ClassicMode::Pitched { f, sound },
         }
     }
@@ -428,12 +432,18 @@ impl ClassicVoice {
             hz,
             gain,
             length: hz as usize / 2,
+            tuning: 1.,
+            previous_hat: 0.,
             mode: ClassicMode::Drum {
                 seed: 42,
                 prev: 0.,
                 kind,
             },
         }
+    }
+    pub(crate) fn tuned(mut self, cents: i16) -> Self {
+        self.tuning = 2_f32.powf(f32::from(cents) / 1200.);
+        self
     }
     pub(crate) fn sample(&mut self, i: usize) -> f32 {
         if i >= self.length {
@@ -443,7 +453,7 @@ impl ClassicVoice {
         match self.mode {
             ClassicMode::Pitched { f, sound } => {
                 let t = i as f32 / hz as f32;
-                let p = t * TAU * f;
+                let p = t * TAU * f * self.tuning;
                 let env = (t * 140.).min(1.) * ((n - i - 1) as f32 / (hz as f32 * 0.025)).min(1.);
                 let v = match sound {
                     0 => 0.56 * p.sin() + 0.36 * (p * 1.005).sin() + 0.08 * (2. * p).sin(),
@@ -467,11 +477,22 @@ impl ClassicVoice {
                 let sample = gain
                     * match kind {
                         0 => {
-                            (TAU * (47. * t + 2.6 * (1. - (-64. * t).exp()))).sin()
+                            (TAU * (47. * t + 2.6 * (1. - (-64. * t).exp())) * self.tuning).sin()
                                 * (-11. * t).exp()
                         }
-                        1 => (0.6 * noise + 0.38 * (TAU * t * 185.).sin()) * (-19. * t).exp(),
-                        _ => 0.26 * (noise - prev) * (-55. * t).exp(),
+                        1 => {
+                            (0.6 * noise + 0.38 * (TAU * t * 185. * self.tuning).sin())
+                                * (-19. * t).exp()
+                        }
+                        _ => {
+                            // A hat has no tonal oscillator. Tilt its existing noise
+                            // spectrum around neutral without shifting the envelope.
+                            let high = noise - prev;
+                            let shade =
+                                high + (self.tuning - 1.) * 0.5 * (high - self.previous_hat);
+                            self.previous_hat = high;
+                            0.26 * shade * (-55. * t).exp()
+                        }
                     };
                 self.mode = ClassicMode::Drum {
                     seed,

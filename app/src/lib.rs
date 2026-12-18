@@ -20,6 +20,7 @@ mod instrument;
 pub mod media;
 pub mod midi;
 pub mod noise;
+mod playing;
 pub mod project;
 pub mod punch;
 #[cfg(test)]

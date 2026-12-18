@@ -47,6 +47,34 @@ fn route(spread_ms: i16) -> Project {
 }
 
 #[test]
+fn pitch_and_colour_can_change_on_one_string_of_a_stereo_instrument() {
+    let mut p = route(0);
+    let dry = render(&p);
+    let block = p.blocks.values_mut().next().unwrap();
+    let settings = &mut block.notes_mut().unwrap()[1].playing;
+    settings.cents = Some(500);
+    settings.tone_db = Some(8);
+    let heard = render(&p);
+    assert!(heard.iter().zip(&dry).all(|(a, b)| a[1] == b[1]));
+    let count = heard[..12000]
+        .windows(2)
+        .filter(|s| s[0][0] <= 0. && s[1][0] > 0.)
+        .count();
+    assert!(
+        (86..=88).contains(&count),
+        "{count} cycles in a quarter second"
+    );
+    let dir = scratch::dir("tuned-string");
+    let path = dir.join("Chord.nest");
+    storage::save(&p, &path).unwrap();
+    assert!(render(&storage::open(&path).unwrap()) == heard);
+    let playing = &mut p.tracks[0].clips[0].playing;
+    playing.cents = Some(0);
+    playing.tone_db = Some(0);
+    assert!(render(&p) == dry);
+}
+
+#[test]
 fn native_key_reads_exact_frames_including_silence_and_independent_attacks() {
     let mut data = vec![[0.; 2]; 33280];
     data[7][0] = 0.75;

@@ -1,4 +1,5 @@
 //! Persistent musical identities are independent of track order and file paths.
+pub use crate::playing::Playing;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -26,6 +27,8 @@ pub struct Note {
     pub len: u64,
     pub velocity: f32,
     pub performance: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Playing::empty")]
+    pub playing: Playing,
 }
 impl Note {
     pub fn new(key: u8, at: u64, len: u64) -> Self {
@@ -36,6 +39,7 @@ impl Note {
             len,
             velocity: 0.8,
             performance: None,
+            playing: Playing::default(),
         }
     }
 }
@@ -121,6 +125,8 @@ pub struct Placement {
     pub mute: bool,
     pub fade_in: u32,
     pub fade_out: u32,
+    #[serde(default, skip_serializing_if = "Playing::empty")]
+    pub playing: Playing,
     /// Absolute frame locks keyed by the child placement path. Root audio uses the empty string.
     #[serde(default)]
     pub locks: BTreeMap<String, u64>,
@@ -155,6 +161,7 @@ impl Placement {
             mute: false,
             fade_in: 0,
             fade_out: 0,
+            playing: Playing::default(),
             locks: BTreeMap::new(),
         }
     }
@@ -166,6 +173,8 @@ pub enum Kind {
         preset: String,
         #[serde(default, skip_serializing_if = "crate::instrument::straight")]
         strum_ms: i16,
+        #[serde(default, skip_serializing_if = "Playing::empty")]
+        playing: Playing,
         notes: Vec<Note>,
         source: Option<String>,
     },
@@ -214,6 +223,7 @@ impl Block {
             kind: Kind::Notes {
                 preset: preset.into(),
                 strum_ms: 0,
+                playing: Playing::default(),
                 notes,
                 source: None,
             },
@@ -659,8 +669,12 @@ impl Project {
                     notes,
                     preset,
                     strum_ms,
+                    playing,
                     ..
                 } => {
+                    if !playing.valid() {
+                        return Err("Invalid pattern performance settings".into());
+                    }
                     if !(-120..=120).contains(strum_ms) {
                         return Err("Chord spread must be between -120 and 120 ms.".into());
                     }
@@ -682,6 +696,9 @@ impl Project {
                     }
                     for n in notes {
                         check(n.id)?;
+                        if !n.playing.valid() {
+                            return Err("Invalid note performance settings".into());
+                        }
                         if n.key > 127
                             || n.len == 0
                             || n.at.saturating_add(n.len) > b.length
@@ -740,6 +757,11 @@ impl Project {
                     .get(&c.block)
                     .ok_or("Missing block definition")?;
                 let limit = b.audio_frames(self).unwrap_or(b.length);
+                if !c.playing.valid()
+                    || (!c.playing.empty() && !matches!(b.kind, Kind::Notes { .. }))
+                {
+                    return Err("Invalid clip performance settings".into());
+                }
                 if c.at > END
                     || c.offset >= limit
                     || c.span == Some(0)

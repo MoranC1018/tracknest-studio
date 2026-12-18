@@ -188,10 +188,11 @@ pub(crate) struct Voice {
     length: u64,
 }
 impl Voice {
-    pub(crate) fn new(map: &Instrument, p: &Project, n: &Note) -> Result<Self> {
+    pub(crate) fn new(map: &Instrument, p: &Project, n: &Note, cents: i16) -> Result<Self> {
         let (root, hash) = map.nearest(n.key);
         let a = &p.media[hash];
-        let step = (a.rate as f64 / RATE as f64) * 2.0_f64.powf((n.key as f64 - root as f64) / 12.);
+        let step = (a.rate as f64 / RATE as f64)
+            * 2.0_f64.powf((n.key as f64 - root as f64) / 12. + f64::from(cents) / 1200.);
         let length = (a.frames as f64 / step).ceil() as u64;
         // Quiet gestures have a softer pick. Keep strong attacks open.
         let cutoff = 850. + 16000. * n.velocity * n.velocity;

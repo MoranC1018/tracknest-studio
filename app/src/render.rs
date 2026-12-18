@@ -258,6 +258,7 @@ struct Event {
     off: u64,
     until: u64,
     sound: Sound,
+    touch: Option<crate::playing::Shape>,
     env: Arc<[Envelope]>,
     // Mono sources use equal-power positioning. The stereo bus is invariant
     // when another clip changes format, mute or pan.
@@ -288,6 +289,9 @@ impl Event {
                 step,
             } => processor.read(reader, *from + age as f64 * *step, *until)?,
         };
+        if let Some(touch) = &mut self.touch {
+            out = touch.frame(out);
+        }
         for e in self.env.iter().rev() {
             out = e.apply(frame, out)
         }
@@ -810,6 +814,7 @@ impl Plan<'_> {
                         .filter(|(id, _)| *id == c.id && path.is_empty())
                         .map_or(end, |(_, at)| at.min(end)),
                     sound,
+                    touch: None,
                     mono_pan,
                     env,
                 })
@@ -818,6 +823,7 @@ impl Plan<'_> {
                 preset: id,
                 notes,
                 strum_ms,
+                playing,
                 ..
             } => {
                 let instrument = preset(id);
@@ -837,12 +843,14 @@ impl Plan<'_> {
                         0
                     };
                     let pos = pos + delay.min((release - pos) / 2);
+                    let touch = c.playing.over(n.playing).over(*playing);
+                    let cents = touch.cents.unwrap_or_default();
                     let (sound, until) = if let Some(map) = sampled {
-                        let voice = crate::instrument::Voice::new(map, p, n)?;
+                        let voice = crate::instrument::Voice::new(map, p, n, cents)?;
                         let until = pos + voice.duration(release - pos);
                         (Sound::Sample(Box::new(voice)), until)
                     } else if let Some(inst) = instrument {
-                        let voice = Voice::new(
+                        let voice = Voice::tuned(
                             inst,
                             n.key,
                             n.velocity,
@@ -850,6 +858,7 @@ impl Plan<'_> {
                             (pos as u32)
                                 .wrapping_add(n.key as u32 * 197)
                                 .wrapping_add(1),
+                            cents,
                         )
                         .ok_or("Unable to start voice")?;
                         (Sound::Synth(voice), release + RATE as u64 * 4)
@@ -868,17 +877,20 @@ impl Plan<'_> {
                             release
                         };
                         (
-                            Sound::Classic(if kind == 4 {
-                                crate::song::ClassicVoice::drum(RATE, n.key, n.velocity)
-                            } else {
-                                crate::song::ClassicVoice::pitched(
-                                    RATE,
-                                    n.key,
-                                    kind,
-                                    n.velocity,
-                                    (stop - pos).min(RATE as u64 * 8) as usize,
-                                )
-                            }),
+                            Sound::Classic(
+                                (if kind == 4 {
+                                    crate::song::ClassicVoice::drum(RATE, n.key, n.velocity)
+                                } else {
+                                    crate::song::ClassicVoice::pitched(
+                                        RATE,
+                                        n.key,
+                                        kind,
+                                        n.velocity,
+                                        (stop - pos).min(RATE as u64 * 8) as usize,
+                                    )
+                                })
+                                .tuned(cents),
+                            ),
                             stop,
                         )
                     };
@@ -891,6 +903,7 @@ impl Plan<'_> {
                         off: release,
                         until,
                         sound,
+                        touch: crate::playing::Shape::new(touch),
                         mono_pan,
                         env: env.clone(),
                     })
