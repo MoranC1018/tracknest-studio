@@ -608,6 +608,13 @@ impl Preset {
             Mode::Air | Mode::Saw | Mode::Upright | Mode::Wash | Mode::Live | Mode::Loose
         )
     }
+    /// The pieces with a second contact, shell or room response.
+    pub fn has_drum_body(&self) -> bool {
+        matches!(
+            self.mode,
+            Mode::Stage | Mode::Rim | Mode::Live | Mode::Wash | Mode::Loose
+        )
+    }
     pub fn legato(&self) -> bool {
         matches!(self.mode, Mode::Air | Mode::Picked)
     }
@@ -634,6 +641,15 @@ impl Preset {
                 | Mode::Frame
         )
     }
+}
+
+/// Physical adjustments for one note. The default leaves every model unchanged.
+/// Both percentages are retained when auditioning a different instrument.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Voicing {
+    pub cents: i16,
+    pub octave_ring: i16,
+    pub drum_body: i16,
 }
 
 #[derive(Clone)]
@@ -694,9 +710,41 @@ impl Voice {
         cents: i16,
         ring_percent: i16,
     ) -> Option<Self> {
-        if !(0..=100).contains(&ring_percent) {
+        Self::voiced(
+            p,
+            midi,
+            velocity,
+            sample_rate,
+            seed,
+            Voicing {
+                cents,
+                octave_ring: ring_percent,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn voiced(
+        p: &'static Preset,
+        midi: u8,
+        velocity: f32,
+        sample_rate: u32,
+        seed: u32,
+        voicing: Voicing,
+    ) -> Option<Self> {
+        let Voicing {
+            cents,
+            octave_ring: ring_percent,
+            drum_body,
+        } = voicing;
+        if !(0..=100).contains(&ring_percent) || !(0..=100).contains(&drum_body) {
             return None;
         }
+        let weight = if p.has_drum_body() {
+            f32::from(drum_body) / 100.
+        } else {
+            0.
+        };
         let ring = if matches!(p.mode, Mode::Upright) {
             f32::from(ring_percent) / 100.
         } else {
@@ -744,15 +792,22 @@ impl Voice {
                 // Shorter vibrating lengths reach the bridge sooner.
                 p.attack * (147. / hz).clamp(0.39, 1.)
             } else {
-                p.attack + ring * 0.0058
+                p.attack
+                    + ring * 0.0058
+                    + match p.mode {
+                        Mode::Wash => -0.034 * weight,
+                        Mode::Live => 0.0045 * weight,
+                        Mode::Stage => 0.0016 * weight,
+                        _ => 0.,
+                    }
             },
             dt,
             velocity,
-            layer: colour::Layer::new(p.mode, hz, dt, velocity, seed, ratio, ring),
+            layer: colour::Layer::new(p.mode, hz, dt, velocity, seed, ratio, ring + weight),
             release_time: p.release + 0.46 * ring,
             legato: None,
             body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),
-            hit: struck::Hit::new(p.mode, dt, velocity, seed, ratio),
+            hit: struck::Hit::new(p.mode, dt, velocity, seed, ratio, weight),
             ratio,
             release_age: -1.,
             release_env: 0.,

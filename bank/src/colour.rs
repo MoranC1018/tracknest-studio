@@ -23,16 +23,16 @@ impl Layer {
         v: f32,
         seed: u32,
         tuning: f32,
-        ring: f32,
+        response: f32,
     ) -> Option<Box<Self>> {
         let voice = match mode {
             Mode::Air => Self::Air(Wind::new(hz, dt, v, seed)),
-            Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed, ring)),
+            Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed, response)),
             Mode::Saw => Self::Strings(Resonance::saw(hz, dt, v, seed)),
-            Mode::Wash => Self::Clap(Box::new(Wash::new(dt, v, seed, tuning))),
-            Mode::Live | Mode::Loose => {
-                Self::Kit(Box::new(live::Kit::new(mode, dt, v, seed, tuning)))
-            }
+            Mode::Wash => Self::Clap(Box::new(Wash::new(dt, v, seed, tuning, response))),
+            Mode::Live | Mode::Loose => Self::Kit(Box::new(live::Kit::new(
+                mode, dt, v, seed, tuning, response,
+            ))),
             Mode::Picked => Self::Electric(live::Electric::new(hz, dt, v, seed)),
             _ => return None,
         };
@@ -302,16 +302,73 @@ pub(super) struct Wash {
     seed: u32,
     dt: f32,
     time: f32,
+    body: f32,
+    cup: Option<Cup>,
+}
+
+// Brief, pitched reflections when cupped hands close. The small air pocket
+// opens into a lower, fluttering resonance before the diffuse room takes over.
+#[derive(Clone)]
+struct Cup {
+    rate: f32,
+    phase: f32,
+    tremolo: f32,
+    palm: Band,
+    room: Band,
+    slap: Band,
+    seed: u32,
+    level: f32,
+}
+impl Cup {
+    fn next(&mut self, t: f32) -> f32 {
+        if t > 0.19 {
+            return 0.;
+        }
+        // A broad slap followed by the two cavities formed as the hands
+        // meet. The palm modes are short enough to hear as one attack.
+        let contact = if t < 0.075 {
+            let noise = random(&mut self.seed);
+            let smack = ((t - 0.004) / 0.009).clamp(0., 1.) * ((0.027 - t) / 0.012).clamp(0., 1.);
+            let edge = (1. - ((t - 0.018) / 0.029).clamp(0., 1.)).powi(2);
+            self.palm.next(noise) * smack + self.slap.next(noise) * edge
+        } else {
+            0.
+        };
+        let shift = ((t - 0.038) / 0.002).clamp(0., 1.);
+        let spread = (t * 11.).min(1.);
+        self.tremolo += self.rate * 16.;
+        let hz =
+            1310. - shift * 615. + (26. + spread * 34. + 12. * shift) * (self.tremolo * TAU).sin();
+        self.phase = (self.phase + hz * self.rate).fract();
+        let envelope = ((t - 0.022) / 0.007).clamp(0., 1.)
+            * (1. - ((t - 0.065) / 0.085).clamp(0., 1.))
+            * (0.46 + 0.54 * shift);
+        let (s, c) = (self.phase * TAU).sin_cos();
+        let harmonic = ((0.46 - 2. * hz * self.rate) * 12.).clamp(0., 1.);
+        self.level * (contact + envelope * (s + 0.98 * harmonic * s * c))
+    }
 }
 impl Wash {
-    fn new(dt: f32, v: f32, mut seed: u32, tuning: f32) -> Self {
+    fn new(dt: f32, v: f32, mut seed: u32, tuning: f32, body: f32) -> Self {
         let bands = std::array::from_fn(|_| {
             let shift = tuning * (1. + 0.045 * random(&mut seed));
             [
-                Band::new(680. * shift, 5.4, 0.133, 0., dt),
-                Band::new(1270. * shift, 4.2, 0.078, 0., dt),
+                Band::new(
+                    (680. + 25. * body) * shift,
+                    5.4 + 3.35 * body,
+                    0.133 + 0.012 * body,
+                    0.,
+                    dt,
+                ),
+                Band::new(
+                    (1270. - 42. * body) * shift,
+                    4.2 + 0.9 * body,
+                    0.078 + 0.045 * body,
+                    0.,
+                    dt,
+                ),
                 Band::new(2300. * shift, 3.5, 0.060 * v, 0., dt),
-                Band::new(4700. * shift, 2.1, 0.058 * v * v, 0., dt),
+                Band::new(4700. * shift, 2.1, (0.058 - 0.042 * body) * v * v, 0., dt),
             ]
         });
         Self {
@@ -319,6 +376,17 @@ impl Wash {
             seed,
             dt,
             time: 0.,
+            body,
+            cup: (body > 0.).then(|| Cup {
+                rate: dt * tuning,
+                phase: 0.,
+                tremolo: 0.46 + 0.06 * random(&mut seed),
+                palm: Band::new(540. * tuning, 4.5, 0.48, 0., dt),
+                room: Band::new(274. * tuning, 4.2, 0.20, 2.5, dt),
+                slap: Band::new(2870. * tuning, 2.45, 0.42, 0., dt),
+                seed: seed.rotate_right(11),
+                level: body * (0.150 + 0.152 * v),
+            }),
         }
     }
     fn frame(&mut self) -> [f32; 2] {
@@ -328,8 +396,25 @@ impl Wash {
             let x = random(&mut self.seed);
             bands.iter_mut().map(|b| b.next(x)).sum::<f32>()
         });
-        let distance = ((t - 0.04) * 8.).clamp(0., 1.);
-        let env = (-((t - 0.30).max(0.)) * 17.).exp();
-        [l, r].map(|wet| ((1. - 0.62 * distance) * direct + (0.19 + 0.76 * distance) * wet) * env)
+        let distance = ((t - 0.04 - self.body * 0.046) * (8. - 0.9 * self.body)).clamp(0., 1.);
+        // Open into a diffuse, gradually decaying room instead of a
+        // plateau with a sharp gate. Keep the neutral envelope exact.
+        let env = (-((t - (0.30 - 0.035 * self.body)).max(0.)) * (17. - 6.6 * self.body)).exp();
+        let direct = if let Some(cup) = &mut self.cup {
+            let release = ((t - 0.059) * 12.).clamp(0., 1.);
+            let contact = (1. - t / 0.031).clamp(0., 1.);
+            let noise = 1. - self.body * (1. - release) * (0.68 - 0.27 * contact);
+            let tail = cup.room.next(random(&mut cup.seed)) * self.body;
+            direct * noise * (1. - 0.32 * self.body * distance)
+                + cup.next(t)
+                + tail * distance * 0.31
+        } else {
+            direct
+        };
+        [l, r].map(|wet| {
+            ((1. - 0.62 * distance) * direct
+                + (0.19 - 0.073 * self.body + (0.76 + 0.18 * self.body) * distance) * wet)
+                * env
+        })
     }
 }

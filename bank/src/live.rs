@@ -13,13 +13,17 @@ pub(super) struct Kit {
     spread: f32,
 }
 impl Kit {
-    pub(super) fn new(mode: Mode, dt: f32, v: f32, mut seed: u32, tuning: f32) -> Self {
+    pub(super) fn new(mode: Mode, dt: f32, v: f32, mut seed: u32, tuning: f32, body: f32) -> Self {
         let mut ring = Vec::with_capacity(26);
         let mut centre = Vec::with_capacity(6);
         let snare = matches!(mode, Mode::Live);
         let force = v * v;
         let colour = tuning * (0.67 + 0.37 * v);
         let shape = |hz: f32, q, level, loss| Band::new(hz * colour, q, level, loss, dt);
+        // A lighter stick leaves a broader wash on an open cymbal. Let its
+        // upper edge ring separately on each side and keep the bell central.
+        let loose = if snare { 0. } else { body };
+        let edge = |hz: f32, q, level, loss| Band::new(hz * tuning, q, level, loss, dt);
         let mut add = |hz: f32, amp: f32, decay: f32| {
             let f = hz * tuning * (1. + random(&mut seed) * 0.006);
             let phase = random(&mut seed) * 0.56;
@@ -29,24 +33,45 @@ impl Kit {
         };
         // The upper head and shell live considerably longer than the
         // stick. Both bleed into the room. Only the side bands decorrelate.
-        let wash = ((v - 0.77) * 5.).clamp(0., 1.);
+        let wash = ((v - 0.77) * 5.).clamp(0., 1.).max(loose * 0.57);
         if snare {
-            add(170., 0.55, 5.6);
-            add(175., 0.34, 18.);
+            // A deep shell couples a lower head to the batter. The
+            // short-lived stick modes die away before the wire sound.
+            add(170., 0.55 - 0.01 * body, 5.6 + 0.39 * body);
+            add(175., 0.34 + 0.26 * body, 18. + 21. * body);
             add(215., 0.15, 9.);
-            add(329., 0.11, 14.);
-            add(414., 0.128, 9.);
+            add(329., 0.11 - 0.025 * body, 14. - 7. * body);
+            add(414., 0.128 - 0.05 * body, 9. - 2. * body);
             add(590., 0.056, 17.);
             add(866., 0.078 * force, 21.);
             add(1510., 0.10 * force, 44.);
             add(2700., 0.13 * force, 90.);
+            if body > 0. {
+                add(134., 0.18 * body, 7.2);
+                add(154., 0.134 * body, 5.);
+                add(192., 0.082 * body, 5.);
+                add(199., 0.22 * body, 82.);
+                add(434., 1.85 * force * body, 172.);
+                add(785., 1.61 * force * body, 205.);
+                add(971., 0.31 * force * body, 130.);
+            }
             centre.extend([
-                shape(590., 1.28, 0.122, 8.),
-                shape(1110., 2.7, 0.132, 9.6),
+                shape(590., 1.28, 0.122 + 0.015 * body, 8. - 1.55 * body),
+                shape(1110., 2.7, 0.132 - 0.027 * body, 9.6),
                 shape(2090., 1.65, 0.064 + 0.058 * force, 10.),
-                shape(4460., 1.35, 0.058 + 0.138 * force, 8.),
-                shape(8800., 1.3, 0.12 * force, 14.),
-                shape(2400., 1.3, 0.30 * force, 126.),
+                shape(
+                    4460. + 1090. * body,
+                    1.35 + body,
+                    0.058 + (0.138 + 0.054 * body) * force,
+                    8. - 1.4 * body,
+                ),
+                shape(8800., 1.3, (0.12 - 0.05 * body) * force, 14.),
+                shape(
+                    2400. - 1610. * body,
+                    1.3,
+                    (0.30 + 0.46 * body) * force,
+                    126.,
+                ),
             ]);
         } else {
             // The shells couple around a few modal clusters and scatter
@@ -59,17 +84,29 @@ impl Kit {
                 (8640., 0.046),
             ] {
                 for ratio in [0.962, 0.981, 1., 1.028, 1.051] {
-                    add(centre_hz * ratio, level * (0.72 + force), 29. - 22. * wash);
+                    add(
+                        centre_hz * ratio,
+                        level * (0.72 + force) * (1. - 0.42 * loose),
+                        29. - 22. * wash,
+                    );
                 }
             }
             centre.extend([
                 shape(1420., 2.1, 0.05, 18. - 12. * wash),
-                shape(3600., 5.2, 0.20, 16. - 11. * wash),
+                shape(3600., 5.2, 0.20 - 0.105 * loose, 16. - 11. * wash),
                 shape(5570., 3.2, 0.10 + 0.08 * v, 20. - 14. * wash),
                 shape(6810., 4.1, 0.12 + 0.09 * v, 26. - 20. * wash),
                 shape(9820., 2.4, 0.19 * force, 29. - 22. * wash),
                 shape(12100., 2.5, 0.30 * force, 94.),
             ]);
+            if loose > 0. {
+                centre.extend([
+                    edge(326., 16., 0.214 * loose, 16.),
+                    edge(902., 4., 0.11 * loose, 23.),
+                    edge(203., 5., 0.076 * loose, 22.),
+                    edge(4900., 8.7, 0.09 * loose, 20.),
+                ]);
+            }
         }
         let room = std::array::from_fn(|_| {
             let drift = 1. + 0.05 * random(&mut seed);
@@ -77,14 +114,28 @@ impl Kit {
                 vec![
                     shape(401. * drift, 3.6, 0.055, 5.8),
                     shape(1230. * drift, 1.8, 0.056, 6.),
-                    shape(4220. * drift, 1.5, 0.062 * force, 7.6),
+                    shape(
+                        (4220. + 870. * body) * drift,
+                        1.5,
+                        (0.062 + 0.058 * body) * force,
+                        7.6,
+                    ),
                 ]
             } else {
-                vec![
-                    shape(3440. * drift, 3.9, 0.18, 15. - 11. * wash),
-                    shape(5960. * drift, 2.8, 0.26, 18. - 13. * wash),
+                let mut sides = vec![
+                    shape(3440. * drift, 3.9, 0.18 - 0.12 * loose, 15. - 11. * wash),
+                    shape(5960. * drift, 2.8, 0.26 - 0.12 * loose, 18. - 13. * wash),
                     shape(9470. * drift, 1.9, 0.28 * force, 17. - 12. * wash),
-                ]
+                ];
+                if loose > 0. {
+                    sides.extend([
+                        edge(3610. * drift, 21., 0.144 * loose, 15. - 8. * wash),
+                        edge(5860. * drift, 11., 0.15 * loose, 16. - 12. * wash),
+                        edge(9050. * drift, 14., 0.266 * loose, 16. - 12. * wash),
+                        edge(11500. * drift, 5., 0.074 * loose, 12. - 9. * wash),
+                    ]);
+                }
+                sides
             }
         });
         Self {
@@ -94,7 +145,7 @@ impl Kit {
             seed,
             age: 0.,
             dt,
-            spread: if snare { 0.14 } else { 1.14 },
+            spread: if snare { 0.14 } else { 1.14 + loose * 0.21 },
         }
     }
     pub(super) fn frame(&mut self) -> [f32; 2] {
