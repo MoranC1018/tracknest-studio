@@ -30,6 +30,9 @@ impl Routing {
     }
 }
 impl Project {
+    pub(crate) fn buses_mut(&mut self) -> &mut [Bus] {
+        &mut self.routing.buses
+    }
     pub fn buses(&self) -> &[Bus] {
         &self.routing.buses
     }

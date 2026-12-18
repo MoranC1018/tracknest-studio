@@ -105,6 +105,17 @@ impl Saved {
     pub(crate) fn maximum_bytes(&self) -> usize {
         512 + 6 * self.name.len() + self.anchors.len() * 640 + self.action.picks.len() * 128
     }
+    /// Move the stored choices and checks together. Rebuilding from the
+    /// current clips could silently revive an invalid draft.
+    pub(crate) fn shift(&mut self, frames: u64) {
+        for a in &mut self.anchors {
+            a.frame += frames;
+        }
+        for pick in &mut self.action.picks {
+            pick.from += frames;
+            pick.to += frames;
+        }
+    }
     fn capture(p: &Project, id: Id, name: String, action: Comp) -> Result<Self> {
         action.check(p)?;
         let anchors = action

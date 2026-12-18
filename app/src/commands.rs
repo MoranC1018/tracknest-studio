@@ -19,6 +19,11 @@ pub enum Command {
         bpm: u32,
     },
     RemoveTempo(u64),
+    /// Move the whole song forward explicitly, including all absolute
+    /// starts. Preserve the original first tempo at the end of the intro.
+    OpeningBars {
+        bars: u64,
+    },
     Key {
         tonic: u8,
         minor: bool,
@@ -316,6 +321,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
             }
             Ok(0)
         }
+        OpeningBars { bars } => crate::opening::insert(p, bars),
         RemoveTempo(at) => {
             if at == 0 {
                 return Err("The initial tempo is required".into());
@@ -518,6 +524,7 @@ fn execute(p: &mut Project, cmd: Command, depth: u8) -> Result<Id> {
                         Region(_)
                             | Tempo { .. }
                             | RemoveTempo(_)
+                            | OpeningBars { .. }
                             | Comp(_)
                             | CompDraft(_)
                             | ClipEdge(crate::edges::Edit {
