@@ -47,6 +47,26 @@ fn route(spread_ms: i16) -> Project {
 }
 
 #[test]
+fn native_key_reads_exact_frames_including_silence_and_independent_attacks() {
+    let mut data = vec![[0.; 2]; 33280];
+    data[7][0] = 0.75;
+    data[16385][1] = -0.55;
+    data[32811] = [0.8, -0.3];
+    let a = Asset::pcm(data.clone(), RATE, 2).unwrap();
+    let mut source = SampleReader::new(&a, 1.).unwrap();
+    for frame in [6, 7, 8, 16384, 16385, 16386, 32811, 9, 32810, 0] {
+        assert_eq!(
+            source.read(frame).unwrap(),
+            data[frame as usize],
+            "native frame {frame}"
+        );
+    }
+    let mut pitched = SampleReader::new(&a, 0.5).unwrap();
+    assert!(pitched.read(13).unwrap()[0].abs() > 0.2);
+    assert_eq!(pitched.read(13).unwrap()[1], 0.);
+}
+
+#[test]
 fn stereo_samples_strum_in_pitch_order_and_round_trip_without_source_files() {
     let p = route(30);
     let frames = render(&p);

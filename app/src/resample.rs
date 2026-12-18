@@ -86,28 +86,32 @@ impl Head {
 #[derive(Clone)]
 pub(crate) struct SampleReader {
     head: Head,
-    processor: Processor,
-    filter: &'static Bank,
+    transpose: Option<(Processor, &'static Bank)>,
     range: Range<u64>,
     step: f64,
 }
 impl SampleReader {
     pub(crate) fn new(a: &Asset, step: f64) -> Result<Self> {
+        // At the recorded rate and pitch, every read is already on an
+        // integer sample. Avoid the taps (and their round-off in silence).
+        let transpose = if step == 1. {
+            None
+        } else {
+            Some((Arc::new(Route::default()).processor(a)?, bank(step)))
+        };
         Ok(Self {
             head: Head::new(a)?,
-            processor: Arc::new(Route::default()).processor(a)?,
-            filter: bank(step),
+            transpose,
             range: 0..a.frames,
             step,
         })
     }
     pub(crate) fn read(&mut self, frame: u64) -> Result<Pair> {
-        self.head.sample(
-            &self.processor,
-            self.filter,
-            &self.range,
-            frame as f64 * self.step,
-        )
+        let Some((processor, filter)) = &self.transpose else {
+            return self.head.reader.get(frame.min(self.range.end - 1));
+        };
+        self.head
+            .sample(processor, filter, &self.range, frame as f64 * self.step)
     }
 }
 fn smooth(x: f64) -> f64 {
