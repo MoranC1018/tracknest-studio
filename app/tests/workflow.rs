@@ -275,18 +275,29 @@ fn popup_above_the_piano_never_paints_a_note() {
     r.press("instrument-picker").unwrap();
     r.frame(vec![]);
     let cell = r.hit("piano").unwrap();
-    let item = r
+    // egui lays out every row, including those beyond the scroll clip.
+    // Only a visible menu item can exercise the overlay above the piano.
+    let overlap = r.hit("instrument-list").unwrap().shrink(3.).intersect(cell);
+    let (key, item) = r
         .app
         .hits
         .iter()
-        .find(|(k, area)| k.starts_with("sound-") && cell.contains(area.center()))
-        .map(|(_, r)| r.center())
+        .find(|(k, area)| {
+            k.starts_with("sound-")
+                && k.as_str() != "sound-soft-keys"
+                && overlap.contains(area.center())
+        })
+        .map(|(k, r)| (k.clone(), r.center()))
         .expect("Need one popup item over the grid");
     r.click(item);
     assert!(
         r.app.session.p.blocks[&id].notes_ref().is_empty(),
         "Choosing an instrument inserted a hidden note"
     );
+    r.press("apply-sound").unwrap();
+    let block = &r.app.session.p.blocks[&id];
+    assert!(matches!(&block.kind, Kind::Notes {preset, ..} if key == format!("sound-{preset}")));
+    assert!(block.notes_ref().is_empty());
 }
 
 #[test]
