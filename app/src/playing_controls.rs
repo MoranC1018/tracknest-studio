@@ -91,7 +91,7 @@ fn try_paired_strings_on_a_linked_pattern_before_applying_or_undoing() {
         assert_eq!(r.app.session.p.clip(b).unwrap().block, block);
         let now = &r.app.session.p.blocks[&block];
         assert_eq!(now.notes_ref(), before.notes_ref());
-        assert!(matches!(&now.kind,Kind::Notes{preset,..} if preset=="paired-strings"));
+        assert!(matches!(&now.kind, Kind::Notes { preset, .. } if preset == "paired-strings"));
         assert!(audition(&mut r, "try-melody") == after);
         if w > 1000. {
             shot(&mut r, "Paired Strings");

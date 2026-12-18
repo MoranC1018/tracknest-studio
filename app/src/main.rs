@@ -12,6 +12,7 @@ use std::{
 };
 use tracknest::brand;
 use tracknest::{check, studio};
+
 #[cfg(windows)]
 fn configure_taskbar() {
     // The Shell otherwise infers identity from the executable path. Keep
@@ -24,7 +25,7 @@ fn configure_taskbar() {
 
 #[cfg(windows)]
 #[test]
-fn windows_reports_the_same_project_identity_in_every_build_folder() {
+fn windows_reports_the_configured_project_identity() {
     configure_taskbar();
     assert_eq!(
         winsafe::GetCurrentProcessExplicitAppUserModelID().as_deref(),

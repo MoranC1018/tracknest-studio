@@ -1,4 +1,4 @@
-//! Shared effects for song tracks, nested channels and buses.
+//! Channel inserts and shared effects for song tracks, nested channels and buses.
 use super::ui::*;
 use super::*;
 use crate::effects::{Order, Sync};
@@ -52,11 +52,12 @@ impl Studio {
         let before = *fx;
         card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.push_id(("chorus",id), |ui| ui.horizontal_wrapped(|ui| {
+            ui.push_id(("chorus", id), |ui| ui.horizontal_wrapped(|ui| {
                 let enabled = ui.checkbox(&mut fx.on, "Chorus");
                 self.mark("chorus-enable", enabled.rect);
                 enabled.on_hover_text("Compare with the dry channel. Bypassing keeps your settings.");
-                ui.add_sized([130.,22.], egui::Label::new(egui::RichText::new(&name).color(LILAC).strong()).truncate())
+                let title = egui::RichText::new(&name).color(LILAC).strong();
+                ui.add_sized([130., 22.], egui::Label::new(title).truncate())
                     .on_hover_text(&name);
                 ui.separator();
                 let rate = ui.add(DragValue::new(&mut fx.rate_hz).range(0.01..=2.)
