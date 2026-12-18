@@ -161,6 +161,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 
 | Control | Shortcut | Try this |
 | --- | --- | --- |
+| [Picked Bass](Guide.md#shape-an-instrumental-part) | Try melody | Join two different pitches for a short slide. |
 | [Bright Upright](Guide.md#shape-an-instrumental-part) | Try melody | Compare a light chord with a hard strike. |
 | [Air Lead](Guide.md#shape-an-instrumental-part) | Try melody | Touch two solo notes to hear a glide. |
 | [Unison Saw](Guide.md#shape-an-instrumental-part) | Try melody | Hold a low note and vary its brightness with velocity. |
@@ -179,6 +180,8 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [New hits / Late / Apply to beat](Guide.md#draw-a-beat-and-vary-the-ending) | — | Give the hats a slight delay without moving the kick. |
 | [+ Bar / Repeat bar / Trim last](Guide.md#draw-a-beat-and-vary-the-ending) | — | Make a final variation of a repeated drum pattern. |
 | [Drum sounds / Use Punch Kick / Use Wire Snare / Use Air Clap / Use Pedal Hat](Guide.md#change-the-sound-of-a-drum) | Ctrl+Z to undo | Replace a drum without redrawing its hits. |
+| [Use Stage Kick / Use Live Snare](Guide.md#change-the-sound-of-a-drum) | Ctrl+Z to undo | Give a beat a deeper kick and a ringing snare. |
+| [Use Loose Hat / Use Rim Click](Guide.md#change-the-sound-of-a-drum) | Ctrl+Z to undo | Open a hat with velocity, then play a short wooden response. |
 | [Beat grid / Back to tracks](Guide.md#draw-a-beat-and-vary-the-ending) | — | Switch from steps to the individual drum placements. |
 
 ## Waveform and channels

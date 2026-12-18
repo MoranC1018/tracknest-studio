@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In **Create**, connect bass notes with **Picked Bass**. In **Beat grid > Drum sounds**, try **Stage Kick**, **Live Snare**, **Loose Hat** and **Rim Click** without redrawing hits. These sounds use project format 22. Choose a new filename to preserve the earlier session.
+
 - Try **Bright Upright**, **Air Lead**, **Unison Saw** and **Air Clap** in Create. Join two different Air Lead notes for a continuous slide, or leave a gap for a fresh attack. Change an existing clap in **Beat grid > Drum sounds**. Sessions using these sounds require project format 21.
 
 - Windows can group Tracknest projects across build folders. Floating tools stay in the project’s **Window** menu without separate taskbar buttons. Existing projects and Windows settings are unchanged.

@@ -60,6 +60,8 @@ From the first song bar, sketch a pattern and a recorded part, then add two more
 2. In **Drum sounds**, choose **Use Wire Snare**. Check the level, pitch, notes and the late hit. Undo and redo. Try the kick and hi-hat pairs too. Leave the independent copy unchanged. Compare the [editor](../app/src/beat_controls.rs), [linked and independent edits](../app/tests/beats.rs) and [MIDI kit mapping](../app/src/midi_tests.rs).
 3. Save a new format 18 copy, reopen it and listen to the mix and separate drum blocks. Check [older files and unused patterns](../app/tests/playing.rs), [resonance and tuning](../bank/tests/tuning.rs) and [dynamics](../bank/tests/expression.rs). Verify the original bytes. Test the refusal in an older app on a separate disposable session.
 
+4. From that saved example choose **Use Stage Kick**, **Use Live Snare**, **Use Loose Hat** and **Use Rim Click**. Listen to soft and hard hits, undo, redo and check timing. Make a new **Picked Bass** pattern. Touch two different notes, repeat a pitch, then leave a gap. Compare the slide with a fresh attack. Save under a new name, reopen the format 22 copy, export and check [playback against the WAV](../app/tests/colour.rs). Confirm the format 18 file is unchanged.
+
 ## Compare an instrument and its chorus
 
 1. Draw a short pattern with alternating soft and strong notes. Place it twice using **Linked Copy**. In **Create**, choose **Paired Strings** and press **Try melody**. Check that the original plays on the timeline until you choose **Apply sound**. Check both placements and Undo. Compare [the preview test](../app/src/playing_controls.rs) and [pick and release tests](../bank/tests/courses.rs).
