@@ -698,12 +698,19 @@ impl Studio {
         self.cycle_drag = None;
         self.grid.gesture = None;
         self.beat.cancel();
-        if redo {
-            self.session.redo();
+        let changed = if redo {
+            self.session.redo()
         } else {
-            self.session.undo();
+            self.session.undo()
+        };
+        self.clean_selection();
+        if changed && !self.warning {
+            self.tell(if redo {
+                "Redid the last edit."
+            } else {
+                "Undid the last edit."
+            });
         }
-        self.clean_selection()
     }
     fn same_target(&mut self, id: Id, now: f64) -> bool {
         let again = self

@@ -216,6 +216,26 @@ fn a_quick_timeline_move_or_trim_keeps_the_pressed_handle_and_release_sample() {
 }
 
 #[test]
+fn undo_and_redo_replace_old_trim_feedback_but_keep_warnings() {
+    let (mut r, id) = fixture(false, 1372., 836.);
+    let step = r.app.zoom;
+    drag(&mut r, id, "trim-in", step);
+    assert_eq!(clip(&r, id).offset, PPQ);
+    assert!(r.app.notice().contains("Trim start"));
+    key(&mut r, Key::Z, Modifiers::COMMAND);
+    assert_eq!(clip(&r, id).offset, 0);
+    assert_eq!(r.app.notice(), "Undid the last edit.");
+    r.app.history(true);
+    assert_eq!(clip(&r, id).offset, PPQ);
+    assert_eq!(r.app.notice(), "Redid the last edit.");
+    r.app.warn("Check your saved copy.");
+    r.app.history(false);
+    assert_eq!(clip(&r, id).offset, 0);
+    assert!(r.app.warning);
+    assert_eq!(r.app.notice(), "Check your saved copy.");
+}
+
+#[test]
 fn pressing_a_clip_or_its_handles_without_dragging_does_not_edit_it() {
     let (mut r, id) = fixture(true, 980., 660.);
     let orig = clip(&r, id);

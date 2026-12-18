@@ -2,6 +2,12 @@
 
 This Windows x64 development build needs hands-on review. **Build.json** records the exact source revision, executable SHA-256 and synthetic report for the packaged application. **SHA256SUMS.txt** beside the ZIPs identifies the archives.
 
+## Drag and undo
+
+1. In Arrange at 1/16 snap, use a saved song with a pattern four bars long and a second track. Drag the pattern from Blocks to bar three on that track. Count one extra linked use. Move the middle back a bar, then drag the left trim grip one beat to the right. Expect tick 4,800, offset 960 and length 14,400.
+2. Press Ctrl+Z three times. Check that each step reverses one edit, the use count returns to its original value, the title loses its asterisk and the status bar no longer reports a trim. Redo once, then undo again. An active warning should remain visible.
+3. Try a quick release followed by a move away. Check the release position wins. Cancel a drag with Esc. Save the restored song as a separate file and compare placement IDs, shared blocks, mix, timing and sources with the first file. The next available ID can advance to avoid reusing one handed out during the test.
+
 ## Windows panel lifetime
 
 1. Launch the tested executable with a disposable copy of **Side Street**. Right-click **Mixer** to list the attached displays. Dismiss the menu, close the clean main window and check that the process exits. A black window or an exit callback alone fails this test.
