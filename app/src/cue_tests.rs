@@ -27,6 +27,7 @@ fn test_song() -> Session {
     p.refresh_locks(&Project::new());
     p.tracks[0].mix.send = 0.8;
     p.tracks[0].mix.reverb = 0.6;
+    p.tracks[0].mix.chorus.on = true;
     p.tracks[0].mix.compression = true;
     p.effects.delay_ms = 170.;
     p.effects.decay = 1.8;

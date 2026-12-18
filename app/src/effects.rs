@@ -5,6 +5,36 @@ use crate::{automation::Clock, project::*};
 use looproom_mixer::{Echo, Room, Stereo};
 use serde::{Deserialize, Serialize};
 
+/// Per-strip insert. A bypassed setting is retained for comparison.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChorusSettings {
+    pub on: bool,
+    pub rate_hz: f32,
+    pub depth_ms: f32,
+    pub wet: f32,
+}
+impl Default for ChorusSettings {
+    fn default() -> Self {
+        Self {
+            on: false,
+            rate_hz: 0.3,
+            depth_ms: 2.,
+            wet: 0.35,
+        }
+    }
+}
+impl ChorusSettings {
+    pub(crate) fn unchanged(&self) -> bool {
+        *self == Self::default()
+    }
+    pub(crate) fn valid(&self) -> bool {
+        (0.01..=2.).contains(&self.rate_hz)
+            && (0.0..=5.).contains(&self.depth_ms)
+            && (0.0..=1.).contains(&self.wet)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sync {
     Free,
@@ -101,6 +131,12 @@ impl Settings {
     }
 }
 impl Project {
+    pub(crate) fn chorus_settings(&self) -> impl Iterator<Item = (Id, ChorusSettings)> + '_ {
+        self.all_tracks()
+            .map(|t| (t.id, t.mix.chorus))
+            .chain(self.buses().iter().map(|b| (b.id, b.mix.chorus)))
+            .filter(|(_, v)| !v.unchanged())
+    }
     pub(crate) fn custom_effects(&self) -> bool {
         let used = |m: Mix| m.reverb > 0. || m.eq_bypass || m.compress_first;
         !self.effects.unchanged()

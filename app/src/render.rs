@@ -5,7 +5,7 @@ use crate::{
     project::*,
 };
 use looproom_instruments::{preset, Voice};
-use looproom_mixer::{polarity, Compressor, Eq, Fader, Meter, Pan, Stereo};
+use looproom_mixer::{polarity, Chorus, Compressor, Eq, Fader, Meter, Pan, Stereo};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +103,7 @@ struct Channel {
     pan: Pan,
     eq: Eq,
     comp: Compressor,
+    chorus: Option<Box<Chorus>>,
     fade: Fader,
     meter: usize,
     gated: bool,
@@ -137,6 +138,7 @@ impl Channel {
             pan: Pan::new(0.),
             eq: Eq::new(RATE),
             comp: Compressor::new(RATE),
+            chorus: None,
             fade: Fader::default(),
             meter: 0,
             gated: false,
@@ -146,10 +148,29 @@ impl Channel {
             #[cfg(test)]
             ticks: 0,
         };
-        ch.configure(value);
+        ch.configure(value, false);
         ch
     }
-    fn configure(&mut self, m: Mix) {
+    fn configure(&mut self, m: Mix, live: bool) {
+        let fx = m.chorus;
+        let wet = if fx.on { fx.wet } else { 0. };
+        if let Some(line) = &mut self.chorus {
+            line.set(fx.rate_hz, fx.depth_ms, wet);
+        } else if wet > 0. {
+            // Only active inserts need a tape. Configuration runs on the
+            // render worker. Keep the hardware callback free of DSP work.
+            let mut line = Box::new(Chorus::new(
+                RATE,
+                fx.rate_hz,
+                fx.depth_ms,
+                if live { 0. } else { wet },
+            ));
+            if live {
+                line.advance_silent(self.through);
+                line.set(fx.rate_hz, fx.depth_ms, wet);
+            }
+            self.chorus = Some(line);
+        }
         if self.value.eq_bypass != m.eq_bypass || (m.eq == [0.; 3] && self.value.eq != m.eq) {
             self.eq = Eq::new(RATE);
         }
@@ -179,13 +200,18 @@ impl Channel {
             }
         }
     }
-    fn sync_fade(&mut self, clock: u64) {
-        self.fade.advance_silent(clock - self.through);
+    fn advance_strip(&mut self, clock: u64) {
+        let skipped = clock - self.through;
+        self.fade.advance_silent(skipped);
+        if let Some(line) = &mut self.chorus {
+            line.advance_silent(skipped);
+        }
         self.through = clock;
     }
     fn ringing(&self) -> bool {
         (!self.value.eq_bypass && self.value.eq != [0.; 3] && self.eq.has_tail())
             || (self.value.compression && self.comp.recovering())
+            || self.chorus.as_ref().is_some_and(|line| line.ringing())
     }
     fn process(&mut self) -> Stereo {
         #[cfg(test)]
@@ -202,6 +228,9 @@ impl Channel {
         }
         if self.value.compression && !self.value.compress_first {
             x = self.comp.apply(x)
+        }
+        if let Some(line) = &mut self.chorus {
+            x = line.apply(x);
         }
         self.fade.apply(x)
     }
@@ -479,19 +508,20 @@ impl Renderer {
                 meter_ids.len() - 1
             });
         }
+        let start = if isolated {
+            plan.first.min(plan.end)
+        } else {
+            0
+        };
         let mut r = Self {
-            clock: 0,
+            clock: start,
             musical_time: crate::automation::Clock::new(p),
             ready: Ready::for_count(plan.channels.len()),
             tailing: Vec::with_capacity(plan.channels.len() - outputs.to.len()),
             outputs,
             bus_out: vec![[0.; 2]; p.buses().len()],
             end: plan.end.saturating_add(tail),
-            cursor: if isolated {
-                plan.first.min(plan.end)
-            } else {
-                0
-            },
+            cursor: start,
             direct: vec![[0.; 2]; count],
             wet: [0.; 2],
             meters: (0..meter_ids.len()).map(|_| Meter::default()).collect(),
@@ -542,7 +572,7 @@ impl Renderer {
                 self.channels[i].value.solo || !parent.is_some_and(|x| self.channels[x].solo_inside)
             };
             let c = &mut self.channels[i];
-            c.sync_fade(self.clock);
+            c.advance_strip(self.clock);
             if c.parent.is_some() && c.ringing() {
                 self.ready.add(i);
             }
@@ -561,7 +591,10 @@ impl Renderer {
     pub fn set_mix(&mut self, id: Id, val: Mix) {
         for ch in &mut self.channels {
             if ch.id == id {
-                ch.configure(val)
+                // Finish the idle portion at the old rate before applying
+                // this change. An unrelated fader edit leaves the sweep intact.
+                ch.advance_strip(self.clock);
+                ch.configure(val, true)
             }
         }
         self.route(240);
@@ -614,7 +647,7 @@ impl Renderer {
         while let Some(i) = self.ready.pop().or_else(|| roots.next()) {
             let ch = &mut self.channels[i];
             if ch.through != self.clock {
-                ch.sync_fade(self.clock);
+                ch.advance_strip(self.clock);
             }
             ch.through = self.clock + 1;
             let mut signal = ch.process();

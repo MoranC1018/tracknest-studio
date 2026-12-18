@@ -757,6 +757,14 @@ fn deliver(
                     .collect(),
             );
         }
+        let chorus: serde_json::Map<String, Value> = p
+            .chorus_settings()
+            .map(|(id, settings)| (id.to_string(), json!(settings)))
+            .collect();
+        if !chorus.is_empty() {
+            manifest["version"] = json!(7);
+            manifest["chorus"] = Value::Object(chorus);
+        }
         let mut m = File::create_new(folder.join("manifest.json")).map_err(err)?;
         m.write_all(&serde_json::to_vec_pretty(&manifest).map_err(err)?)
             .map_err(err)?;

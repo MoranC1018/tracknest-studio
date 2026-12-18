@@ -52,6 +52,11 @@ pub struct Mix {
     pub send: f32,
     #[serde(default, skip_serializing_if = "crate::effects::zero")]
     pub reverb: f32,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::effects::ChorusSettings::unchanged"
+    )]
+    pub chorus: crate::effects::ChorusSettings,
     #[serde(default, skip_serializing_if = "crate::effects::disabled")]
     pub eq_bypass: bool,
     #[serde(default, skip_serializing_if = "crate::effects::disabled")]
@@ -70,6 +75,7 @@ impl Default for Mix {
             solo: false,
             send: 0.,
             reverb: 0.,
+            chorus: Default::default(),
             eq_bypass: false,
             compress_first: false,
             polarity: false,
@@ -85,6 +91,7 @@ impl Mix {
             && (-1.0..=1.0).contains(&self.pan)
             && (0.0..=1.0).contains(&self.send)
             && (0.0..=1.0).contains(&self.reverb)
+            && self.chorus.valid()
             && self.eq.iter().all(|v| (-18.0..=18.0).contains(v))
             && (-60.0..=0.0).contains(&self.threshold)
     }

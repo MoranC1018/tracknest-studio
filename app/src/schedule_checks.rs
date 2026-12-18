@@ -25,6 +25,7 @@ impl Renderer {
         let mut sum = [0.; 2];
         for i in (0..self.channels.len()).rev() {
             let ch = &mut self.channels[i];
+            ch.through = self.clock + 1;
             let signal = ch.process();
             if ch.value.send > 0. && !ch.muted_by_parent {
                 add(&mut sends, signal.map(|x| x * ch.value.send));
@@ -54,6 +55,7 @@ impl Renderer {
             sum = sum.map(|s| s.tanh() * fade);
         }
         let out = self.master.apply(sum);
+        self.clock += 1;
         self.master_meter.push(out);
         Ok(out)
     }
@@ -151,7 +153,8 @@ fn idle_nested_copies_do_not_consume_audio_frames() {
 
 #[test]
 fn overlapping_groups_match_full_mixer_through_ramps_loop_rewind_eq_and_delay() {
-    let (p, first, second) = phrase(5, true);
+    let (mut p, first, second) = phrase(5, true);
+    p.track_mut(first).unwrap().mix.chorus.on = true;
     let mut reference = Renderer::new(&p, 96000).unwrap();
     let mut live = Renderer::new(&p, 96000).unwrap();
     let a = reference.loop_origin();
@@ -177,6 +180,8 @@ fn overlapping_groups_match_full_mixer_through_ramps_loop_rewind_eq_and_delay() 
             let mut n = p.track(second).unwrap().mix;
             n.db = -5.;
             n.polarity = t % 2 == 1;
+            n.chorus.on = t > 500 && t != 9170;
+            m.chorus.rate_hz = if t > 9482 { 0.9 } else { 0.14 };
             for r in [&mut reference, &mut live] {
                 r.set_mix(first, m);
                 r.set_mix(second, n);
