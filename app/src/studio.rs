@@ -79,6 +79,9 @@ mod guide;
 pub(crate) mod panel_tests;
 #[path = "panels.rs"]
 mod panels;
+#[cfg(test)]
+#[path = "piano_controls.rs"]
+mod piano_controls;
 #[path = "playing_ui.rs"]
 mod playing_ui;
 #[path = "punch_ui.rs"]
@@ -172,7 +175,8 @@ enum Stroke {
 }
 struct Gesture {
     mode: Stroke,
-    erase_origin: Option<Pos2>,
+    origin: Pos2,
+    dragged: bool,
     block: Block,
     old: Option<(u8, u64)>,
 }

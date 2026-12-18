@@ -121,6 +121,11 @@ fn paint_cell(g: &mut Gesture, key: u8, tick: u64, step: u64, duration: u64) {
     }
     g.old = Some((key, tick));
 }
+impl Gesture {
+    fn is_right_click(&self) -> bool {
+        matches!(self.mode, Stroke::Erase) && !self.dragged
+    }
+}
 impl Studio {
     fn record_button(&mut self, ui: &mut Ui) {
         let ok = self
@@ -725,26 +730,38 @@ impl Studio {
                 BASE,
             );
         }
-        let mut hit = None;
+        let visible = canvas.intersect(ui.clip_rect());
         let pointer = ui
             .input(|i| i.pointer.latest_pos())
-            .filter(|p| canvas.contains(*p) && ui.clip_rect().contains(*p));
-        for (index, n) in block.notes_ref().iter().enumerate() {
-            let rn = rect(n);
-            if !rn.intersects(canvas) {
-                continue;
-            }
-            self.mark(format!("note-{index}"), rn.intersect(canvas));
-            if pointer.is_some_and(|pt| rn.contains(pt)) {
-                hit = Some((index, rn))
+            .filter(|p| visible.contains(*p));
+        let note_at = |notes: &[Note], pos: Pos2| {
+            notes.iter().enumerate().rev().find_map(|(index, n)| {
+                let r = rect(n);
+                r.contains(pos).then_some((index, r))
+            })
+        };
+        let hit = pointer.and_then(|point| note_at(block.notes_ref(), point));
+        if self.silent {
+            for (index, n) in block.notes_ref().iter().enumerate() {
+                let rn = rect(n);
+                if rn.intersects(canvas) {
+                    self.mark(format!("note-{index}"), rn.intersect(canvas));
+                }
             }
         }
         if response.hovered() {
-            if let (Some((index, _)), Kind::Notes { playing, .. }) = (hit, &block.kind) {
-                response.clone().on_hover_text(playing_ui::note_description(
-                    &block.notes_ref()[index],
-                    *playing,
-                ));
+            // A hover hint must not cover the next press or a moving note.
+            if !ui.input(|i| i.pointer.any_down() || i.pointer.any_released())
+                && self.grid.gesture.is_none()
+            {
+                if let (Some((index, _)), Kind::Notes { playing, .. }) = (hit, &block.kind) {
+                    response
+                        .clone()
+                        .on_hover_text_at_pointer(playing_ui::note_description(
+                            &block.notes_ref()[index],
+                            *playing,
+                        ));
+                }
             }
             let wheel = ui.input(|i| i.raw_scroll_delta.y);
             if wheel != 0. {
@@ -787,37 +804,57 @@ impl Studio {
             .gesture
             .as_ref()
             .is_some_and(|g| matches!(g.mode, Stroke::Erase));
-        let (primary, secondary, held, release) = ui.input(|i| {
+        // Press, motion and release may arrive before one repaint. A released
+        // button has no press_origin in egui, so read both event positions.
+        // Hover still uses the live pointer even if it moved after release.
+        let (press, up, held, secondary) = ui.input(|i| {
+            let secondary = erase || (self.grid.gesture.is_none() && i.pointer.secondary_pressed());
+            let button = if secondary {
+                egui::PointerButton::Secondary
+            } else {
+                egui::PointerButton::Primary
+            };
+            let position = |down| {
+                i.events.iter().find_map(|event| match event {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: b,
+                        pressed,
+                        ..
+                    } if *b == button && *pressed == down => Some(*pos),
+                    _ => None,
+                })
+            };
             (
-                i.pointer.primary_pressed(),
-                i.pointer.secondary_pressed(),
-                if erase || i.pointer.secondary_pressed() {
-                    i.pointer.secondary_down()
-                } else {
-                    i.pointer.primary_down()
-                },
-                if erase || i.pointer.secondary_pressed() {
-                    i.pointer.secondary_released()
-                } else {
-                    i.pointer.primary_released()
-                },
+                position(true),
+                position(false),
+                i.pointer.button_down(button),
+                secondary,
             )
         });
-        if let Some(pos) = pointer.filter(|_| {
-            ui.is_enabled() && (response.contains_pointer() || self.grid.gesture.is_some())
+        let release = up.is_some();
+        let current = up.or(pointer).filter(|p| visible.contains(*p));
+        let distance = ui.ctx().options(|o| o.input_options.max_click_dist);
+        if let Some(origin) = press.filter(|p| {
+            ui.is_enabled()
+                && self.grid.gesture.is_none()
+                && response.contains_pointer()
+                && visible.contains(*p)
+                && ui.ctx().layer_id_at(*p).is_some_and(|layer| {
+                    layer == ui.layer_id() || layer.order == egui::Order::Tooltip
+                })
         }) {
-            let tick = raw(pos);
+            let tick = raw(origin);
             let at = tick / step * step;
-            let key = pitch_at(top, canvas, pos, row);
-            if (primary || secondary) && at < block.length && self.grid.gesture.is_none() {
+            if at < block.length {
                 let mode = if secondary {
                     Stroke::Erase
-                } else if let Some((i, rr)) = hit {
+                } else if let Some((i, rr)) = note_at(block.notes_ref(), origin) {
                     self.grid.selected = Some(i);
                     let margin = 4f32.min(rr.width() * 0.22);
-                    if pos.x < rr.left() + margin {
+                    if origin.x < rr.left() + margin {
                         Stroke::Left(i)
-                    } else if pos.x > rr.right() - margin {
+                    } else if origin.x > rr.right() - margin {
                         Stroke::Right(i)
                     } else {
                         Stroke::Move(i, tick.saturating_sub(block.notes_ref()[i].at))
@@ -826,26 +863,49 @@ impl Studio {
                     self.grid.selected = None;
                     Stroke::Draw
                 };
-                self.grid.gesture = Some(Gesture {
+                let mut g = Gesture {
                     mode,
-                    erase_origin: secondary.then_some(pos),
+                    origin,
+                    dragged: false,
                     block: block.clone(),
                     old: None,
-                });
+                };
+                if matches!(mode, Stroke::Draw | Stroke::Erase) {
+                    paint_cell(
+                        &mut g,
+                        pitch_at(top, canvas, origin, row),
+                        if secondary { tick } else { at },
+                        step,
+                        self.grid.duration,
+                    );
+                }
+                self.grid.gesture = Some(g);
             }
+        }
+        if let Some(pos) = current.filter(|_| {
+            ui.is_enabled() && (response.contains_pointer() || self.grid.gesture.is_some())
+        }) {
+            let tick = raw(pos);
+            let at = tick / step * step;
+            let key = pitch_at(top, canvas, pos, row);
             if let Some(g) = self.grid.gesture.as_mut().filter(|_| held || release) {
                 let length = g.block.length;
+                // egui also starts a drag on a stationary long press. Hold
+                // preserves the performed timing and cannot count as erasing.
+                let threshold = if matches!(g.mode, Stroke::Erase) {
+                    4.
+                } else {
+                    distance
+                };
+                g.dragged |= g.origin.distance(pos) > threshold;
                 match g.mode {
                     Stroke::Draw => paint_cell(g, key, at, step, self.grid.duration),
                     Stroke::Erase => {
-                        if g.erase_origin.is_some_and(|start| start.distance(pos) > 4.) {
-                            g.erase_origin = None;
-                        }
                         paint_cell(g, key, tick, step, self.grid.duration);
                     }
                     Stroke::Move(i, delta) => {
                         let n = &mut g.block.notes_mut().unwrap()[i];
-                        if response.dragged() || response.drag_stopped() {
+                        if g.dragged {
                             // Correcting pitch must not quantize an off-grid performance.
                             // Allow a little hand movement, bounded by the visible grid.
                             let start = block.notes_ref()[i].at;
@@ -859,8 +919,7 @@ impl Studio {
                             n.key = key;
                         }
                     }
-                    Stroke::Left(_) | Stroke::Right(_)
-                        if !response.dragged() && !response.drag_stopped() => {}
+                    Stroke::Left(_) | Stroke::Right(_) if !g.dragged => {}
                     Stroke::Left(i) => {
                         let n = &mut g.block.notes_mut().unwrap()[i];
                         let end = n.at + n.len;
@@ -893,8 +952,8 @@ impl Studio {
         }
         if release {
             if let Some(g) = self.grid.gesture.take() {
-                if g.erase_origin.is_some() {
-                    if let Some((i, _)) = hit {
+                if g.is_right_click() {
+                    if let Some((i, _)) = note_at(block.notes_ref(), g.origin) {
                         self.grid.selected = Some(i);
                         self.open_performance(
                             ui,
@@ -918,7 +977,7 @@ impl Studio {
             .grid
             .gesture
             .as_ref()
-            .filter(|g| g.erase_origin.is_none())
+            .filter(|g| !g.is_right_click())
             .map_or(block.notes_ref(), |g| g.block.notes_ref());
         for (i, n) in displayed.iter().enumerate() {
             let shape = rect(n);
