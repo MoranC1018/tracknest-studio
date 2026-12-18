@@ -33,7 +33,7 @@ In **Create**, use **Try melody** to compare these sounds on your own notes. **A
 - **Lead > Unison Saw** gives a sustained part a moving stereo sound. Try a single low note under a melody. Use a softer touch to darken it.
 - **Drums > Air Clap** swells into a wide, soft tail. Leave a little room after the hit to hear it.
 
-These four sounds need .nest format 21, even in the bin. Save the upgrade under a new name. MIDI keeps the notes and velocities. Export audio to keep the glide, stereo colour and tails.
+These four sounds need at least .nest format 21, even in the bin. Save the upgrade under a new name. MIDI keeps the notes and velocities. Export audio to keep the glide, stereo colour and tails.
 
 For a moving bass line, choose **Bass > Picked Bass** in **Create**. Draw two low notes of different pitches with no gap in one pattern. Use **Try melody** to hear the short slide, then shorten the first note to hear two separate plucks. Chords and repeated pitches keep separate attacks. Increase **Velocity** on a low string for more bottom end. **Apply sound** changes linked copies together. Even an unused Picked Bass pattern requires format 22.
 
@@ -44,10 +44,11 @@ Want one gentler repeat of a guitar part? Right-click its clip in **Arrange**, o
 - For a whole pattern, open it in **Create** and choose **Performance**. For one note, right-click it or select it and choose **Note touch**. These edits follow the shared pattern. Check the linked count before applying.
 - In the beat grid, add a hit, then right-click the drum name to tune its row. Right-click a hit for a local accent. You can also Alt-click a hit and choose **Drum** or **Hit**. Drag with the right button to erase. If **Clip takes priority** appears, the preview includes that inner clip's settings. To hear a change to a pinned field, choose **Back to tracks**, right-click the drum clip and choose **Inherit** for that field.
 - **Tuning** adjusts pitch by up to six semitones. There are 100 cents in one semitone. On unpitched noise it changes colour. **Tone** changes brightness, **Attack** changes the initial strike and **Damping** controls how quickly the sound dies away. Drag a value or click to type. Check output peaks after increasing the level.
+- On **Bright Upright**, try **Octave ring** at 65% on one short chord. Listen as the upper strings come through after the hammer strike and linger when the notes end. This keeps the written pitches. Compare **Hear original** and **Hear changes**. For one note, use **Note touch**. For one repeat, right-click its clip in **Arrange**. Switch instruments and the setting stays **Inactive** until you return to Bright Upright. Choose **Inherit** and **Apply** to remove it at that level.
 - Each field follows the instrument, then the pattern, then the note. A clip value takes priority over all three. **By note** means that the notes differ. **Set here** holds a value, including zero. **Inherit** releases one override. **Reset all** releases every override at this level. Choose **Apply** to keep the reset.
 - A purple button or dot marks an override. Hover over a clip or note for values. Both copy modes carry the placement settings. Changing one placement leaves its siblings alone. Inside a linked group, all instances share the inner placement. Use **Deep Copy** on the group first to change just one repeat.
 
-Punch Kick, Wire Snare and Pedal Hat need .nest format 18, including when a pattern is still in the bin. Performance overrides require .nest format 17. Use a new name when upgrading. Audio renders include these edits. MIDI export keeps the written keys, timing and velocities and omits this instrument processing.
+Punch Kick, Wire Snare and Pedal Hat need .nest format 18, including when a pattern is still in the bin. Performance overrides need at least .nest format 17. Saving **Octave ring** needs format 23, even at an explicit 0% or when inactive. Leave it inherited everywhere to keep the earlier format. Use a new name when upgrading. Audio renders include these edits. MIDI export keeps the written keys, timing and velocities and omits this instrument processing.
 
 ### Play single-note recordings as an instrument
 

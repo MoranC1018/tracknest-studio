@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shape the upper strings and release of **Bright Upright** with **Performance > Octave ring**. Adjust a pattern, one note or a single placement. Earlier parts keep their sound. Saving an override requires format 23 and a new filename for an upgrade.
+
 - In **Create**, connect bass notes with **Picked Bass**. In **Beat grid > Drum sounds**, try **Stage Kick**, **Live Snare**, **Loose Hat** and **Rim Click** without redrawing hits. These sounds use project format 22. Choose a new filename to preserve the earlier session.
 
 - Try **Bright Upright**, **Air Lead**, **Unison Saw** and **Air Clap** in Create. Join two different Air Lead notes for a continuous slide, or leave a gap for a fresh attack. Change an existing clap in **Beat grid > Drum sounds**. Sessions using these sounds require project format 21.

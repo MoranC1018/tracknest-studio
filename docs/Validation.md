@@ -62,6 +62,12 @@ From the first song bar, sketch a pattern and a recorded part, then add two more
 
 4. From that saved example choose **Use Stage Kick**, **Use Live Snare**, **Use Loose Hat** and **Use Rim Click**. Listen to soft and hard hits, undo, redo and check timing. Make a new **Picked Bass** pattern. Touch two different notes, repeat a pitch, then leave a gap. Compare the slide with a fresh attack. Save under a new name, reopen the format 22 copy, export and check [playback against the WAV](../app/tests/colour.rs). Confirm the format 18 file is unchanged.
 
+## Check the upright after a sound change
+
+1. Save a short Bright Upright pattern without overrides. Make a Linked Copy. Choose **Performance > Octave ring** on the shared pattern and compare 0%, 50% and 100% at the same velocity. Check the [hammer and release](../bank/tests/colour.rs). Apply 80%. Use **Note touch** to set one note to 0%, then pin 50% on one clip. Compare the two placements.
+2. Change to another instrument. Check that the saved setting shows **Inactive**. Use **Inherit**, apply, undo and return to Bright Upright. Check [the preview and reset controls](../app/src/playing_controls.rs) at compact and full width.
+3. Save a new format 23 copy. Reopen it and compare the two placements with a float WAV including tails. Confirm the [earlier file and explicit zero](../app/tests/playing.rs) survive. Compare the result in mono and stereo.
+
 ## Compare an instrument and its chorus
 
 1. Draw a short pattern with alternating soft and strong notes. Place it twice using **Linked Copy**. In **Create**, choose **Paired Strings** and press **Try melody**. Check that the original plays on the timeline until you choose **Apply sound**. Check both placements and Undo. Compare [the preview test](../app/src/playing_controls.rs) and [pick and release tests](../bank/tests/courses.rs).

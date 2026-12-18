@@ -163,6 +163,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | --- | --- | --- |
 | [Picked Bass](Guide.md#shape-an-instrumental-part) | Try melody | Join two different pitches for a short slide. |
 | [Bright Upright](Guide.md#shape-an-instrumental-part) | Try melody | Compare a light chord with a hard strike. |
+| [Performance > Octave ring](Guide.md#edit-a-performance) | Right-click a Bright Upright clip or note | Let the last chord ring a little longer. |
 | [Air Lead](Guide.md#shape-an-instrumental-part) | Try melody | Touch two solo notes to hear a glide. |
 | [Unison Saw](Guide.md#shape-an-instrumental-part) | Try melody | Hold a low note and vary its brightness with velocity. |
 | [Air Clap](Guide.md#shape-an-instrumental-part) | Try melody | Add a soft stereo tail to a hit. |
