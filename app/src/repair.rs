@@ -324,9 +324,17 @@ pub struct Prepared {
     pub message: String,
 }
 impl Prepared {
+    pub(crate) fn new(project: Id, rev: u64, edit: Block, message: String) -> Self {
+        Self {
+            project,
+            rev,
+            edit,
+            message,
+        }
+    }
     pub fn command(self, s: &Session) -> Result<Command> {
         if self.project != s.p.id || self.rev != s.rev {
-            return Err("The session changed during the repair. Select the region again.".into());
+            return Err("The session changed during processing. Select the region again.".into());
         }
         Ok(Command::Edit(self.edit))
     }
@@ -499,12 +507,7 @@ impl Plan {
         }
         route.validate(&self.asset)?;
         check_cancel(cancel)?;
-        Ok(Prepared {
-            project: self.project,
-            rev: self.rev,
-            edit,
-            message,
-        })
+        Ok(Prepared::new(self.project, self.rev, edit, message))
     }
 }
 

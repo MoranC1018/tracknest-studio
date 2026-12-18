@@ -27,7 +27,13 @@ For each archive, change an inaudible room parameter, save a new format 15 file,
 
 In the real app, open an earlier example, add a reverb send and press **Ctrl+S**. Cancel the new name once and check the title and old file. Repeat with a new name. Reopen it and compare the mix. Open an unknown future format and confirm the two version numbers and the intact previous session.
 
-## Pitch correction in development builds
+## Correcting recorded audio
+
+Open an original or synthetic three-note line in a blank project. Use **Audio → Correct pitch and timing**. Compare the middle note at +35 cents against dry. Check that the other notes stay fixed and the slide and vibrato remain audible. Apply to one input, reset and try both. Include quiet space around a later phrase and move it earlier by 20 ms. At 48 kHz its onset and end should move by exactly 960 frames. Compare at the same playback position. Test a gap too small, a partial overlap, cancellation and keyboard undo. Keep the old project when asked to Save As. Reopen the copy, select the mint mark and listen to the master and isolated stem.
+
+The [engine tests](../app/tests/local_correction.rs) check source hashes, channel isolation, stereo phase, stored maps, copy identity and actual samples. The [editor tests](../app/src/correction_controls.rs) use simulated sound. Review audible quality separately.
+
+## Editing an extracted instrument note
 
 Start at 96 BPM. Import the original synthetic **Verification/Sections/Dry guide.wav**, choose **Reed Organ** and leave **Snap** off. Extract eight notes and place the melody and dry take on separate tracks at bar one. Save a copy. In the melody, drag the third note from F4 straight up to F♯4. Its start must remain 1932 ticks and its length 891 ticks. Check Undo, Redo, save and reopen. A deliberate move one sixteenth to the right should snap to tick 2160. The dry take should still start at frame zero and last 240,000 frames.
 

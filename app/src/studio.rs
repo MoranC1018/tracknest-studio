@@ -336,7 +336,7 @@ enum Outcome {
     Reduced(Box<crate::noise::Prepared>, &'static str),
     Located(Option<crate::repair::Candidate>),
     Wired(timing_series::Route, Result<crate::timing::Measurement>),
-    ClickPreview(crate::repair::Prepared, Option<usize>, std::ops::Range<u64>),
+    RangePreview(crate::repair::Prepared, Option<usize>, std::ops::Range<u64>),
     Timed(crate::elastic::Prepared, bool),
     Finished(String),
     Rescued(PathBuf),
@@ -1858,6 +1858,9 @@ mod timing_controls;
 #[path = "click_control_tests.rs"]
 mod click_controls;
 
+#[cfg(test)]
+#[path = "correction_controls.rs"]
+mod correction_controls;
 #[cfg(test)]
 #[path = "noise_control_tests.rs"]
 mod noise_controls;

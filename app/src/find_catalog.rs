@@ -285,6 +285,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        Wave(Tool::Correct),
+        "correct",
+        "Create",
+        "Correct pitch and timing",
+        "Raise or lower a single recorded note or nudge a phrase within a gap.",
+        "singer tune voice vocal adjust pitch correction cents timing move earlier later",
+        "",
+    ),
+    entry(
         Wave(Tool::Range),
         "range",
         "Create",

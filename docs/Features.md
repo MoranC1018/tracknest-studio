@@ -81,6 +81,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Monitor output](Guide.md#set-the-headphone-level) | — | Check a mix in mono or lower the listening level independently. |
 | [Trim a recording](Guide.md#fix-one-part-of-a-recording) | — | Set the reusable source region without cutting the original media. |
 | [Time and pitch](Guide.md#change-pitch-or-fit-a-phrase-to-the-beat) | — | Fit a phrase to four beats, then adjust pitch separately. |
+| [Correct pitch and timing](Guide.md#correct-one-recorded-note-or-move-a-phrase) | — | Adjust one recorded note by 20 cents and preview it against dry. |
 | [Edit a waveform range](Guide.md#fix-one-part-of-a-recording) | — | Select the noisy side of a stereo passage in source frames. |
 | [Repair a recording](Guide.md#take-a-click-out-of-a-recording) | — | Audition a detected click before healing it. |
 | [Reduce room noise](Guide.md#reduce-steady-room-noise) | — | Use a quiet part of the take as a noise sample and audition the difference. |
@@ -180,6 +181,8 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Channel mix / Direct / Crossfeed / Width](Guide.md#route-left-and-right) | — | Blend some left input into the right output and check mono compatibility. |
 | [Swap L/R / Split L/R / Join stereo](Guide.md#route-left-and-right) | — | Separate two microphones and recombine a compatible stereo pair. |
 | [Extract L / Extract R / Make mono](Guide.md#route-left-and-right) | — | Keep a single input or explicitly downmix the pair. |
+| [Correct a note / Pitch / Move / Earlier / Later](Guide.md#correct-one-recorded-note-or-move-a-phrase) | — | Drag over a late phrase including quiet edges and move it earlier by 20 ms. |
+| [Hear dry / Hear change / Apply / Next edit / Reset range](Guide.md#correct-one-recorded-note-or-move-a-phrase) | — | Compare a correction before applying it, then recall or remove just that edit. |
 | [Time & pitch / Fit to beats / Hear change](Guide.md#change-pitch-or-fit-a-phrase-to-the-beat) | — | Compare the original and stretched versions of a four-beat phrase. |
 
 ## Arrangement and performance

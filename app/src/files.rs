@@ -297,7 +297,7 @@ impl Studio {
                         self.tell("No isolated click found here. To repair by hand, select up to 3 ms of audio.")
                     }
                 }
-                Ok(Outcome::ClickPreview(prepared, side, region)) => {
+                Ok(Outcome::RangePreview(prepared, side, region)) => {
                     if job.abort.load(Ordering::Acquire) {
                         self.tell("Preview cancelled. Audio unchanged.")
                     } else {
@@ -776,9 +776,28 @@ impl Studio {
             true,
             move |stop| {
                 plan.run(stop)
-                    .map(|x| Outcome::ClickPreview(x, side, context))
+                    .map(|x| Outcome::RangePreview(x, side, context))
             },
         )
+    }
+    pub(super) fn correct_phrase(
+        &mut self,
+        plan: crate::correction::Plan,
+        preview: Option<std::ops::Range<u64>>,
+        side: Option<usize>,
+    ) {
+        self.launch(
+            "Preparing the selected phrase",
+            false,
+            true,
+            move |cancel| {
+                let edit = plan.run(cancel)?;
+                Ok(match preview {
+                    Some(range) => Outcome::RangePreview(edit, side, range),
+                    None => Outcome::Repaired(edit),
+                })
+            },
+        );
     }
     pub(super) fn repair_input(
         &mut self,

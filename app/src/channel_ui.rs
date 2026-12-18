@@ -12,6 +12,8 @@ use egui::{pos2, vec2, DragValue, RichText, Sense, Stroke, Ui};
 mod clicks;
 #[path = "curve_ui.rs"]
 mod curve;
+#[path = "correction_ui.rs"]
+mod local;
 #[path = "noise_ui.rs"]
 mod room;
 #[path = "time_ui.rs"]
@@ -27,6 +29,7 @@ pub(super) enum Tool {
     Curve,
     Mix,
     Timing,
+    Correct,
 }
 #[derive(Default)]
 pub(super) struct WaveView {
@@ -42,6 +45,7 @@ pub(super) struct WaveView {
     join: Id,
     point: Option<(usize, u64)>,
     timing: timing::Draft,
+    correction: local::Draft,
     search: Option<clicks::Search>,
     noise: room::Draft,
     window: Window,
@@ -87,7 +91,10 @@ impl Studio {
         trim: [u64; 2],
     ) {
         let total = info.total;
-        let range = matches!(view.tool, Tool::Range | Tool::Repair | Tool::Noise);
+        let range = matches!(
+            view.tool,
+            Tool::Range | Tool::Repair | Tool::Noise | Tool::Correct
+        );
         let [from, to] = if range { view.bounds() } else { trim };
         let center = view
             .point
@@ -297,6 +304,8 @@ impl Studio {
                         "Peak"
                     } else if raw {
                         "Original peak"
+                    } else if channels.corrected() {
+                        "Edited peak"
                     } else if block.noise().is_some() && !channels.repaired() {
                         "Cleaned peak"
                     } else if channels.repaired() {
@@ -332,7 +341,7 @@ impl Studio {
         let mut derive = None;
         ui.horizontal_wrapped(|ui|{
             if narrow{ui.spacing_mut().button_padding.x=4.;ui.spacing_mut().item_spacing.x=4.;}
-            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Time & pitch","channel-time",Tool::Timing),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Noise","channel-noise",Tool::Noise),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
+            for (name,key,mode) in [("Trim","channel-trim",Tool::Trim),("Time & pitch","channel-time",Tool::Timing),("Correct a note","channel-correct",Tool::Correct),("Edit range","channel-range",Tool::Range),("Repair","channel-repair",Tool::Repair),("Noise","channel-noise",Tool::Noise),("Gain curve","channel-curve",Tool::Curve),("Channel mix","channel-mix",Tool::Mix)]{
                 if mode==Tool::Mix && one.is_some(){continue}
                 let b=pill(ui,name,view.tool==mode,MINT);self.mark(key,b.rect);
                 if b.clicked() && view.tool!=mode{
@@ -340,6 +349,7 @@ impl Studio {
                     self.tell(match mode{
                         Tool::Trim=>"Trim keeps the original recording. Drag either boundary to adjust the part.",
                         Tool::Timing=>"Adjust the whole block, including linked uses. Hear a change before applying it.",
+                        Tool::Correct=>"Drag over one recorded note. For timing, include quiet space to move the phrase.",
                         Tool::Range=>"Select an input and range to set gain, fade or silence it.",
                         Tool::Repair=>"Repairs change this block and its linked copies. Deep Copy first to change one occurrence.",
                         Tool::Noise=>"Select 0.1 to 10 seconds of background alone. Sample and compare before applying.",
@@ -348,7 +358,7 @@ impl Studio {
                     });
                 }
             }
-            if matches!(view.tool,Tool::Range|Tool::Curve|Tool::Repair|Tool::Noise) && one.is_none(){
+            if matches!(view.tool,Tool::Range|Tool::Curve|Tool::Repair|Tool::Noise|Tool::Correct) && one.is_none(){
                 ui.separator();
                 for (label,side) in [("Both",None),("L",Some(0)),("R",Some(1))]{
                     let b=pill(ui,label,view.selected==side,BLUE);
@@ -382,7 +392,7 @@ impl Studio {
         self.wave_navigator(ui, &mut view, &info);
         match view.tool {
             Tool::Trim => changed |= self.source_trim(ui, block, &info),
-            Tool::Range | Tool::Repair | Tool::Noise => {
+            Tool::Range | Tool::Repair | Tool::Noise | Tool::Correct => {
                 changed |= self.range_tools(ui, block, &info, &mut view)
             }
             Tool::Curve => changed |= self.curve_tools(ui, block, &info, &mut view),
@@ -612,7 +622,10 @@ impl Studio {
         let response = ui.interact(canvas, ui.id().with(("wave", i)), Sense::click_and_drag());
         self.mark(format!("channel-wave-{i}"), canvas);
         let painter = ui.painter_at(canvas);
-        let range = matches!(view.tool, Tool::Range | Tool::Repair | Tool::Noise);
+        let range = matches!(
+            view.tool,
+            Tool::Range | Tool::Repair | Tool::Noise | Tool::Correct
+        );
         let bounds = if range { view.ranges[i] } else { [*from, *to] };
         let selected = !range || view.selected.is_none_or(|s| s == i);
         let window = view.window;
@@ -701,6 +714,34 @@ impl Studio {
                     pos2(end, canvas.bottom()),
                 );
                 painter.rect_filled(marker, 0., GOLD);
+            }
+        }
+        if !raw {
+            for change in channels.inputs[i].corrections.changes() {
+                let region = change.range();
+                if region.end <= window.start || region.start >= window.end {
+                    continue;
+                }
+                let x = window.x(canvas, region.start);
+                let z = window.x(canvas, region.end);
+                let mark = Rect::from_min_max(
+                    pos2(x, canvas.bottom() - 5.),
+                    pos2(z.max(x + 1.), canvas.bottom()),
+                );
+                painter.rect_filled(mark, 1., MINT);
+                if view.tool == Tool::Correct {
+                    self.mark(format!("correction-{i}-{}", region.start), mark);
+                    if response
+                        .hover_pos()
+                        .is_some_and(|pos| (x..z).contains(&pos.x))
+                    {
+                        let settings = change.settings();
+                        response = response.on_hover_text_at_pointer(format!(
+                            "Pitch {:+} cents, timing {:+} frames. Click to edit.",
+                            settings.cents, settings.frames
+                        ));
+                    }
+                }
             }
         }
         for span in channels.inputs[i].envelope.iter().filter(|_| !raw) {
@@ -805,6 +846,9 @@ impl Studio {
                 let k = window.frame(canvas, pointer, cell);
                 let first = window.frame(canvas, origin, cell);
                 if range {
+                    if cell && view.tool == Tool::Correct && local::recall(view, channels, i, k) {
+                        return changed;
+                    }
                     if view.selected.is_some() {
                         view.selected = Some(i)
                     }
@@ -970,7 +1014,7 @@ impl Studio {
                 let current=ui.button(if short{"Hear current"}else{"Hear after"});
                 self.mark("repair-after",current.rect);
                 if current.on_hover_text("Play this range including the current repairs.").clicked(){preview=Some(false)}
-            } else if view.tool!=Tool::Noise && ui.button("Hear range").on_hover_text("Play only the chosen input or both channels with the block routing.").clicked(){preview=Some(false);}
+            } else if !matches!(view.tool,Tool::Noise | Tool::Correct) && ui.button("Hear range").on_hover_text("Play only the chosen input or both channels with the block routing.").clicked(){preview=Some(false);}
             hint(
                 ui,
                 format!(
@@ -982,6 +1026,10 @@ impl Studio {
         });
         view.set([a, z]);
         let mut operation = None;
+        if view.tool == Tool::Correct {
+            self.correction_controls(ui, b, info, view);
+            return false;
+        }
         if view.tool == Tool::Noise {
             self.noise_controls(ui, b, view, info);
             return false;

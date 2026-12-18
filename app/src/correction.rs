@@ -1,11 +1,6 @@
 //! Local pitch and timing live on each editable input. The original PCM,
 //! placement clock and the length of the recording do not change.
-use crate::{
-    channels::Route,
-    commands::{Command, Session},
-    elastic,
-    project::*,
-};
+use crate::{channels::Route, commands::Session, elastic, project::*, repair::Prepared};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::{
@@ -201,19 +196,6 @@ pub struct Plan {
     lanes: [bool; 2],
     settings: Settings,
 }
-pub struct Prepared {
-    project: Id,
-    rev: u64,
-    block: Block,
-}
-impl Prepared {
-    pub fn command(self, s: &Session) -> Result<Command> {
-        if (self.project, self.rev) != (s.p.id, s.rev) {
-            return Err("The song changed. Select the note or phrase again.".into());
-        }
-        Ok(Command::Edit(self.block))
-    }
-}
 fn check(stop: &AtomicBool) -> Result<()> {
     if stop.load(Ordering::Acquire) {
         Err("Local correction cancelled. The recording is unchanged.".into())
@@ -334,10 +316,14 @@ impl Plan {
         }
         route.validate(&self.asset)?;
         check(stop)?;
-        Ok(Prepared {
-            project: self.project,
-            rev: self.rev,
-            block,
-        })
+        let message = if self.settings == Settings::default() {
+            "Reset this range. Other notes and the source recording are unchanged.".to_owned()
+        } else {
+            format!(
+                "Applied {:+} cents and {:+} source frames. Undo restores the earlier version.",
+                self.settings.cents, self.settings.frames
+            )
+        };
+        Ok(Prepared::new(self.project, self.rev, block, message))
     }
 }

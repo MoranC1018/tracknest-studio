@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Correct the pitch of one recorded note or move a phrase within a gap. Compare dry and edited sound, recall an edit on the waveform, and reset it without changing the original take. Saved corrections require project format 16.
 - Drag Arrange, Create, Mixer and Export tabs into independent windows. Dock them by the header or use Window to save, restore or reset the layout. Each window shares playback, edits and undo.
 - Closing a menu with Escape keeps the selection and the automation lane open. Delete no longer reaches clips underneath a menu.
 - Open tools from the menu bar or with Find. Press F10 for menu navigation and F1 for the offline feature guide.
