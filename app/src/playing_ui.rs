@@ -8,6 +8,7 @@ pub(super) enum Target {
     Clip(Id),
     Pattern(Id),
     Note(Id, Id),
+    // Beat targets carry the row track so the nested clip stays in the preview.
     Piece(Id),
     Hit(Id, Id),
 }
@@ -25,48 +26,46 @@ pub(super) struct Draft {
     original: Playing,
     value: Playing,
     audible: bool,
+    beat_clip: Playing,
 }
 
-pub(super) fn description(v: Playing) -> String {
+/// Show only fields somebody actually set. A pinned zero still matters.
+pub(super) fn settings_line(label: &str, v: Playing) -> String {
+    if v.empty() {
+        return String::new();
+    }
+    let fields = [
+        v.cents.map(|x| format!("Tuning {x:+} cents")),
+        v.tone_db.map(|x| format!("Tone {x:+} dB")),
+        v.attack_db.map(|x| format!("Attack {x:+} dB")),
+        v.damp_db_s.map(|x| format!("Damping {x} dB/s")),
+    ];
     format!(
-        "Tuning {:+} cents  /  Tone {:+} dB\nAttack {:+} dB  /  Damping {} dB/s",
-        v.cents.unwrap_or(0),
-        v.tone_db.unwrap_or(0),
-        v.attack_db.unwrap_or(0),
-        v.damp_db_s.unwrap_or(0)
+        "\n{label}  /  {}",
+        fields.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     )
 }
 pub(super) fn clip_description(b: &Block, c: &Placement) -> String {
     let Kind::Notes { playing, notes, .. } = &b.kind else {
         return String::new();
     };
-    let local = if c.playing.empty() {
-        "Following notes"
-    } else {
-        "Clip overrides"
-    };
-    let extra = if notes.iter().any(|n| !n.playing.empty()) {
-        "\nIndividual notes have settings of their own."
-    } else {
-        ""
-    };
-    format!(
-        "\nRight-click for Performance. {local}.\n{}{}\nPattern defaults\n{}",
-        description(c.playing.over(*playing)),
-        extra,
-        description(*playing)
-    )
+    let mut text = String::from("\nRight-click for Performance.");
+    text.push_str(&settings_line("Clip", c.playing));
+    let until = c.offset + c.span.unwrap_or(b.length - c.offset);
+    if notes
+        .iter()
+        .any(|n| n.at + n.len > c.offset && n.at < until && !n.playing.empty())
+    {
+        text.push_str("\nIndividual notes have settings of their own.");
+    }
+    text.push_str(&settings_line("Pattern", *playing));
+    text
 }
 pub(super) fn note_description(n: &Note, base: Playing) -> String {
-    let label = if n.playing.empty() {
-        "Following pattern"
-    } else {
-        "Note overrides"
-    };
     format!(
-        "Right-click for Performance. {label}.\n{}\nPattern defaults\n{}",
-        description(n.playing.over(base)),
-        description(base)
+        "Right-click for Performance.{}{}",
+        settings_line("Note", n.playing),
+        settings_line("Pattern", base)
     )
 }
 
@@ -79,13 +78,17 @@ impl Target {
     }
     fn draft(self, owner: ViewportId, session: &Session) -> Option<Draft> {
         let p = &session.p;
-        let (id, c) = match self {
+        let (id, c, beat_clip) = match self {
             Self::Clip(c) => {
                 let clip = p.clip(c)?;
-                (clip.block, Some(clip))
+                (clip.block, Some(clip), Playing::default())
             }
-            Self::Pattern(id) | Self::Note(id, _) | Self::Piece(id) | Self::Hit(id, _) => {
-                (id, None)
+            Self::Pattern(id) | Self::Note(id, _) => (id, None, Playing::default()),
+            Self::Piece(track) | Self::Hit(track, _) => {
+                let [clip] = p.track(track)?.clips.as_slice() else {
+                    return None;
+                };
+                (clip.block, None, clip.playing)
             }
         };
         let b = p.blocks.get(&id)?;
@@ -164,6 +167,7 @@ impl Target {
             original,
             value: original,
             audible,
+            beat_clip,
         })
     }
 }
@@ -217,6 +221,11 @@ impl Draft {
             }
             _ => return None,
         };
+        if !self.beat_clip.empty() {
+            for n in b.notes_mut()? {
+                n.playing = self.beat_clip.over(n.playing);
+            }
+        }
         b.id = 0;
         Some(b)
     }
@@ -389,7 +398,11 @@ impl Studio {
                     }
                     _ => "These defaults apply unless a note or clip sets its own value.",
                 };
-                hint(ui, message);
+                if d.beat_clip.empty() {
+                    hint(ui, message);
+                } else {
+                    hint(ui, settings_line("Clip takes priority", d.beat_clip).trim());
+                }
                 ui.separator();
                 self.performance_fields(ui, &mut d);
                 ui.add_space(2.);

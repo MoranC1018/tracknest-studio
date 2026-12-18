@@ -72,6 +72,67 @@ fn audition(r: &mut Rig, what: &str) -> Vec<[f32; 2]> {
     crate::device::rehearse(&p, RATE, 384).unwrap()
 }
 #[test]
+fn collapsed_hints_name_only_pinned_fields_and_distinguish_explicit_zero() {
+    let (r, id, placement, _) = setup(980., 640.);
+    let mut b = r.app.session.p.blocks[&id].clone();
+    let mut c = r.app.session.p.clip(placement).unwrap().clone();
+    let hint = playing_ui::clip_description(&b, &c);
+    assert_eq!(hint.trim(), "Right-click for Performance.");
+    let Kind::Notes { notes, playing, .. } = &mut b.kind else {
+        unreachable!()
+    };
+    assert_eq!(
+        playing_ui::note_description(&notes[0], *playing),
+        "Right-click for Performance."
+    );
+    playing.tone_db = Some(-6);
+    notes[1].playing.tone_db = Some(0);
+    let hint = playing_ui::note_description(&notes[1], *playing);
+    assert!(
+        hint.contains("Note")
+            && hint.contains("Tone +0 dB")
+            && hint.contains("Pattern")
+            && hint.contains("Tone -6 dB"),
+        "{hint}"
+    );
+    assert!(!hint.contains("Tuning") && !hint.contains("Attack"));
+    c.playing.cents = Some(-3);
+    c.span = Some(PPQ);
+    let hint = playing_ui::clip_description(&b, &c);
+    assert!(hint.contains("Tuning -3 cents") && hint.contains("Tone -6 dB"));
+    assert_eq!(hint.matches("Tone").count(), 1);
+    assert!(!hint.contains("Individual"));
+    c.span = None;
+    assert!(playing_ui::clip_description(&b, &c).contains("Individual"));
+}
+
+#[test]
+fn grid_audition_respects_overrides_on_the_nested_drum_clip() {
+    let mut r = Rig::new(1280., 810.);
+    wait_for_ui(&mut r);
+    press(&mut r, "blank-beat");
+    press(&mut r, "step-0-0");
+    let g = crate::beats::Grid::read(&r.app.session.p, r.app.focus).unwrap();
+    let row = g.rows[0].as_ref().unwrap();
+    let mut placement = r.app.session.p.track(row.track).unwrap().clips[0].clone();
+    placement.playing.cents = Some(100);
+    r.app.apply(Command::Adjust(placement));
+    wait_for_ui(&mut r);
+    for key in ["step-0-0", "beat-sound-0"] {
+        right(&mut r, key, None);
+        let original = audition(&mut r, "touch-original");
+        type_in(&mut r, "touch-cents", "-140").unwrap();
+        assert!(
+            original == audition(&mut r, "touch-hear"),
+            "clip wins for {key}"
+        );
+        type_in(&mut r, "touch-attack", "6").unwrap();
+        assert!(original != audition(&mut r, "touch-hear"));
+        press(&mut r, "touch-cancel");
+    }
+}
+
+#[test]
 fn one_placement_carries_a_different_touch_without_changing_its_sibling() {
     let (mut r, b, a, c) = setup(980., 640.);
     let original = r.app.session.p.blocks[&b].clone();

@@ -115,12 +115,40 @@ fn velocity(n: &Note) -> u8 {
     (n.velocity * 127.).round().clamp(1., 127.) as u8
 }
 
-fn piece(p: &Project, row: &crate::beats::Row) -> Option<Playing> {
-    let Kind::Notes { playing, .. } = &p.blocks.get(&row.block)?.kind else {
-        return None;
-    };
-    Some(p.track(row.track)?.clips.first()?.playing.over(*playing))
+// The grid edits the shared drum. The inner clip may still override it.
+#[derive(Clone, Copy, Default)]
+struct VoiceSettings {
+    clip: Playing,
+    drum: Playing,
 }
+
+impl VoiceSettings {
+    fn read(p: &Project, row: &crate::beats::Row) -> Option<Self> {
+        let Kind::Notes { playing, .. } = &p.blocks.get(&row.block)?.kind else {
+            return None;
+        };
+        let [clip] = p.track(row.track)?.clips.as_slice() else {
+            return None;
+        };
+        Some(Self {
+            clip: clip.playing,
+            drum: *playing,
+        })
+    }
+
+    fn base(self) -> Playing {
+        self.clip.over(self.drum)
+    }
+
+    fn hint(self) -> String {
+        format!(
+            "{}{}",
+            playing_ui::settings_line("Clip takes priority", self.clip),
+            playing_ui::settings_line("Drum", self.drum)
+        )
+    }
+}
+
 impl Studio {
     pub(super) fn new_beat(&mut self) {
         let name = format!(
@@ -304,7 +332,7 @@ impl Studio {
             };
             let tint = COLORS[i];
             let settings = used
-                .and_then(|row| piece(&self.session.p, row))
+                .and_then(|row| VoiceSettings::read(&self.session.p, row))
                 .unwrap_or_default();
             let name = ui.put(
                 rect(0., l.label - 63.),
@@ -316,20 +344,17 @@ impl Studio {
                 .fill(ROW),
             );
             self.mark(format!("beat-sound-{i}"), name.rect);
-            if !settings.empty() {
+            if !settings.base().empty() {
                 ui.painter()
                     .circle_filled(name.rect.left_top() + vec2(5., 5.), 3., LILAC);
             }
             if let Some(row) = used {
                 if name.secondary_clicked() {
-                    self.open_performance(ui, playing_ui::Target::Piece(row.block));
+                    self.open_performance(ui, playing_ui::Target::Piece(row.track));
                 }
             }
             let info = if used.is_some() {
-                format!(
-                    "Right-click to edit this drum.\n{}",
-                    playing_ui::description(settings)
-                )
+                format!("Right-click to edit this drum.{}", settings.hint())
             } else {
                 "Add a hit to tune this drum.".to_owned()
             };
@@ -339,7 +364,7 @@ impl Studio {
             {
                 let mut n = Note::new(sound.1, 0, STEP / 2);
                 n.velocity = f32::from(self.beat.strength) / 127.;
-                n.playing = settings;
+                n.playing = settings.base();
                 self.preview(Block::notes(sound.name(), sound.0, PPQ, vec![n]), None);
             }
             let Some(part) = used else { continue };
@@ -526,9 +551,12 @@ impl Studio {
             let n = g.note(pad.0, pad.1);
             if resp.hovered() {
                 if let (Some(n), Some(row)) = (n, g.rows[pad.0].as_ref()) {
-                    let base = piece(&self.session.p, row).unwrap_or_default();
-                    resp.clone()
-                        .on_hover_text(playing_ui::note_description(n, base));
+                    let settings = VoiceSettings::read(&self.session.p, row).unwrap_or_default();
+                    resp.clone().on_hover_text(format!(
+                        "Right-click for Performance.{}{}",
+                        playing_ui::settings_line("Hit", n.playing),
+                        settings.hint()
+                    ));
                 }
             }
             if press && (resp.hovered() || resp.is_pointer_button_down_on()) {
@@ -575,7 +603,7 @@ impl Studio {
                 if trace.secondary && trace.touched.len() == 1 {
                     let (i, s) = trace.last;
                     if let (Some(row), Some(n)) = (&g.rows[i], g.note(i, s)) {
-                        self.open_performance(ui, playing_ui::Target::Hit(row.block, n.id));
+                        self.open_performance(ui, playing_ui::Target::Hit(row.track, n.id));
                     }
                     return;
                 }
@@ -693,12 +721,13 @@ impl Studio {
             self.mark("beat-brush", b.rect);
             b.on_hover_text("Strength of the next hits you draw. Shift paints an accent at 127.");
             if let Some(row) = &g.rows[r] {
-                let changed = piece(&self.session.p, row).is_some_and(|v| !v.empty());
-                self.performance_button(ui, playing_ui::Target::Piece(row.block), changed);
+                let changed =
+                    VoiceSettings::read(&self.session.p, row).is_some_and(|v| !v.base().empty());
+                self.performance_button(ui, playing_ui::Target::Piece(row.track), changed);
                 if let Some(n) = hit {
                     self.performance_button(
                         ui,
-                        playing_ui::Target::Hit(row.block, n.id),
+                        playing_ui::Target::Hit(row.track, n.id),
                         !n.playing.empty(),
                     );
                 }
