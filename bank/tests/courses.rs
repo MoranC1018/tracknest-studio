@@ -110,6 +110,74 @@ fn a_bright_stroke_rings_then_releases_without_a_sustained_buzz() {
     }
 }
 
+// A pick should leave a distinct fundamental even when the two courses
+// happen to be in opposition. The combined bridge and pick edge should
+// briefly light up the upper harmonics on the lower strings, too.
+#[test]
+fn low_strokes_have_a_stable_root_and_a_short_bright_pick() {
+    for key in [45, 50, 55] {
+        let f = 440. * 2f32.powf((key as f32 - 69.) / 12.);
+        let mut body = 0.;
+        let mut root = 0.;
+        let mut edge = 0.;
+        let mut decay = 0.;
+        let mut faintest = f32::MAX;
+        for seed in [1, 2001, 4419, 22017, 91078, 155000] {
+            let v = note(key, 0.8, seed, 48000, 0);
+            let tone = &v[2500..11500];
+            let fundamental = level_at(tone, f).powi(2);
+            root += fundamental;
+            body += power(tone);
+            faintest = faintest.min(fundamental / power(tone));
+            // A 20 ms analysis window has 50 Hz bins.
+            let sheen = |s: &[f32]| {
+                (90..150)
+                    .map(|i| level_at(s, (i * 50) as f32).powi(2))
+                    .sum::<f32>()
+                    / power(s)
+            };
+            edge += sheen(&v[2640..3600]);
+            decay += sheen(&v[11100..12060]);
+        }
+        let root_share = root / body;
+        let pick = edge / 6.;
+        let ring = decay / edge;
+        assert!(
+            (0.006..0.12).contains(&root_share)
+                && faintest > 0.001
+                && (0.025..0.19).contains(&pick)
+                && (0.012..0.29).contains(&ring),
+            "key {key} fundamental {root_share} weakest {faintest} pick {pick} remaining {ring}"
+        );
+    }
+}
+
+// In the lead register, a pluck has a clear start and rings more quietly.
+// A long fade-in with a steady body gives the impression of a held wind tone.
+#[test]
+fn upper_courses_speak_early_and_quieten_under_the_finger() {
+    for key in [64, 69, 74] {
+        let mut initial = 0.;
+        let mut peak = 0.;
+        let mut ring = 0.;
+        for seed in 90..98 {
+            let v = note(key, 0.72, seed, 48000, 0);
+            initial += power(&v[600..1500]);
+            peak += power(&v[1550..4050]);
+            ring += power(&v[9400..13100]);
+        }
+        assert!(
+            initial > 0.52 * peak
+                && initial < 1.7 * peak
+                && ring > 0.19 * peak
+                && ring < 0.49 * peak,
+            "key {key}, attack {} ring {}",
+            initial / peak,
+            ring / peak
+        );
+    }
+}
+
 #[test]
 fn repeatable_strokes_remain_safe_at_the_supported_pitches_and_sample_rates() {
     for rate in [8000, 44100, 96000] {

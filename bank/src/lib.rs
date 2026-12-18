@@ -520,6 +520,7 @@ pub struct Voice {
     detune_phase: f32,
     detune_step: f32,
     t: f32,
+    attack: f32,
     dt: f32,
     velocity: f32,
     release_age: f32,
@@ -589,6 +590,12 @@ impl Voice {
             detune_phase: 0.,
             detune_step: if step[0] < 0.45 { step[0] * 1.006 } else { 0. },
             t: 0.,
+            attack: if matches!(p.mode, Mode::Paired) {
+                // Shorter vibrating lengths reach the bridge sooner.
+                p.attack * (147. / hz).clamp(0.39, 1.)
+            } else {
+                p.attack
+            },
             dt,
             velocity,
             body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),
@@ -602,10 +609,16 @@ impl Voice {
         })
     }
     fn envelope(&self) -> f32 {
-        if self.t < self.p.attack {
-            return self.t / self.p.attack;
+        if self.t < self.attack {
+            let a = self.t / self.attack;
+            return if matches!(self.p.mode, Mode::Paired) {
+                // A rounded pick contact keeps the onset clear of a hard edge.
+                a * a * (3. - 2. * a)
+            } else {
+                a
+            };
         }
-        let x = ((self.t - self.p.attack) / self.p.decay).clamp(0., 1.);
+        let x = ((self.t - self.attack) / self.p.decay).clamp(0., 1.);
         let y = (1. - x) * (1. - x);
         self.p.sustain + (1. - self.p.sustain) * y
     }
@@ -617,7 +630,7 @@ impl Voice {
     }
     pub fn finished(&self) -> bool {
         (self.release_age >= self.p.release)
-            || (self.p.sustain == 0. && self.t >= self.p.attack + self.p.decay)
+            || (self.p.sustain == 0. && self.t >= self.attack + self.p.decay)
     }
     pub fn next_sample(&mut self) -> f32 {
         if self.finished() {
