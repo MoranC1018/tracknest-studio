@@ -277,6 +277,10 @@ In **Window Seat**, the two voice clips share a recording. The first keeps six b
 
 ### Rehearse and reuse
 
+Click the ruler where you want to start. Press **Play** or Space. **Stop** leaves the cursor where you stopped. When the song ends by itself, the cursor returns to your starting point. **Fit** keeps the last clips in view while the effects ring out.
+
+If you jump a long way into a song, Tracknest needs to prepare earlier echoes, notes and reverb. It starts doing this while the cursor rests. An immediate jump can take longer. Open **Monitor** to check the playback queue.
+
 1. Drag across the ruler in **Arrange** to mark the passage in blue. Drag either end to resize it. Work in either direction. Hold Shift for exact time between grid lines. To repeat one or more clips, select them and press Ctrl+L. The range includes the gaps and you hear the whole mix. Use Solo to hear a single track.
 2. Press Space to hear it. **L** turns repeat off or on. Turn it off during playback to continue past Out and hear the rest of the song. Effects can ring across the repeat. Allow for audio already queued at the output. Clicking the ruler seeks. **Go to start** stops and rewinds. With no mark, Loop repeats from the starting playhead to the end.
 3. In **Ranges**, choose **One bar** for a bar from the playhead or **Use clips** for the selection. **Beats** follows tempo changes. Click In or Out to type bar.beat.tick, starting at 1.1.0 with 960 ticks per beat. **Time** keeps both ends fixed. Use **Frames** for exact positions at 48 kHz. Out is the first frame left out. Switching to Beats rounds to ticks.

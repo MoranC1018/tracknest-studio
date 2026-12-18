@@ -64,7 +64,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Place at cursor](Guide.md#arrange-and-reuse) | — | Put the current block on the selected track at the playhead. |
 | [Set song tempo](Guide.md#arrange-and-reuse) | — | Set a faster tempo at the start of the chorus. |
 | [Go to start](Guide.md#rehearse-and-reuse) | `Home` | Return to the start of the open song or group. |
-| [Play or stop](Guide.md#rehearse-and-reuse) | `Space` | Listen to the song from the cursor or stop it. |
+| [Play or stop](Guide.md#rehearse-and-reuse) | `Space` | Start at the cursor. Stop to hold your position, or play to the end to return to the cue. |
 | [Loop playback](Guide.md#rehearse-and-reuse) | `L` | Repeat the marked range while checking an edit. |
 | [Loop range](Guide.md#rehearse-and-reuse) | — | Mark two bars on the ruler for rehearsal. |
 | [Loop selected clips](Guide.md#rehearse-and-reuse) | `Ctrl+L` | Repeat the combined span of the selected placements. |
