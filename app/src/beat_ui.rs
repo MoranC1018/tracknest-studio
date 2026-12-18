@@ -316,22 +316,28 @@ impl Studio {
             {
                 self.beat.to(bar.min(g.bars - 2));
             }
-            let sounds=ui.menu_button("Drum sounds", |ui| {
+            let sounds = ui.menu_button("Drum sounds", |ui| {
                 ui.strong("Change a drum");
                 hint(ui, "Keep hits, timing and mix.");
                 ui.separator();
-                egui::Grid::new("voices").spacing([12.,4.]).show(ui,|ui| {
+                egui::Grid::new("voices").spacing([12., 4.]).show(ui, |ui| {
                     for (i, color) in COLORS.iter().enumerate() {
-                        let sound=g.sound(i);
-                        let Some(next)=sound.alternate() else {continue};
+                        let sound = g.sound(i);
+                        let Some(next) = sound.alternate() else {
+                            continue;
+                        };
                         ui.colored_label(*color, sound.name());
-                        let b=ui.button(format!("Use {}",next.name()));
-                        self.mark(format!("beat-swap-{i}"),b.rect);
+                        let b = ui.button(format!("Use {}", next.name()));
+                        self.mark(format!("beat-swap-{i}"), b.rect);
                         if b.on_hover_text("Keep the timing, tuning and accents on this row. Click the drum name in the grid to listen.").clicked() {
-                            let edit=Edit::Replace{group,from:sound.0.into(),to:next.0.into()};
-                            if self.apply(Command::Beat(edit)).is_some(){
-                                self.beat.at.0=i;
-                                self.tell(format!("Using {}. Click its name to listen.",next.name()));
+                            let edit = Edit::Replace {
+                                group,
+                                from: sound.0.into(),
+                                to: next.0.into(),
+                            };
+                            if self.apply(Command::Beat(edit)).is_some() {
+                                self.beat.at.0 = i;
+                                self.tell("Click a drum name in the grid to hear the current sound.");
                             }
                             ui.close_menu();
                         }
@@ -339,7 +345,7 @@ impl Studio {
                     }
                 });
                 ui.separator();
-                hint(ui,"Linked repeats change together.");
+                hint(ui, "Linked repeats change together.");
             });
             self.mark("beat-sounds", sounds.response.rect);
             sounds.response.on_hover_text("Try another kick, snare or hi-hat on the same rhythm.");

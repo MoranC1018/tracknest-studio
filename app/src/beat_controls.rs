@@ -91,10 +91,16 @@ fn drum_sounds_menu_changes_the_selected_row_and_keeps_grid_edits_live() {
             assert_eq!(kit(&r).sound(row).0, name);
             assert_eq!(r.app.session.rev, rev + 1);
             assert_eq!(kit(&r).hits(), count);
-            assert!(r.app.session.undo());
+            let replaced = kit(&r).sound(row);
+            key(&mut r, Key::Z, Modifiers::COMMAND);
             r.frame(vec![]);
             assert_eq!(kit(&r).sound(row).0, old.0);
-            assert!(r.app.session.redo());
+            assert!(
+                !r.app.alert.contains(replaced.name()),
+                "Undo left the wrong drum in the status bar: {}",
+                r.app.alert
+            );
+            key(&mut r, Key::Y, Modifiers::COMMAND);
             r.frame(vec![]);
             hit(&mut r, row, step);
             let grid = kit(&r);
