@@ -60,6 +60,8 @@ pub(crate) struct Shape {
     settle: f32,
     decay: f64,
     damping: f64,
+    // Gain carried across an already sounding, monophonic note boundary.
+    handoff: Option<(f32, u16, u16)>,
 }
 impl Shape {
     pub(crate) fn new(v: Playing) -> Option<Self> {
@@ -84,9 +86,43 @@ impl Shape {
             decay: 1.,
             settle: (-1.0 / (0.078 * RATE as f32)).exp(),
             damping: 10_f64.powf(-f64::from(damping) / (20. * f64::from(RATE))),
+            handoff: None,
         })
     }
+    // The synthesizer already joins phases and velocities. Starting a fresh
+    // high shelf at zero or applying a new strike instantly would still
+    // create a step. Carry the old gain into a short, post-join crossfade.
+    // Work this out on the plan so seeks and repeats need no shared state.
+    pub(crate) fn join(
+        next: &mut Option<Self>,
+        previous: Option<&Self>,
+        elapsed: u64,
+        length: u64,
+    ) {
+        if previous.is_none() && next.is_none() {
+            return;
+        }
+        let gain = previous.map_or(1., |s| {
+            let attack = f64::from(s.strike) * f64::from(s.settle).powf(elapsed as f64);
+            ((1. + attack) * s.damping.powf(elapsed as f64)) as f32
+        });
+        if next.is_none() && gain == 1. {
+            return;
+        }
+        let shape = next.get_or_insert_with(|| Self {
+            shelf: [1., 0., 0.],
+            state: [0.; 2],
+            strike: 0.,
+            settle: 1.,
+            decay: 1.,
+            damping: 1.,
+            handoff: None,
+        });
+        let frames = (length / 2).clamp(1, u64::from(RATE / 250)) as u16;
+        shape.handoff = Some((gain, 0, frames));
+    }
     pub(crate) fn frame(&mut self, mut x: [f32; 2]) -> [f32; 2] {
+        let input = x;
         let envelope = (1. + self.strike) * self.decay as f32;
         // 78 ms time constant at the native render rate. Trim denormals.
         self.strike = if self.strike.abs() < 1e-8 {
@@ -105,6 +141,14 @@ impl Shape {
             let next = b1 * *y - a1 * out;
             *s = if next.abs() < 1e-20 { 0. } else { next };
             *y = out * envelope;
+        }
+        if let Some((gain, age, frames)) = self.handoff {
+            let q = f32::from(age) / f32::from(frames);
+            let mix = q * q * (3. - 2. * q);
+            for (v, y) in input.into_iter().zip(&mut x) {
+                *y = v * gain * (1. - mix) + *y * mix;
+            }
+            self.handoff = (age + 1 < frames).then_some((gain, age + 1, frames));
         }
         x
     }

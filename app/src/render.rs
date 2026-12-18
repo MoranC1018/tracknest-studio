@@ -982,6 +982,12 @@ fn join_solo_notes(events: &mut [Event]) {
             if let (Sound::Synth(previous), Sound::Synth(next)) = (&a.sound, &mut b.sound) {
                 if next.join(previous, a.off - a.start, b.off - b.start) {
                     a.until = a.off;
+                    crate::playing::Shape::join(
+                        &mut b.touch,
+                        a.touch.as_ref(),
+                        a.off - a.start,
+                        b.off - b.start,
+                    );
                 }
             }
         }

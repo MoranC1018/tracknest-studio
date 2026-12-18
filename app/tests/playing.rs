@@ -652,3 +652,58 @@ fn inactive_contact_is_preserved_in_a_nested_fork_without_revoicing_it() {
     s.p.add(spare);
     assert_eq!(storage::required_version(&s.p), 25);
 }
+
+#[test]
+fn note_touch_does_not_step_the_level_of_an_already_sounding_string() {
+    let strong = Playing {
+        attack_db: Some(8),
+        tone_db: Some(10),
+        ..Default::default()
+    };
+    let damped = Playing {
+        damp_db_s: Some(26),
+        tone_db: Some(-9),
+        ..Default::default()
+    };
+    let dry = Playing::default();
+    for (leaving, arriving) in [(dry, strong), (damped, dry), (damped, strong)] {
+        let (mut s, _, b) = song("picked-bass");
+        let mut part = s.p.blocks[&b].clone();
+        let Kind::Notes { notes, playing, .. } = &mut part.kind else {
+            unreachable!()
+        };
+        playing.string_contact = Some(95);
+        let join = PPQ + 47;
+        notes[0].key = 31;
+        notes[0].len = join;
+        notes[0].playing = leaving;
+        notes[1].key = 34;
+        notes[1].at = join;
+        notes[1].playing = arriving;
+        s.apply(Command::Edit(part.clone())).unwrap();
+        let audio = read(&s.p);
+        let at = s.p.frame(join) as usize;
+        let delta = (audio[at][0] - audio[at - 1][0]).abs();
+        assert!(
+            delta < 0.012,
+            "unexpected level step {delta} at a held fret"
+        );
+        let preview =
+            tracknest::device::rehearse_window(&s.p, at as u64 + 37..at as u64 + 710, RATE, 137)
+                .unwrap();
+        assert_eq!(preview, audio[at + 37..at + 710]);
+
+        // Changing touch belongs to the arrival. No pre-echo or edits
+        // to the first note, and no leakage after the transition.
+        part.notes_mut().unwrap()[1].playing = dry;
+        s.apply(Command::Edit(part.clone())).unwrap();
+        let plain_end = read(&s.p);
+        assert!(plain_end[..at] == audio[..at]);
+        if arriving != dry {
+            assert!(plain_end[at + 500..at + 2300] != audio[at + 500..at + 2300]);
+        }
+        part.notes_mut().unwrap()[0].playing = dry;
+        s.apply(Command::Edit(part)).unwrap();
+        assert!(plain_end[at + 500..] == read(&s.p)[at + 500..]);
+    }
+}

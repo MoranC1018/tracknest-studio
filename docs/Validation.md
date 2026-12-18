@@ -66,7 +66,8 @@ From the first song bar, sketch a pattern and a recorded part, then add two more
 
 1. Draw two different low notes in one Picked Bass pattern. Let them touch. Place it twice with **Linked Copy**, then save. Try **Performance > String contact** at 90% on one clip, compare the two attacks, undo and redo. Check the [preview and reset](../app/src/playing_controls.rs) at both window sizes.
 2. Leave a short gap before the second note. Compare the distinct pick attack with [the connected slide](../bank/tests/contact.rs). Listen to the whole pattern in each case. Restore the slide. Confirm that changing the sound leaves the control inactive and **Inherit** removes the stored value.
-3. Save a new format 25 copy with contact applied, reopen and compare playback, a seek into the transition and float WAV samples. Confirm the [original file, linked placements and deep copies](../app/tests/playing.rs) retain the expected settings.
+3. Raise **Attack** and **Tone** on the arriving note, then add **Damping** to the first note. Check that the slide still has a continuous onset. Seek into the first few milliseconds and verify the [note touch transition](../app/tests/playing.rs).
+4. Save a new format 25 copy with contact applied, reopen and compare playback, a seek into the transition and float WAV samples. Confirm the [original file, linked placements and deep copies](../app/tests/playing.rs) retain the expected settings.
 
 ## Compare a drum row with one accented hit
 
