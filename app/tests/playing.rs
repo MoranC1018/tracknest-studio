@@ -127,6 +127,41 @@ fn linked_placements_and_nested_deep_copies_preserve_the_right_values() {
 }
 
 #[test]
+fn paired_strings_stay_playable_in_the_bin_and_on_a_track_after_an_upgrade() {
+    let dir = scratch::dir("paired");
+    let (mut s, _, b) = song("steel-strings");
+    let old = dir.join("First.nest");
+    storage::save(&s.p, &old).unwrap();
+    let bytes = fs::read(&old).unwrap();
+    assert_eq!(&bytes[..8], b"TRACKN14");
+    // Only opening an older document makes it an import source.
+    s.p = storage::open(&old).unwrap();
+    let dry = read(&s.p);
+    let spare =
+        s.p.add(Block::notes("Unused", "paired-strings", BAR, vec![]));
+    assert_eq!(storage::required_version(&s.p), 20);
+    s.p.blocks.remove(&spare);
+    assert_eq!(storage::required_version(&s.p), 14);
+    let Kind::Notes { preset, .. } = &mut s.p.blocks.get_mut(&b).unwrap().kind else {
+        unreachable!()
+    };
+    *preset = "paired-strings".into();
+    let struck = read(&s.p);
+    assert!(struck != dry);
+    assert!(storage::save(&s.p, &old).is_err());
+    assert_eq!(bytes, fs::read(&old).unwrap());
+    let new = dir.join("Second.nest");
+    storage::save(&s.p, &new).unwrap();
+    let mut changed = fs::read(&new).unwrap();
+    assert_eq!(&changed[..8], b"TRACKN20");
+    assert!(read(&storage::open(&new).unwrap()) == struck);
+    changed[..8].copy_from_slice(b"TRACKN19");
+    let invalid = dir.join("Mislabeled.nest");
+    fs::write(&invalid, changed).unwrap();
+    assert!(storage::open(&invalid).is_err());
+}
+
+#[test]
 fn struck_instruments_need_format_18_even_before_placement() {
     let root = scratch::dir("kit-format");
     for (name, prior) in [

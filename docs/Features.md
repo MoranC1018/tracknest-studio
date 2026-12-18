@@ -161,6 +161,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 
 | Control | Shortcut | Try this |
 | --- | --- | --- |
+| [Paired Strings](Guide.md#shape-an-instrumental-part) | — | Try two strings under one pick, then add a slow chorus on that channel. |
 | [Hear demo / Try melody / Apply sound](Guide.md#shape-an-instrumental-part) | — | Compare a plucked part with Hammer Piano before applying it. |
 | [Extract notes / Restore sung timing](Guide.md#turn-a-melody-into-notes) | — | Try correction on a hum, then compare its original timing. |
 | [Try harmony](Guide.md#turn-a-melody-into-notes) | — | Choose an interval and audition a response before keeping it. |

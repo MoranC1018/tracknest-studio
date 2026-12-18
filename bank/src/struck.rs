@@ -4,7 +4,7 @@
 use super::{body::Partial, Mode, TAU};
 
 #[derive(Clone)]
-struct Band {
+pub(super) struct Band {
     feed: f32,
     a1: f32,
     a2: f32,
@@ -14,7 +14,7 @@ struct Band {
     fade: f32,
 }
 impl Band {
-    fn new(centre: f32, q: f32, level: f32, loss: f32, dt: f32) -> Self {
+    pub(super) fn new(centre: f32, q: f32, level: f32, loss: f32, dt: f32) -> Self {
         // Peak-gain band pass. Keep the peak below Nyquist even on a
         // low-rate preview device. Balance the energy of a white input.
         let (s, c) = (TAU * (centre * dt).min(0.40)).sin_cos();
@@ -31,7 +31,7 @@ impl Band {
             fade: (-loss * dt).exp(),
         }
     }
-    fn next(&mut self, noise: f32) -> f32 {
+    pub(super) fn next(&mut self, noise: f32) -> f32 {
         let input = self.feed * noise;
         let out = input + self.z1;
         self.z1 = self.z2 - self.a1 * out;

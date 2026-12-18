@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::TAU;
 mod body;
+mod courses;
 mod struck;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +48,7 @@ enum Mode {
     Punch,
     Wire,
     Pedal,
+    Paired,
 }
 
 macro_rules! p {
@@ -54,7 +56,7 @@ macro_rules! p {
         Preset{id:$id,name:$name,family:Family::$f,partials:[$($h),+],attack:$a,decay:$d,sustain:$s,release:$r,mode:Mode::$mode}
     };
 }
-pub static PRESETS: [Preset; 38] = [
+pub static PRESETS: [Preset; 39] = [
     p!(
         "soft-keys",
         "Felt Keys",
@@ -186,6 +188,17 @@ pub static PRESETS: [Preset; 38] = [
         3.1,
         0.,
         0.24
+    ),
+    p!(
+        "paired-strings",
+        "Paired Strings",
+        Pluck,
+        Paired,
+        [1., 0., 0., 0., 0.],
+        0.051,
+        3.2,
+        0.,
+        0.165
     ),
     p!(
         "palm-mute",

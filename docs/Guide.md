@@ -24,6 +24,8 @@ Choose **Hammer Piano**, **Finger Bass**, **Steel Strings**, **Palm Mute** or **
 
 In **Draw a beat**, put **Frame Drum** on the downbeat and **Brush Snare** on the backbeat. Adjust the hit velocity, timing or swing. Both sounds have their own editable row. The seven new sounds require project format 14.
 
+For a bright repeated line, open an instrument pattern in **Create**, choose **Paired Strings** under **Pluck** and select **Try melody**. Two strings ring at slightly different pitches. Alternate light and firm notes to change the pick attack. Choose **Apply sound** to keep it. For width, try **Chorus** on that track in **Mixer**. This instrument requires format 20 even in an unplaced pattern. Choose a new name when saving an upgrade.
+
 ### Edit a performance
 
 Want one gentler repeat of a guitar part? Right-click its clip in **Arrange**, or select it and choose **Performance**. Set **Attack** to −4 dB, **Tone** to −2 dB and **Damping** to 8 dB/s. Compare **Hear original** and **Hear changes**. They play the instrument alone, before the track mix. Choose **Apply** for one undoable edit, or **Cancel** or Escape to leave the song alone.
@@ -427,7 +429,7 @@ Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .ne
 
 ### Opening earlier and newer projects
 
-This build reads .nest formats 2 through 19. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
+This build reads .nest formats 2 through 20. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
 
 **Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
 

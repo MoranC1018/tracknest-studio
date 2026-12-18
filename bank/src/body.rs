@@ -43,6 +43,7 @@ pub(super) struct Body {
     slow: f32,
     fast: f32,
     depth: f32,
+    pick: Option<Box<crate::courses::Pick>>,
 }
 impl Body {
     pub(super) fn new(
@@ -56,12 +57,16 @@ impl Body {
         use Mode::*;
         if !matches!(
             kind,
-            Hammer | Finger | Steel | Muted | Ensemble | Brush | Frame
+            Hammer | Finger | Steel | Muted | Ensemble | Brush | Frame | Paired
         ) {
             return None;
         }
         let mut b = Self {
-            modes: Vec::with_capacity(42),
+            modes: Vec::with_capacity(if matches!(kind, Paired) {
+                7 + 2 * ((16500f32.min(0.465 / dt) / hz) as usize).min(88)
+            } else {
+                42
+            }),
             seed: seed.rotate_left(17) ^ 0x5629_0321,
             noise: 0.,
             decay: 0.,
@@ -70,6 +75,7 @@ impl Body {
             slow: 0.,
             fast: 0.,
             depth: 1.,
+            pick: None,
         };
         let mut tone = |freq: f32, level: f32, loss: f32, phase: f32| {
             if let Some(mode) = Partial::new(freq, level, loss, phase, dt) {
@@ -187,6 +193,11 @@ impl Body {
                 }
                 (0.014, 2.7, 80., 620.)
             }
+            Paired => {
+                crate::courses::excite(&mut b.modes, hz, dt, v, variation);
+                b.pick = Some(Box::new(crate::courses::Pick::new(dt, v, drift)));
+                (0., 0., 0., 0.)
+            }
             Brush | Frame => {
                 let brush = matches!(kind, Brush);
                 let root = (if brush { 176. } else { 89. }) * (1. + drift * 0.029) * tuning;
@@ -229,6 +240,9 @@ impl Body {
         }
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let flow = (self.seed >> 8) as f32 / 8388608. - 1.;
+        if let Some(pick) = &mut self.pick {
+            signal += pick.next(flow);
+        }
         self.low += (flow - self.low) * self.slow;
         self.high += (flow - self.high) * self.fast;
         self.noise *= self.decay;

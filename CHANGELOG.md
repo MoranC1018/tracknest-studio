@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play **Paired Strings** in Create for a bright double-strung part. Velocity changes the strength and colour of the pick. This instrument uses project format 20.
+
 - Use **Mixer > Stereo chorus** or open **Chorus** on a track or bus to blend a moving double into one channel. Adjust rate, depth and mix, then bypass to compare. Custom settings need project format 19.
 
 - Drop a block, move a clip or trim an edge in a quick drag. Arrange now uses the point where you released the button even if the pointer has moved on. Undo and Redo replace stale edit feedback and leave warnings visible.
