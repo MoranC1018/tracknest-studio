@@ -259,20 +259,8 @@ impl ClipArt<'_> {
         }
     }
 }
-// egui can receive all the events for a quick drag before it has
-// reported drag_started. Use the button coordinates for both ends.
 fn primary_position(ui: &Ui, down: bool) -> Option<Pos2> {
-    ui.input(|input| {
-        input.events.iter().find_map(|event| match event {
-            egui::Event::PointerButton {
-                button: egui::PointerButton::Primary,
-                pressed,
-                pos,
-                ..
-            } if *pressed == down => Some(*pos),
-            _ => None,
-        })
-    })
+    ui.input(|i| button_position(i, egui::PointerButton::Primary, down))
 }
 
 fn drag_cancelled(ui: &Ui) -> bool {
@@ -291,12 +279,7 @@ fn drag_cancelled(ui: &Ui) -> bool {
 
 fn drag_press(ui: &Ui) -> Option<Pos2> {
     primary_position(ui, true).filter(|p| {
-        !drag_cancelled(ui)
-            && !ui.ctx().memory(|m| m.any_popup_open())
-            && ui
-                .ctx()
-                .layer_id_at(*p)
-                .is_some_and(|layer| layer == ui.layer_id() || layer.order == egui::Order::Tooltip)
+        !drag_cancelled(ui) && !ui.ctx().memory(|m| m.any_popup_open()) && on_canvas_layer(ui, *p)
     })
 }
 

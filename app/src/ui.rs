@@ -16,6 +16,31 @@ pub(super) const CORAL: Col = Col::from_rgb(255, 139, 128);
 pub(super) const BLUE: Col = Col::from_rgb(133, 185, 254);
 pub(super) const LILAC: Col = Col::from_rgb(191, 160, 249);
 pub(super) const GOLD: Col = Col::from_rgb(249, 197, 117);
+
+/// A quick gesture can finish before egui reports a drag. A later hover in
+/// the same frame must not replace either of the button coordinates.
+pub(super) fn button_position(
+    input: &egui::InputState,
+    button: egui::PointerButton,
+    down: bool,
+) -> Option<Pos2> {
+    input.events.iter().find_map(|event| match event {
+        egui::Event::PointerButton {
+            pos,
+            button: b,
+            pressed,
+            ..
+        } if *b == button && *pressed == down => Some(*pos),
+        _ => None,
+    })
+}
+
+pub(super) fn on_canvas_layer(ui: &Ui, pos: Pos2) -> bool {
+    ui.ctx()
+        .layer_id_at(pos)
+        .is_some_and(|layer| layer == ui.layer_id() || layer.order == egui::Order::Tooltip)
+}
+
 pub(super) fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }

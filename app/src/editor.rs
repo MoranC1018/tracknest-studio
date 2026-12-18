@@ -814,20 +814,9 @@ impl Studio {
             } else {
                 egui::PointerButton::Primary
             };
-            let position = |down| {
-                i.events.iter().find_map(|event| match event {
-                    egui::Event::PointerButton {
-                        pos,
-                        button: b,
-                        pressed,
-                        ..
-                    } if *b == button && *pressed == down => Some(*pos),
-                    _ => None,
-                })
-            };
             (
-                position(true),
-                position(false),
+                button_position(i, button, true),
+                button_position(i, button, false),
                 i.pointer.button_down(button),
                 secondary,
             )
@@ -840,9 +829,7 @@ impl Studio {
                 && self.grid.gesture.is_none()
                 && response.contains_pointer()
                 && visible.contains(*p)
-                && ui.ctx().layer_id_at(*p).is_some_and(|layer| {
-                    layer == ui.layer_id() || layer.order == egui::Order::Tooltip
-                })
+                && on_canvas_layer(ui, *p)
         }) {
             let tick = raw(origin);
             let at = tick / step * step;
