@@ -1,6 +1,6 @@
 //! Synthesized stereo voices. Build each set of modes at note-on. No samples,
 //! tables of phrases or allocations on the per-frame path.
-use super::{body::Partial, live, struck::Band, Mode, TAU};
+use super::{analogue, body::Partial, live, struck::Band, Mode, TAU};
 
 pub(super) fn random(state: &mut u32) -> f32 {
     *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -9,7 +9,9 @@ pub(super) fn random(state: &mut u32) -> f32 {
 
 #[derive(Clone)]
 pub(super) enum Layer {
-    Air(Wind),
+    Air(Glide),
+    Brass(analogue::Brass),
+    Drift(analogue::Drift),
     Strings(Resonance),
     Clap(Box<Wash>),
     Kit(Box<live::Kit>),
@@ -26,7 +28,9 @@ impl Layer {
         response: f32,
     ) -> Option<Box<Self>> {
         let voice = match mode {
-            Mode::Air => Self::Air(Wind::new(hz, dt, v, seed)),
+            Mode::Air => Self::Air(Glide::new(hz, dt, (v.powi(4) * 1.55).min(1.46), seed)),
+            Mode::Brass => Self::Brass(analogue::Brass::new(hz, dt, v, seed)),
+            Mode::Drift => Self::Drift(analogue::Drift::new(hz, dt, v, seed)),
             Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed, response)),
             Mode::Saw => Self::Strings(Resonance::saw(hz, dt, v, seed)),
             Mode::Wash => Self::Clap(Box::new(Wash::new(dt, v, seed, tuning, response))),
@@ -40,7 +44,9 @@ impl Layer {
     }
     pub(super) fn frame(&mut self) -> [f32; 2] {
         match self {
-            Self::Air(w) => w.frame(),
+            Self::Air(w) => w.air_frame(),
+            Self::Brass(w) => w.frame(),
+            Self::Drift(w) => w.frame(),
             Self::Strings(s) => s.frame(),
             Self::Clap(w) => w.frame(),
             Self::Kit(s) => s.frame(),
@@ -49,10 +55,9 @@ impl Layer {
     }
 }
 
-/// A breathy oscillator with variable octave pressure. Each channel sees a
-/// slightly different modulation, retaining a centred fundamental in mono.
+/// A continuous pitch and pressure trajectory shared by the legato leads.
 #[derive(Clone)]
-pub(super) struct Wind {
+pub(super) struct Glide {
     dt: f64,
     target: f64,
     entry: f64,
@@ -64,9 +69,8 @@ pub(super) struct Wind {
     colour: f32,
     start_colour: f32,
 }
-impl Wind {
-    fn new(hz: f32, dt: f32, v: f32, mut seed: u32) -> Self {
-        let colour = (v.powi(4) * 1.55).min(1.46);
+impl Glide {
+    pub(super) fn new(hz: f32, dt: f32, colour: f32, mut seed: u32) -> Self {
         Self {
             dt: dt.into(),
             target: hz.into(),
@@ -110,7 +114,24 @@ impl Wind {
             .min(0.46)
             .min(length as f64 * self.dt * 0.72);
     }
-    fn frame(&mut self) -> [f32; 2] {
+    /// Integrated phase, instantaneous pitch, free-running LFO time, pressure.
+    pub(super) fn at(&self, frame: u64) -> (f64, f32, f32, f32) {
+        let t = frame as f64 * self.dt;
+        let hz = if t < self.sweep {
+            self.entry * (self.log_ratio * t / self.sweep).exp()
+        } else {
+            self.target
+        };
+        (
+            self.cycles(t),
+            hz as f32,
+            (t + self.mod_phase) as f32,
+            self.pressure(t),
+        )
+    }
+    /// A breathy oscillator with variable octave pressure. Each channel
+    /// sees slightly different modulation while the pitch stays centred.
+    fn air_frame(&mut self) -> [f32; 2] {
         let t = self.age as f64 * self.dt;
         self.age += 1;
         let time = (t + self.mod_phase) as f32;

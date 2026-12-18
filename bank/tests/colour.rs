@@ -25,6 +25,8 @@ fn both_channels_stay_bounded_with_low_rates_extreme_notes_and_quiet_joins() {
     for id in [
         "bright-upright",
         "air-lead",
+        "brass-saw",
+        "drift-lead",
         "air-clap",
         "unison-saw",
         "live-snare",

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::TAU;
+mod analogue;
 mod body;
 mod colour;
 mod courses;
@@ -53,6 +54,8 @@ enum Mode {
     Paired,
     Air,
     Saw,
+    Brass,
+    Drift,
     Upright,
     Wash,
     Live,
@@ -67,7 +70,7 @@ macro_rules! p {
         Preset{id:$id,name:$name,family:Family::$f,partials:[$($h),+],attack:$a,decay:$d,sustain:$s,release:$r,mode:Mode::$mode}
     };
 }
-pub static PRESETS: [Preset; 48] = [
+pub static PRESETS: [Preset; 50] = [
     p!(
         "soft-keys",
         "Felt Keys",
@@ -410,6 +413,28 @@ pub static PRESETS: [Preset; 48] = [
         0.20
     ),
     p!(
+        "brass-saw",
+        "Brass Saw",
+        Lead,
+        Brass,
+        [1., 0., 0., 0., 0.],
+        0.010,
+        0.25,
+        0.98,
+        0.082
+    ),
+    p!(
+        "drift-lead",
+        "Drift Lead",
+        Lead,
+        Drift,
+        [1., 0., 0., 0., 0.],
+        0.016,
+        0.18,
+        0.98,
+        0.042
+    ),
+    p!(
         "deep-kick",
         "Deep Kick",
         Drums,
@@ -616,7 +641,10 @@ impl Preset {
         )
     }
     pub fn legato(&self) -> bool {
-        matches!(self.mode, Mode::Air | Mode::Picked)
+        matches!(self.mode, Mode::Air | Mode::Drift | Mode::Picked)
+    }
+    pub fn uses_analogue(&self) -> bool {
+        matches!(self.mode, Mode::Brass | Mode::Drift)
     }
     pub fn uses_live_models(&self) -> bool {
         matches!(
@@ -849,6 +877,7 @@ impl Voice {
         use colour::Layer::*;
         match (self.layer.as_deref_mut(), previous.layer.as_deref()) {
             (Some(Air(w)), Some(Air(before))) => w.join(before, elapsed, length),
+            (Some(Drift(w)), Some(Drift(before))) => w.join(before, elapsed, length),
             (Some(Electric(w)), Some(Electric(before))) => w.join(before, elapsed, length),
             _ => return false,
         }
