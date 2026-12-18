@@ -374,7 +374,14 @@ fn transcribe(
 }
 pub fn audition_block(id: &str) -> Result<Block> {
     let preset = looproom_instruments::preset(id).ok_or("Unknown sound")?;
-    let phrase = if preset.legato() {
+    let phrase = if preset.id == "picked-bass" {
+        &[
+            (0., 1.5, 33),
+            (1.5, 0.5, 38),
+            (2.5, 0.36, 36),
+            (3., 0.9, 31),
+        ][..]
+    } else if preset.legato() {
         &[(0., 1., 62), (1., 1.5, 69), (2.5, 0.5, 67), (3., 0.65, 65)][..]
     } else {
         looproom_instruments::audition(preset.family)

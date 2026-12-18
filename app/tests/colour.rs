@@ -108,6 +108,115 @@ fn legato_cut_releases_the_included_voice_and_the_next_note_stays_out() {
     assert!(mid == play(&p)[middle.start as usize..middle.end as usize]);
 }
 #[test]
+fn picked_bass_and_live_drums_reopen_exactly_and_cannot_downgrade() {
+    let dir = scratch::dir("new-kit");
+    for id in [
+        "live-snare",
+        "loose-hat",
+        "picked-bass",
+        "stage-kick",
+        "rim-click",
+    ] {
+        let original = dir.join(format!("old-{id}.nest"));
+        let mut p = session(
+            "air-lead",
+            vec![Note::new(33, 0, PPQ), Note::new(37, PPQ, PPQ)],
+        );
+        storage::save(&p, &original).unwrap();
+        let bytes = fs::read(&original).unwrap();
+        assert_eq!(&bytes[..8], b"TRACKN21");
+        p = storage::open(&original).unwrap();
+        let b = p.add(Block::notes("Palette", id, BAR, vec![]));
+        assert_eq!(storage::required_version(&p), 22);
+        p.blocks.remove(&b);
+        let block = p.tracks[0].clips[0].block;
+        let Kind::Notes { preset, .. } = &mut p.blocks.get_mut(&block).unwrap().kind else {
+            unreachable!()
+        };
+        *preset = id.into();
+        assert!(storage::save(&p, &original).is_err());
+        assert_eq!(fs::read(&original).unwrap(), bytes);
+        let path = dir.join(format!("new-{id}.nest"));
+        storage::save(&p, &path).unwrap();
+        let restored = storage::open(&path).unwrap();
+        let x = play(&p);
+        assert!(x == play(&restored));
+        assert!(x.iter().any(|s| s[0].abs() > 0.01));
+        assert_eq!(
+            x.iter().any(|s| (s[0] - s[1]).abs() > 0.001),
+            matches!(id, "live-snare" | "loose-hat")
+        );
+        let mut data = fs::read(&path).unwrap();
+        assert_eq!(&data[..8], b"TRACKN22");
+        data[..8].copy_from_slice(b"TRACKN21");
+        let wrong = dir.join(format!("wrong-{id}.nest"));
+        fs::write(&wrong, data).unwrap();
+        assert!(storage::open(&wrong).is_err());
+    }
+}
+
+/// Exercise the built-in demo as an artist hears it and keep a disposable
+/// float render when checking articulation by ear.
+#[test]
+fn live_demos_play_and_export_identically_after_a_seek_and_reopen() {
+    use tracknest::{
+        capture::audition_block,
+        device::rehearse_window,
+        formats::{export, Output},
+    };
+    let dir = scratch::dir("sound-check");
+    for id in [
+        "picked-bass",
+        "live-snare",
+        "loose-hat",
+        "stage-kick",
+        "rim-click",
+    ] {
+        let mut p = Project::new();
+        let mut demo = audition_block(id).unwrap();
+        let notes = demo.notes_mut().unwrap();
+        if id == "picked-bass" {
+            assert!(notes[0].key < 40 && notes[0].len == notes[1].at);
+        } else {
+            notes[0].velocity = 0.97;
+            notes[1].velocity = 0.42;
+        }
+        let block = p.add(demo);
+        let t = p.add_track(0, "Try it").unwrap();
+        p.place(t, block, 0).unwrap();
+        let path = dir.join(format!("{id}.nest"));
+        storage::save(&p, &path).unwrap();
+        let q = storage::open(&path).unwrap();
+        let x = play(&q);
+        let start = q.frame(PPQ + PPQ / 2) + 1657;
+        let end = start + RATE as u64 / 3;
+        let player = rehearse_window(&q, start..end, RATE, 367).unwrap();
+        assert!(player == x[start as usize..end as usize]);
+        let wav = dir.join(format!("{id}.wav"));
+        export(
+            &q,
+            &wav,
+            Output::Float,
+            0,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        let data = hound::WavReader::open(&wav)
+            .unwrap()
+            .samples::<f32>()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(data == x.as_flattened());
+        if let Some(out) = std::env::var_os("TRACKNEST_LIVE_DEMOS") {
+            let dest = std::path::PathBuf::from(out).join(format!("{id}.wav"));
+            use std::io::Write;
+            let mut f = std::fs::File::create_new(dest).unwrap();
+            f.write_all(&fs::read(wav).unwrap()).unwrap();
+        }
+    }
+}
+
+#[test]
 fn stereo_patches_keep_their_image_and_minimum_format_after_reopen() {
     let root = scratch::dir("colour");
     for sound in ["bright-upright", "air-clap", "unison-saw", "air-lead"] {

@@ -1,8 +1,8 @@
 //! Synthesized stereo voices. Build each set of modes at note-on. No samples,
 //! tables of phrases or allocations on the per-frame path.
-use super::{body::Partial, struck::Band, Mode, TAU};
+use super::{body::Partial, live, struck::Band, Mode, TAU};
 
-fn random(state: &mut u32) -> f32 {
+pub(super) fn random(state: &mut u32) -> f32 {
     *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
     (*state >> 8) as f32 / 8388608. - 1.
 }
@@ -12,6 +12,8 @@ pub(super) enum Layer {
     Air(Wind),
     Strings(Resonance),
     Clap(Box<Wash>),
+    Kit(Box<live::Kit>),
+    Electric(live::Electric),
 }
 impl Layer {
     pub(super) fn new(
@@ -27,6 +29,10 @@ impl Layer {
             Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed)),
             Mode::Saw => Self::Strings(Resonance::saw(hz, dt, v, seed)),
             Mode::Wash => Self::Clap(Box::new(Wash::new(dt, v, seed, tuning))),
+            Mode::Live | Mode::Loose => {
+                Self::Kit(Box::new(live::Kit::new(mode, dt, v, seed, tuning)))
+            }
+            Mode::Picked => Self::Electric(live::Electric::new(hz, dt, v, seed)),
             _ => return None,
         };
         Some(Box::new(voice))
@@ -36,6 +42,8 @@ impl Layer {
             Self::Air(w) => w.frame(),
             Self::Strings(s) => s.frame(),
             Self::Clap(w) => w.frame(),
+            Self::Kit(s) => s.frame(),
+            Self::Electric(s) => s.frame(),
         }
     }
 }

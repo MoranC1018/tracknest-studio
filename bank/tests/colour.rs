@@ -22,7 +22,15 @@ fn strength(s: &[f32], pitch: f32) -> f32 {
 
 #[test]
 fn both_channels_stay_bounded_with_low_rates_extreme_notes_and_quiet_joins() {
-    for id in ["bright-upright", "air-lead", "air-clap", "unison-saw"] {
+    for id in [
+        "bright-upright",
+        "air-lead",
+        "air-clap",
+        "unison-saw",
+        "live-snare",
+        "loose-hat",
+        "picked-bass",
+    ] {
         let p = preset(id).unwrap();
         for rate in [8000, 44100, 96000] {
             for pitch in [0, 28, 78, 115, 127] {

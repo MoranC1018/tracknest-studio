@@ -1,6 +1,11 @@
 use looproom_instruments::*;
 
-const SOUNDS: [&str; 15] = [
+const SOUNDS: [&str; 20] = [
+    "stage-kick",
+    "rim-click",
+    "live-snare",
+    "loose-hat",
+    "picked-bass",
     "air-clap",
     "air-lead",
     "unison-saw",

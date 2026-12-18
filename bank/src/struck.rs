@@ -82,7 +82,7 @@ impl Hit {
         tuning: f32,
     ) -> Option<Box<Self>> {
         use Mode::*;
-        if !matches!(mode, Punch | Wire | Pedal) {
+        if !matches!(mode, Punch | Wire | Pedal | Stage | Rim) {
             return None;
         }
         seed = seed.rotate_left(13) ^ 0xd41b_b021;
@@ -106,6 +106,38 @@ impl Hit {
             fade: (-loss * dt).exp(),
         };
         let (head, contact, air) = match mode {
+            // Keep the pedal head moving well past the beater contact.
+            // The slower sweep and short shell modes are audible on
+            // speakers that cannot reproduce the bottom octave.
+            Stage => {
+                ring(107., 0.115, 12.);
+                ring(137., 0.265, 35.);
+                ring(176., 0.115, 14.);
+                ring(206., 0.125, 26.);
+                ring(335., 0.25 * touch, 83.);
+                ring(612., 0.195 * touch, 85.);
+                ring(1060., 0.11 * touch, 94.);
+                (
+                    Some(membrane(49., 42. + 36. * touch, 33., 1.34, 7.6)),
+                    Band::new(960. * colour, 1.2, 0.085 + 0.22 * touch, 106., dt),
+                    Band::new(3660. * colour, 1.05, 0.04 + 0.34 * touch, 125., dt),
+                )
+            }
+            // Stick laid on a head. The dry edge impact dies before the
+            // metal hoop and the faint resonance underneath it.
+            Rim => {
+                ring(204., 0.16, 17.);
+                ring(428., 0.115, 45.);
+                ring(734., 0.64, 35.);
+                ring(847., 0.23, 73.);
+                ring(1480., 0.32 * touch, 97.);
+                ring(2880., 0.275 * touch, 159.);
+                (
+                    None,
+                    Band::new(920. * colour, 1.4, 0.14 + 0.245 * touch, 97., dt),
+                    Band::new(4900. * colour, 1.5, 0.09 + 0.41 * touch, 158., dt),
+                )
+            }
             Punch => {
                 ring(77., 0.29, 28.);
                 ring(98., 0.21, 17.);

@@ -32,6 +32,9 @@ fn cents_shift_pitched_and_drum_resonances_without_moving_their_attack() {
         ("deep-kick", 46),
         ("punch-kick", 49),
         ("wire-snare", 161),
+        ("live-snare", 170),
+        ("stage-kick", 51),
+        ("rim-click", 734),
     ] {
         let base = tone(name, 0);
         let up = tone(name, 500);
@@ -65,7 +68,7 @@ fn raising_noise_only_pieces_brightens_their_colour() {
         x.windows(2).map(|v| (v[1] - v[0]).powi(2)).sum::<f32>()
             / x.iter().map(|v| v * v).sum::<f32>()
     };
-    for name in ["metal-hat", "dry-shaker", "pedal-hat"] {
+    for name in ["metal-hat", "dry-shaker", "pedal-hat", "loose-hat"] {
         let [down, norm, up] = [-600, 0, 600].map(|c| brightness(tone(name, c)));
         assert!(down < norm && norm < up, "{name}: {down} {norm} {up}");
     }

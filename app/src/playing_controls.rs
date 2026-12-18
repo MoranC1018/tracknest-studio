@@ -109,6 +109,11 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
         ("air-lead", "Air Lead"),
         ("unison-saw", "Unison Saw"),
         ("air-clap", "Air Clap"),
+        ("live-snare", "Live Snare"),
+        ("loose-hat", "Loose Hat"),
+        ("picked-bass", "Picked Bass"),
+        ("stage-kick", "Stage Kick"),
+        ("rim-click", "Rim Click"),
     ] {
         let (mut r, id, a, _) = if sound == "air-clap" {
             setup(980., 640.)
@@ -120,8 +125,10 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
         let old = r.app.session.p.blocks[&id].clone();
         crate::check::pick_sound(&mut r, sound).unwrap();
         let preview = audition(&mut r, "try-melody");
-        assert!(
+        assert!(preview.iter().any(|z| z[0].abs() > 0.001));
+        assert_eq!(
             preview.iter().any(|z| (z[0] - z[1]).abs() > 0.001),
+            !matches!(sound, "picked-bass" | "stage-kick" | "rim-click"),
             "{sound}"
         );
         assert_eq!(r.app.session.p.blocks[&id], old);
@@ -131,7 +138,7 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
             matches!(&r.app.session.p.blocks[&id].kind,Kind::Notes{preset,..} if preset==sound)
         );
         assert!(audition(&mut r, "try-melody") == preview);
-        if sound == "air-lead" {
+        if matches!(sound, "air-lead" | "picked-bass") {
             shot(&mut r, title);
         }
         key(&mut r, Key::Z, Modifiers::COMMAND);

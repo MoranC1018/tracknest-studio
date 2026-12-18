@@ -3,6 +3,7 @@ use std::f32::consts::TAU;
 mod body;
 mod colour;
 mod courses;
+mod live;
 mod struck;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +55,11 @@ enum Mode {
     Saw,
     Upright,
     Wash,
+    Live,
+    Stage,
+    Rim,
+    Loose,
+    Picked,
 }
 
 macro_rules! p {
@@ -61,7 +67,7 @@ macro_rules! p {
         Preset{id:$id,name:$name,family:Family::$f,partials:[$($h),+],attack:$a,decay:$d,sustain:$s,release:$r,mode:Mode::$mode}
     };
 }
-pub static PRESETS: [Preset; 43] = [
+pub static PRESETS: [Preset; 48] = [
     p!(
         "soft-keys",
         "Felt Keys",
@@ -193,6 +199,17 @@ pub static PRESETS: [Preset; 43] = [
         3.5,
         0.,
         0.18
+    ),
+    p!(
+        "picked-bass",
+        "Picked Bass",
+        Bass,
+        Picked,
+        [1., 0., 0., 0., 0.],
+        0.0048,
+        2.9,
+        0.89,
+        0.087
     ),
     p!(
         "steel-strings",
@@ -535,6 +552,50 @@ pub static PRESETS: [Preset; 43] = [
         0.,
         0.04
     ),
+    p!(
+        "live-snare",
+        "Live Snare",
+        Drums,
+        Live,
+        [1., 0., 0., 0., 0.],
+        0.00055,
+        0.84,
+        0.,
+        0.04
+    ),
+    p!(
+        "loose-hat",
+        "Loose Hat",
+        Drums,
+        Loose,
+        [1., 0., 0., 0., 0.],
+        0.00045,
+        0.94,
+        0.,
+        0.04
+    ),
+    p!(
+        "stage-kick",
+        "Stage Kick",
+        Drums,
+        Stage,
+        [1., 0., 0., 0., 0.],
+        0.0025,
+        0.49,
+        0.,
+        0.04
+    ),
+    p!(
+        "rim-click",
+        "Rim Click",
+        Drums,
+        Rim,
+        [1., 0., 0., 0., 0.],
+        0.00045,
+        0.23,
+        0.,
+        0.04
+    ),
 ];
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
@@ -544,11 +605,17 @@ impl Preset {
     pub fn stereo(&self) -> bool {
         matches!(
             self.mode,
-            Mode::Air | Mode::Saw | Mode::Upright | Mode::Wash
+            Mode::Air | Mode::Saw | Mode::Upright | Mode::Wash | Mode::Live | Mode::Loose
         )
     }
     pub fn legato(&self) -> bool {
-        matches!(self.mode, Mode::Air)
+        matches!(self.mode, Mode::Air | Mode::Picked)
+    }
+    pub fn uses_live_models(&self) -> bool {
+        matches!(
+            self.mode,
+            Mode::Live | Mode::Loose | Mode::Picked | Mode::Stage | Mode::Rim
+        )
     }
     /// Struck instruments added after the original resonant bank.
     pub fn uses_struck_kit(&self) -> bool {
@@ -682,15 +749,14 @@ impl Voice {
         {
             return false;
         }
-        if let (Some(colour::Layer::Air(w)), Some(colour::Layer::Air(before))) =
-            (self.layer.as_deref_mut(), previous.layer.as_deref())
-        {
-            w.join(before, elapsed, length);
-            self.legato = Some(previous.envelope_at(previous.dt * elapsed as f32));
-            true
-        } else {
-            false
+        use colour::Layer::*;
+        match (self.layer.as_deref_mut(), previous.layer.as_deref()) {
+            (Some(Air(w)), Some(Air(before))) => w.join(before, elapsed, length),
+            (Some(Electric(w)), Some(Electric(before))) => w.join(before, elapsed, length),
+            _ => return false,
         }
+        self.legato = Some(previous.envelope_at(previous.dt * elapsed as f32));
+        true
     }
     fn envelope(&self) -> f32 {
         self.envelope_at(self.t)
@@ -710,7 +776,7 @@ impl Voice {
         }
     }
     fn shape(&self, t: f32) -> f32 {
-        if matches!(self.p.mode, Mode::Wash) && t >= self.attack {
+        if matches!(self.p.mode, Mode::Wash | Mode::Live | Mode::Loose) && t >= self.attack {
             return ((self.attack + self.p.decay - t) / 0.08).clamp(0., 1.);
         }
         if t < self.attack {
