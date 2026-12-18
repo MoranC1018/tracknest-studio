@@ -23,10 +23,11 @@ impl Layer {
         v: f32,
         seed: u32,
         tuning: f32,
+        ring: f32,
     ) -> Option<Box<Self>> {
         let voice = match mode {
             Mode::Air => Self::Air(Wind::new(hz, dt, v, seed)),
-            Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed)),
+            Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed, ring)),
             Mode::Saw => Self::Strings(Resonance::saw(hz, dt, v, seed)),
             Mode::Wash => Self::Clap(Box::new(Wash::new(dt, v, seed, tuning))),
             Mode::Live | Mode::Loose => {
@@ -149,8 +150,8 @@ pub(super) struct Resonance {
 impl Resonance {
     // Hard felt strikes two unison strings through a dispersive bridge.
     // The soundboard has broad resonances in the upper midrange.
-    fn upright(hz: f32, dt: f32, v: f32, mut seed: u32) -> Self {
-        let mut pair = [Vec::with_capacity(42), Vec::with_capacity(42)];
+    fn upright(hz: f32, dt: f32, v: f32, mut seed: u32, ring: f32) -> Self {
+        let mut pair = std::array::from_fn(|_| Vec::with_capacity(if ring > 0. { 45 } else { 40 }));
         let hardness = v * v;
         let position = 0.105 + 0.007 * random(&mut seed);
         let stiffness = (0.00046 * (hz / 390.).sqrt()).clamp(0.0001, 0.0014);
@@ -169,23 +170,81 @@ impl Resonance {
             let strike = (std::f32::consts::PI * h * position).sin();
             let level = 0.245 * board * felt * strike / h.powf(0.66)
                 * (if n == 1 { 1. } else { 0.33 + hardness });
-            let phase = random(&mut seed) * 0.35 + h * 0.17;
             let loss = 0.87 + 0.18 * h + 0.016 * h * h + f * 0.00012;
+            // An octave course couples strongly into even modes. Keep
+            // a softer fundamental for pitch, particularly on low keys.
+            let (level, loss) = if ring > 0. {
+                let upper = 0.20 + 1.09 * hardness;
+                let octave_level = match n {
+                    1 => 0.041 + 0.145 * resonance(188., 103.),
+                    2 => (0.053 + 0.087 * resonance(745., 246.)) * (0.55 + 0.56 * v),
+                    4 => (0.042 + 0.226 * resonance(1670., 423.)) * upper,
+                    8 => 0.042 * upper * resonance(2890., 900.),
+                    _ => 0.078 * level,
+                };
+                let rolloff = 1. / (1. + (f / (2230. + 2440. * v)).powi(4));
+                let ring_loss = if n == 1 {
+                    6.3
+                } else {
+                    3.02 + 0.29 * h + f * 0.00025
+                };
+                (
+                    level * (1. - ring) + octave_level * rolloff * ring,
+                    loss * (1. - ring) + ring_loss * ring,
+                )
+            } else {
+                (level, loss)
+            };
+            let phase = random(&mut seed) * 0.35 + h * 0.17;
             for (i, modes) in pair.iter_mut().enumerate() {
                 let side = if i == 0 { -1. } else { 1. };
-                let shift = side * (0.0021 + 0.00039 * random(&mut seed));
+                let shift = side * (0.0021 + 0.00039 * random(&mut seed)) * (1. - 0.86 * ring);
+                let centre = 1.0019 + ring * 0.0016;
+                let spread = 0.25 * h * (1. - ring) + (0.275 + 0.165 * h).min(1.1) * ring;
                 for (pitch, scale, angle) in [
-                    (1.0019 + shift, 1., phase + side * 0.25 * h),
-                    (1.0019 - shift, 0.34, phase - side * 0.19 * h),
+                    (centre + shift, 1., phase + side * spread),
+                    (centre - shift, 0.34 - 0.2 * ring, phase - side * 0.19 * h),
                 ] {
                     if let Some(p) = Partial::new(f * pitch, level * scale, loss, angle, dt) {
+                        modes.push(p);
+                    }
+                }
+                // Energy transfers into the upper octave through the bridge.
+                // Opposing modes cancel at contact and separate as the
+                // faster one decays. Keep the initial impact broad and short.
+                if n == 4 && ring > 0. {
+                    if let Some(p) = Partial::new(
+                        f * (centre + shift),
+                        -level * ring,
+                        loss + 26.,
+                        phase + side * spread,
+                        dt,
+                    ) {
+                        modes.push(p);
+                    }
+                }
+            }
+        }
+        if ring > 0. {
+            for modes in &mut pair {
+                // Brief soundboard knock and the hammer's contact noise.
+                for (f, gain, loss) in [(104., 0.025, 41.), (159., 0.014, 54.), (303., 0.018, 121.)]
+                {
+                    if let Some(p) = Partial::new(f, ring * gain * v, loss, 0., dt) {
                         modes.push(p)
                     }
                 }
             }
         }
-        let noise =
-            std::array::from_fn(|_| Band::new(1600. + 2600. * v, 0.82, 0.039 * hardness, 133., dt));
+        let noise = std::array::from_fn(|_| {
+            Band::new(
+                1600. + 2600. * v - ring * 840.,
+                0.82,
+                (0.039 + ring * 0.012) * hardness,
+                133. - 40. * ring,
+                dt,
+            )
+        });
         Self { pair, noise, seed }
     }
 

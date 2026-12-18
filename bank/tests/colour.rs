@@ -128,3 +128,121 @@ fn unison_saw_keeps_upper_harmonics_when_held() {
     assert!(high > 0.002, "strongest high partial {high}");
     assert!(strength(held, 220.) > 0.008 || strength(held, 330.) > 0.008);
 }
+
+#[test]
+fn octave_ring_preserves_neutral_and_changes_the_string_not_the_pitch() {
+    let build = |pct: i16, vel: f32| {
+        Voice::tuned_with_ring(
+            preset("bright-upright").unwrap(),
+            69,
+            vel,
+            48000,
+            1029,
+            0,
+            pct,
+        )
+    };
+    assert!(build(-1, 1.).is_none() && build(101, 1.).is_none());
+    let take = |mut v: Voice| -> Vec<[f32; 2]> {
+        (0..48000)
+            .map(|i| {
+                if i == 7200 {
+                    v.release()
+                }
+                v.next_frame()
+            })
+            .collect()
+    };
+    let dry = take(Voice::new(preset("bright-upright").unwrap(), 69, 0.86, 48000, 1029).unwrap());
+    assert!(take(build(0, 0.86).unwrap()) == dry);
+    let focus = take(build(100, 0.86).unwrap());
+    let halfway = take(build(50, 0.86).unwrap());
+    assert!(focus != dry && focus != halfway && halfway != dry);
+    let left = |z: &[[f32; 2]]| z[650..6650].iter().map(|x| x[0]).collect::<Vec<_>>();
+    let peak = |x: &[f32], base: i32| {
+        (base - 8..base + 23)
+            .map(|f| strength(x, f as f32))
+            .fold(0., f32::max)
+    };
+    let bell = left(&focus);
+    assert!(peak(&bell, 440) > 0.005);
+    let third = peak(&bell, 1320);
+    for octave in [880, 1760] {
+        let ringing = peak(&bell, octave);
+        assert!(
+            ringing > 0.018 && ringing > 3.0 * third,
+            "{octave} {ringing} vs third {third}"
+        );
+    }
+    let soft = left(&take(build(100, 0.34).unwrap()));
+    assert!(peak(&soft, 1760) / peak(&soft, 440) < peak(&bell, 1760) / peak(&bell, 440));
+    assert!(focus.iter().any(|s| (s[0] - s[1]).abs() > 0.01));
+    let mono: Vec<_> = focus[650..6650]
+        .iter()
+        .map(|[l, r]| (l + r) * 0.5)
+        .collect();
+    assert!(energy(&mono) > energy(&bell) * 0.18);
+    assert!(dry[24000..].iter().all(|s| *s == [0.; 2]));
+    assert!(focus[24000..26500].iter().any(|s| s[0].abs() > 0.001));
+    assert!(focus[45500..].iter().all(|s| *s == [0.; 2]));
+}
+
+#[test]
+fn octave_ring_is_scoped_to_the_upright_and_safe_at_the_keyboard_edges() {
+    for id in [
+        "bright-upright",
+        "hammer-piano",
+        "live-snare",
+        "unison-saw",
+        "picked-bass",
+    ] {
+        let p = preset(id).unwrap();
+        for (key, rate) in [(0, 8000), (60, 48000), (127, 8000), (116, 96000)] {
+            let mut d = Voice::tuned(p, key, 1., rate, 194, 400).unwrap();
+            let mut w = Voice::tuned_with_ring(p, key, 1., rate, 194, 400, 100).unwrap();
+            let mut silent = Voice::tuned_with_ring(p, key, 0., rate, 194, 400, 100).unwrap();
+            for i in 0..20000 {
+                if i == 1000 {
+                    d.release();
+                    w.release();
+                }
+                let r = w.next_frame();
+                assert!(r.iter().all(|x| x.is_finite() && x.abs() <= 1.));
+                assert_eq!(silent.next_frame(), [0.; 2]);
+                if id != "bright-upright" {
+                    assert_eq!(r, d.next_frame());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn octave_ring_blooms_after_the_hammer_strike() {
+    let mut v = Voice::tuned_with_ring(
+        preset("bright-upright").unwrap(),
+        67,
+        0.84,
+        48000,
+        1400,
+        0,
+        100,
+    )
+    .unwrap();
+    let l = (0..10560).map(|_| v.next_frame()[0]).collect::<Vec<_>>();
+    let octave_ratio = |x: &[f32]| {
+        let strongest = |f| {
+            (f - 12..f + 22)
+                .map(|hz| strength(x, hz as f32))
+                .fold(0., f32::max)
+        };
+        strongest(1568) / strongest(784)
+    };
+    let attack = octave_ratio(&l[340..1420]);
+    let ring = octave_ratio(&l[2400..4920]);
+    assert!(
+        ring > attack * 1.55,
+        "little change in colour at contact: {attack} vs {ring}"
+    );
+    assert!(energy(&l[..175]) < energy(&l[350..900]) * 0.55);
+}

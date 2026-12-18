@@ -648,6 +648,7 @@ pub struct Voice {
     attack: f32,
     dt: f32,
     velocity: f32,
+    release_time: f32,
     release_age: f32,
     release_env: f32,
     rng: u32,
@@ -679,6 +680,28 @@ impl Voice {
         seed: u32,
         cents: i16,
     ) -> Option<Self> {
+        Self::tuned_with_ring(p, midi, velocity, sample_rate, seed, cents, 0)
+    }
+    /// Adjust the octave courses on Bright Upright, from the original sound
+    /// (0%) to a harder, longer-ringing strike (100%). An override stays
+    /// dormant if the player auditions or switches to a different sound.
+    pub fn tuned_with_ring(
+        p: &'static Preset,
+        midi: u8,
+        velocity: f32,
+        sample_rate: u32,
+        seed: u32,
+        cents: i16,
+        ring_percent: i16,
+    ) -> Option<Self> {
+        if !(0..=100).contains(&ring_percent) {
+            return None;
+        }
+        let ring = if matches!(p.mode, Mode::Upright) {
+            f32::from(ring_percent) / 100.
+        } else {
+            0.
+        };
         if !(8000..=384000).contains(&sample_rate) || midi > 127 || !(-600..=600).contains(&cents) {
             return None;
         }
@@ -721,11 +744,12 @@ impl Voice {
                 // Shorter vibrating lengths reach the bridge sooner.
                 p.attack * (147. / hz).clamp(0.39, 1.)
             } else {
-                p.attack
+                p.attack + ring * 0.0058
             },
             dt,
             velocity,
-            layer: colour::Layer::new(p.mode, hz, dt, velocity, seed, ratio),
+            layer: colour::Layer::new(p.mode, hz, dt, velocity, seed, ratio, ring),
+            release_time: p.release + 0.46 * ring,
             legato: None,
             body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),
             hit: struck::Hit::new(p.mode, dt, velocity, seed, ratio),
@@ -799,7 +823,7 @@ impl Voice {
         }
     }
     pub fn finished(&self) -> bool {
-        (self.release_age >= self.p.release)
+        (self.release_age >= self.release_time)
             || (self.p.sustain == 0. && self.t >= self.attack + self.p.decay)
     }
     pub fn next_sample(&mut self) -> f32 {
@@ -811,7 +835,7 @@ impl Voice {
             return [0.; 2];
         }
         let env = if self.release_age >= 0. {
-            let f = 1. - self.release_age / self.p.release;
+            let f = 1. - self.release_age / self.release_time;
             self.release_env * f * f
         } else {
             self.envelope()
