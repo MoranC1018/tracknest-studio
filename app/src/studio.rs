@@ -385,6 +385,7 @@ pub struct Studio {
     parents: Vec<View>,
     focus: Id,
     drag: Option<Drag>,
+    timeline_press: Option<Pos2>,
     edge: Option<edge_ui::Draft>,
     zoom: f32,
     snap: u64,
@@ -465,6 +466,7 @@ impl Studio {
             parents: vec![],
             focus: 0,
             drag: None,
+            timeline_press: None,
             edge: None,
             zoom: 42.,
             snap: 240,
@@ -691,6 +693,7 @@ impl Studio {
         }
         self.stop(false);
         self.drag = None;
+        self.timeline_press = None;
         self.edge = None;
         self.cycle_drag = None;
         self.grid.gesture = None;

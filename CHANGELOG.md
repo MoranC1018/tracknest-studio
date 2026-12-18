@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Drop a block, move a clip or trim an edge in a quick drag. Arrange now uses the point where you released the button even if the pointer has moved on.
 - Edit the last note you drew without selecting it again. Quick piano drags now start from the note or edge you pressed. Holding still keeps the note and its original timing.
 - Choose a new kick, snare or hi-hat in **Beat grid > Drum sounds** while keeping timing, accents and linked repeats. Projects with Punch Kick, Wire Snare or Pedal Hat need format 18.
 - Make space before a song with **Arrange > Add opening bars…**. Move recordings, tempo, named ranges, saved takes and automation together, with one undo.

@@ -168,6 +168,7 @@ impl Studio {
     pub(super) fn select_panel(&mut self, page: Page) {
         self.page = page;
         self.drag = None;
+        self.timeline_press = None;
         self.edge = None;
         self.grid.gesture = None;
     }
@@ -570,6 +571,7 @@ impl Studio {
             self.grid.gesture = None;
             self.beat.cancel();
             self.drag = None;
+            self.timeline_press = None;
             if self.active() {
                 self.stop(true)
             } else if self.page == Page::Arrange && self.view.cycle.open {
@@ -1006,6 +1008,7 @@ impl Studio {
             self.cycle_drag = None;
             self.edge = None;
             self.drag = None;
+            self.timeline_press = None;
             self.grid.gesture = None
         }
         if self.silent

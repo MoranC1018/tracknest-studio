@@ -283,7 +283,7 @@ Open **Examples/Channel repair.nest** to try a four-second example. The left inp
 
 ## Arrange and reuse
 
-Drag from **Blocks** to a new or existing track, or choose **Place at cursor**. Drag a placed clip to move it. Overlaps layer. Select a clip for gain, pan, mute, fade and trim controls. Pattern trim uses ticks. Audio trim uses 48 kHz timeline frames. Click the ruler inside a clip, then **Split** to create two independently trimmed placements of the same source.
+Drag a sound from **Blocks** to an existing track or the empty row below the tracks. To use the playhead instead, select the track and choose **Place** in **Blocks** or **Place at cursor** in **Create**. Drag the middle of a clip to move it. Press Esc before releasing to cancel a drag. Overlaps layer. Select a clip for gain, pan, mute, fade and trim controls. Pattern trim uses ticks. Audio trim uses 48 kHz timeline frames. Click the ruler inside a clip, then **Split** to create two independently trimmed placements of the same source.
 
 ### Make room for an intro
 

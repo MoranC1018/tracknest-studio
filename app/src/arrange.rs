@@ -259,6 +259,47 @@ impl ClipArt<'_> {
         }
     }
 }
+// egui can receive all the events for a quick drag before it has
+// reported drag_started. Use the button coordinates for both ends.
+fn primary_position(ui: &Ui, down: bool) -> Option<Pos2> {
+    ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            egui::Event::PointerButton {
+                button: egui::PointerButton::Primary,
+                pressed,
+                pos,
+                ..
+            } if *pressed == down => Some(*pos),
+            _ => None,
+        })
+    })
+}
+
+fn drag_cancelled(ui: &Ui) -> bool {
+    !ui.is_enabled()
+        || ui.input(|i| {
+            !i.focused
+                || i.key_pressed(egui::Key::Escape)
+                || i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerGone | egui::Event::WindowFocused(false)
+                    )
+                })
+        })
+}
+
+fn drag_press(ui: &Ui) -> Option<Pos2> {
+    primary_position(ui, true).filter(|p| {
+        !drag_cancelled(ui)
+            && !ui.ctx().memory(|m| m.any_popup_open())
+            && ui
+                .ctx()
+                .layer_id_at(*p)
+                .is_some_and(|layer| layer == ui.layer_id() || layer.order == egui::Order::Tooltip)
+    })
+}
+
 #[derive(Clone, Copy)]
 struct Lane {
     id: Id,
@@ -364,6 +405,9 @@ impl Studio {
             });
         }
         let counts = self.session.p.usage();
+        // Only the Arrange viewport owns timeline drops. Remember the
+        // visible row at press time, even if the pointer has already left it.
+        let press = drag_press(ui).filter(|_| self.page == Page::Arrange);
         egui::ScrollArea::vertical().id_salt("library").show_rows(
             ui,
             56.,
@@ -455,8 +499,12 @@ impl Studio {
                         );
                     }
                     self.mark(format!("bin-{id}"), r);
-                    if response.drag_started() {
+                    if press.is_some_and(|p| response.interact_rect.contains(p)) {
                         self.drag = Some(Drag::Block(id));
+                    }
+                    if response.drag_started_by(egui::PointerButton::Primary)
+                        && matches!(self.drag, Some(Drag::Block(found)) if found == id)
+                    {
                         self.select_block(id);
                     }
                     if response.clicked() {
@@ -1314,30 +1362,34 @@ impl Studio {
                 }
             }
         }
-        if let Some(origin) = ui
-            .input(|i| i.pointer.press_origin())
-            .filter(|_| response.drag_started_by(egui::PointerButton::Primary))
-        {
-            if let Some(grip) = grip_at(origin) {
-                self.edge = Some(edge_ui::Draft::begin(self, grip, origin.x));
-                self.drag = None;
-            } else if let Some((id, _, a)) = clip_at(origin) {
-                self.drag = Some(Drag::Clip(id, to_tick(origin.x).saturating_sub(a)));
-                self.select_clip(id, false);
+        // Only the release event fixes the drop point. Later moves only change hover.
+        let release = primary_position(ui, false);
+        if drag_cancelled(ui) || self.recording() {
+            self.timeline_press = None;
+            self.edge = None;
+            self.drag = None;
+        } else if self.drag.is_none() && self.edge.is_none() {
+            // Save the origin until movement exceeds click slop. A quick press
+            // and release may arrive together without a drag_started response.
+            if let Some(origin) = drag_press(ui) {
+                self.timeline_press = (response.interact_rect.contains(origin)
+                    && clip_at(origin).is_some())
+                .then_some(origin);
+            }
+            if let (Some(origin), Some(pos)) = (self.timeline_press, release.or(pointer)) {
+                let threshold = ui.ctx().options(|o| o.input_options.max_click_dist);
+                if origin.distance(pos) > threshold {
+                    self.timeline_press = None;
+                    if let Some(grip) = grip_at(origin) {
+                        self.edge = Some(edge_ui::Draft::begin(self, grip, origin.x));
+                    } else if let Some((id, _, a)) = clip_at(origin) {
+                        self.drag = Some(Drag::Clip(id, to_tick(origin.x).saturating_sub(a)));
+                        self.select_clip(id, false);
+                    }
+                }
             }
         }
-        if ui.input(|i| {
-            !i.focused
-                || i.events.iter().any(|e| {
-                    matches!(
-                        e,
-                        egui::Event::PointerGone | egui::Event::WindowFocused(false)
-                    )
-                })
-        }) {
-            self.edge = None;
-        }
-        if let Some(pos) = pointer {
+        if let Some(pos) = release.or(pointer) {
             if self.edge.is_some() {
                 self.edge_drag(ui, &painter, axis, pos);
             } else if let Some(drag) = self.drag {
@@ -1375,7 +1427,7 @@ impl Studio {
                             TEXT,
                         );
                     }
-                    if ui.input(|i| i.pointer.primary_released()) {
+                    if release.is_some() {
                         self.put(drag, lane.id, at);
                         self.drag = None
                     }

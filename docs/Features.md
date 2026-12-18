@@ -62,7 +62,8 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | --- | --- | --- |
 | [Show timeline](Guide.md#arrange-and-reuse) | — | Return to the timeline to move a placement. |
 | [Add a track](Guide.md#arrange-and-reuse) | — | Give an answer vocal a lane of its own. |
-| [Place at cursor](Guide.md#arrange-and-reuse) | — | Put the current block on the selected track at the playhead. |
+| [Place](Guide.md#arrange-and-reuse) | — | Put the selected sound from Blocks on the current track at the playhead. Drag to choose a different position. |
+| [Place at cursor](Guide.md#arrange-and-reuse) | — | In Create, put the block you are editing on the current track at the playhead. |
 | [Set song tempo](Guide.md#arrange-and-reuse) | — | Set a faster tempo at the start of the chorus. |
 | [Add opening bars…](Guide.md#make-room-for-an-intro) | — | Put four empty bars before an existing song and keep the tracks together. |
 | [Go to start](Guide.md#rehearse-and-reuse) | `Home` | Return to the start of the open song or group. |
