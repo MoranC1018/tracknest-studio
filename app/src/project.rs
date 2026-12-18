@@ -708,7 +708,7 @@ impl Project {
                     if let Some(map) = elastic {
                         map.validate(source, &self.media[source])?;
                     }
-                    channels.validate(&self.media[source])?;
+                    channels.validate_source(&self.media[source], Some(source))?;
                     if from >= to
                         || *to > self.media[source].frames
                         || !(0.25..=4.0).contains(speed)

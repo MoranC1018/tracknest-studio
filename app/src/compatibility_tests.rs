@@ -23,7 +23,12 @@ fn future_open_cancel_keeps_the_session_path_undo_and_file_intact() {
         r.frame(vec![]);
         let b = r.hit("future-cancel").unwrap();
         assert!(b.bottom() < 610.);
-        assert!(r.app.notice().contains("75") && r.app.notice().contains("15"));
+        assert!(
+            r.app.notice().contains("75")
+                && r.app
+                    .notice()
+                    .contains(&format!("up to {}", storage::LATEST))
+        );
         if escape {
             key(&mut r, Key::Escape, Modifiers::NONE)
         } else {

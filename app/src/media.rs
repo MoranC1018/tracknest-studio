@@ -15,8 +15,36 @@ pub struct Reader {
     buffer: Vec<u8>,
     start: u64,
     alternate: Option<Box<Reader>>,
+    // Per-reading-head filters are allocated lazily by render or waveform
+    // workers, never by the device callback. Each input can have its own map.
+    local: [Option<Box<crate::elastic::Playback>>; 2],
 }
 impl Reader {
+    pub(crate) fn corrected(
+        &mut self,
+        left: (u64, bool),
+        right: (u64, bool),
+        route: &crate::channels::Route,
+    ) -> Result<[f32; 2]> {
+        let (l, lp) = route.inputs[0].corrections.read(left.0, self.asset.rate);
+        let (r, rp) = route.inputs[1].corrections.read(right.0, self.asset.rate);
+        let mut pair = self.pair((l, left.1), (r, right.1))?;
+        for (lane, (index, pitch)) in [(l, lp), (r, rp)].into_iter().enumerate() {
+            if let Some((map, range)) = pitch {
+                let head = &mut self.local[lane];
+                let age = index - range.start;
+                if head.as_ref().is_none_or(|v| !v.matches_region(map, &range)) {
+                    *head = Some(Box::new(crate::elastic::Playback::native_region(
+                        &self.asset,
+                        map.clone(),
+                        range,
+                    )?));
+                }
+                pair[lane] = head.as_mut().unwrap().frame(age)?[lane];
+            }
+        }
+        Ok(pair)
+    }
     pub fn get(&mut self, frame: u64) -> Result<[f32; 2]> {
         self.directional(frame, false)
     }
@@ -219,6 +247,7 @@ impl Asset {
             buffer: vec![],
             start: u64::MAX,
             alternate: None,
+            local: [None, None],
         })
     }
     pub fn mono_region(&self, a: u64, b: u64) -> Result<Vec<f32>> {

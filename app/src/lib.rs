@@ -8,6 +8,7 @@ pub mod channels;
 pub mod commands;
 pub mod comp;
 pub mod comp_drafts;
+pub mod correction;
 mod decode;
 pub mod device;
 pub mod edges;

@@ -88,6 +88,8 @@ pub struct Input {
     pub curve: Vec<Point>,
     #[serde(skip_serializing_if = "crate::repair::Map::empty")]
     pub repairs: crate::repair::Map,
+    #[serde(skip_serializing_if = "crate::correction::Lane::empty")]
+    pub corrections: crate::correction::Lane,
 }
 impl Input {
     /// Piecewise linear amplitude. The first and last source samples are
@@ -190,6 +192,20 @@ impl Route {
         *self == Self::default()
     }
     pub fn validate(&self, a: &Asset) -> Result<()> {
+        self.validate_source(a, None)
+    }
+    pub(crate) fn validate_source(&self, a: &Asset, source: Option<&str>) -> Result<()> {
+        for input in &self.inputs {
+            input.corrections.validate(a, source)?;
+            if input
+                .corrections
+                .changes()
+                .iter()
+                .any(|c| input.repairs.moves(&c.range()))
+            {
+                return Err("Reverse and local correction overlap. Reset the affected correction before reversing these samples.".into());
+            }
+        }
         if !self.inputs.iter().all(|x| x.valid(a.frames))
             || !self
                 .matrix

@@ -122,6 +122,7 @@ pub(crate) struct Playback {
     filter: &'static Bank,
     direct_filter: &'static Bank,
     trim: Range<u64>,
+    origin: u64,
     offset: u64,
     step: f64,
     hop: f64,
@@ -137,8 +138,26 @@ impl Playback {
         speed: f32,
         offset: u64,
     ) -> Result<Self> {
+        let step = f64::from(a.rate) / f64::from(RATE) * f64::from(speed) / map.settings().length;
+        Self::build(a, route, map, trim, offset, step, 0)
+    }
+    pub(crate) fn matches_region(&self, map: &Arc<Map>, range: &Range<u64>) -> bool {
+        Arc::ptr_eq(&self.map, map) && &self.trim == range
+    }
+    pub(crate) fn native_region(a: &Asset, map: Arc<Map>, trim: Range<u64>) -> Result<Self> {
+        let origin = trim.start;
+        Self::build(a, &Arc::new(Route::default()), map, trim, 0, 1., origin)
+    }
+    fn build(
+        a: &Asset,
+        route: &Arc<Route>,
+        map: Arc<Map>,
+        trim: Range<u64>,
+        offset: u64,
+        step: f64,
+        origin: u64,
+    ) -> Result<Self> {
         let settings = map.settings();
-        let step = f64::from(a.rate) / f64::from(RATE) * f64::from(speed) / settings.length;
         let slope = settings.slope();
         let filter = bank(step * slope);
         Ok(Self {
@@ -148,6 +167,7 @@ impl Playback {
             filter,
             direct_filter: bank(step),
             trim,
+            origin,
             step,
             offset,
             slope,
@@ -174,13 +194,16 @@ impl Playback {
     }
     fn protect(&self, x: f64) -> f64 {
         let edge = (x - self.trim.start as f64).min(self.trim.end as f64 - x);
-        smooth(edge / self.guard).min(smooth(self.distance(x) / self.guard - 1.))
+        smooth(edge / self.guard).min(smooth(
+            self.distance(x - self.origin as f64) / self.guard - 1.,
+        ))
     }
     pub fn frame(&mut self, age: u64) -> Result<Pair> {
         let position = self.offset + age;
         let point = self.trim.start as f64 + position as f64 * self.step;
-        let k = (point / self.hop) as usize;
-        let within = point - k as f64 * self.hop;
+        let relative = point - self.origin as f64;
+        let k = (relative / self.hop) as usize;
+        let within = relative - k as f64 * self.hop;
         let left = point + f64::from(self.map.shifts[k]) / SUB + within * (self.slope - 1.);
         let right = point
             + f64::from(self.map.shifts[k + 1]) / SUB

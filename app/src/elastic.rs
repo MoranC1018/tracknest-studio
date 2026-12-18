@@ -91,8 +91,8 @@ impl Settings {
     fn hop(self, rate: u32) -> u64 {
         (f64::from(rate) * 0.020 / self.length.max(1.)).round() as u64
     }
-    fn count(self, a: &Asset) -> usize {
-        (a.frames.div_ceil(self.hop(a.rate)) + 1) as usize
+    fn count(self, rate: u32, frames: u64) -> usize {
+        (frames.div_ceil(self.hop(rate)) + 1) as usize
     }
 }
 fn radius(rate: u32) -> i32 {
@@ -120,6 +120,33 @@ pub struct Map {
     attacks: Vec<u64>,
 }
 impl Map {
+    /// The analysis clock starts at zero inside the selection. Trims elsewhere
+    /// on the block and the song's output sample rate do not enter this map.
+    pub(crate) fn for_region(
+        a: &Asset,
+        source: &str,
+        range: std::ops::Range<u64>,
+        lanes: [bool; 2],
+        cents: i16,
+        cancel: &AtomicBool,
+    ) -> Result<Arc<Self>> {
+        if range.start >= range.end || range.end > a.frames || !lanes.contains(&true) {
+            return Err("Choose part of the recording to adjust.".into());
+        }
+        let settings = Settings { length: 1., cents };
+        settings.check()?;
+        let frames = range.end - range.start;
+        let (shifts, attacks) = alignment::analyse_region(a, settings, cancel, range, lanes)?;
+        let map = Self {
+            length: SCALE as u64,
+            cents,
+            source: source.to_owned(),
+            shifts,
+            attacks,
+        };
+        map.validate_region(source, a, frames)?;
+        Ok(Arc::new(map))
+    }
     pub(crate) fn maximum_bytes(&self) -> usize {
         // i16 with sign and delimiter, then unsigned native frame numbers.
         256 + 7 * self.shifts.len() + 21 * self.attacks.len()
@@ -131,17 +158,28 @@ impl Map {
         }
     }
     pub(crate) fn validate(&self, source: &str, a: &Asset) -> Result<()> {
+        self.validate_region(source, a, a.frames)
+    }
+    pub(crate) fn validate_region(&self, source: &str, a: &Asset, frames: u64) -> Result<()> {
+        self.validate_input(Some(source), a, frames)
+    }
+    pub(crate) fn validate_input(
+        &self,
+        source: Option<&str>,
+        a: &Asset,
+        frames: u64,
+    ) -> Result<()> {
         let settings = self.settings();
         settings.check()?;
-        if self.source != source
+        if source.is_some_and(|key| self.source != key)
             || settings == Settings::default()
-            || self.shifts.len() != settings.count(a)
+            || self.shifts.len() != settings.count(a.rate, frames)
             || self.shifts.first() != Some(&0)
             || self
                 .shifts
                 .iter()
                 .any(|d| i32::from(*d).abs() > radius(a.rate) * SUB as i32)
-            || self.attacks.iter().any(|&i| i >= a.frames)
+            || self.attacks.iter().any(|&i| i >= frames)
             || self
                 .attacks
                 .windows(2)
@@ -268,6 +306,68 @@ impl Plan {
 }
 
 #[cfg(test)]
+mod regional {
+    use super::*;
+
+    #[test]
+    fn native_region_excludes_louder_neighbors_and_ignores_unselected_input() {
+        let stop = AtomicBool::new(false);
+        for rate in [8000, 44100, 48000, 96000, 192000] {
+            let hz = f64::from(rate);
+            let start = u64::from(rate / 10 + 1);
+            let len = u64::from(rate / 3 + 1);
+            let range = start..start + len;
+            let make = |other: f32| {
+                Asset::pcm(
+                    (0..range.end + 300)
+                        .map(|i| {
+                            let x = if range.contains(&i) {
+                                0.17 * ((i - start) as f64 * std::f64::consts::TAU * 233. / hz)
+                                    .sin() as f32
+                            } else {
+                                other
+                            };
+                            [x, other * (i as f32 * 0.193).cos()]
+                        })
+                        .collect(),
+                    rate,
+                    2,
+                )
+                .unwrap()
+            };
+            let source = make(0.96);
+            let dry = make(0.);
+            let analyse = |input| {
+                Map::for_region(input, "key", range.clone(), [true, false], 65, &stop).unwrap()
+            };
+            let map = analyse(&source);
+            assert_eq!(map, analyse(&dry));
+            assert!(map.validate_region("key", &source, len).is_ok());
+            assert!(map.validate_region("other", &source, len).is_err());
+            assert!(map.validate_region("key", &source, source.frames).is_err());
+            let mut v = Playback::native_region(&source, map, range.clone()).unwrap();
+            let mut crosses = vec![];
+            let mut previous = 0.;
+            for j in 0..len {
+                let y = v.frame(j).unwrap()[0];
+                assert!(
+                    y.abs() < 0.19,
+                    "outside selection entered at {rate}, {j}: {y}"
+                );
+                if j > len / 6 && j < len * 5 / 6 && previous < 0. && y >= 0. {
+                    crosses.push(j)
+                }
+                previous = y;
+            }
+            let pitch =
+                (crosses.len() - 1) as f64 * hz / (crosses.last().unwrap() - crosses[0]) as f64;
+            let cents = 1200. * (pitch / 233.).log2();
+            assert!((cents - 65.).abs() < 6., "{rate} Hz gave {cents} cents");
+        }
+    }
+}
+
+#[cfg(test)]
 mod capacity {
     use super::*;
     #[test]
@@ -296,7 +396,7 @@ mod capacity {
             length: 1.,
             cents: 14,
         };
-        let mut shifts = vec![1250; fx.count(a)];
+        let mut shifts = vec![1250; fx.count(a.rate, a.frames)];
         shifts[0] = 0;
         *elastic = Some(Arc::new(Map {
             length: SCALE as u64,

@@ -170,6 +170,14 @@ impl Map {
             key: format!("{:x}", hash.finalize()),
         }))))
     }
+    pub(crate) fn moves(&self, range: &Range<u64>) -> bool {
+        let parts = self.parts();
+        let start = parts.partition_point(|part| part.to <= range.start);
+        parts[start..]
+            .iter()
+            .take_while(|part| part.from < range.end)
+            .any(|part| part.backwards || part.from != part.first)
+    }
     fn piece(&self, index: u64) -> Part {
         let parts = self.parts();
         let i = parts.partition_point(|p| p.to <= index);
@@ -261,25 +269,29 @@ impl Route {
         self.inputs.iter().any(|m| !m.repairs.empty())
     }
     pub(crate) fn waveform_key(&self, hash: &str) -> String {
-        if !self.repaired() {
+        if !self.repaired() && !self.corrected() {
             return hash.to_owned();
         }
         let [a, b] = self
             .inputs
             .each_ref()
             .map(|v| v.repairs.0.as_ref().map_or("", |m| m.key.as_str()));
-        format!("{hash}:{a}:{b}")
+        let [x, y] = self.inputs.each_ref().map(|v| v.corrections.key());
+        format!("{hash}:{a}:{b}:{x}:{y}")
     }
     /// Input repair stage, before the range envelope, fader and routing.
     pub fn repaired_sample(&self, reader: &mut Reader, index: u64) -> Result<[f32; 2]> {
-        if !self.repaired() {
+        if !self.repaired() && !self.corrected() {
             return reader.get(index);
         }
         let [a, b] = self.inputs.each_ref().map(|lane| lane.repairs.piece(index));
-        let [x, y] = reader.pair(
-            (a.source(index), a.backwards),
-            (b.source(index), b.backwards),
-        )?;
+        let left = (a.source(index), a.backwards);
+        let right = (b.source(index), b.backwards);
+        let [x, y] = if self.corrected() {
+            reader.corrected(left, right, self)?
+        } else {
+            reader.pair(left, right)?
+        };
         Ok([a.at(x), b.at(y)])
     }
 }

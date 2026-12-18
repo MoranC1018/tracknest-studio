@@ -116,7 +116,12 @@ fn future_formats_are_refused_before_manifest_decode_or_replacement() {
     let b = b"TRACKN79unknown session body";
     fs::write(&path, b).unwrap();
     let error = storage::open(&path).unwrap_err();
-    for text in ["79", "15", "lose", "unchanged"] {
+    for text in [
+        "79",
+        &format!("up to {}", storage::LATEST),
+        "lose",
+        "unchanged",
+    ] {
         assert!(error.contains(text), "{error}")
     }
     assert!(storage::save(&p, &path).is_err());

@@ -4,6 +4,8 @@ use super::*;
 use crate::media::Reader;
 
 struct Region {
+    source_start: u64,
+    lanes: [bool; 2],
     data: Vec<[f32; 2]>,
     first: u64,
     end: u64,
@@ -22,7 +24,12 @@ impl Region {
         self.data.truncate(self.data.len() - skip);
         self.first = range.start;
         while self.end < range.end {
-            let x = reader.get(self.end)?;
+            let mut x = reader.get(self.source_start + self.end)?;
+            for (sample, enabled) in x.iter_mut().zip(self.lanes) {
+                if !enabled {
+                    *sample = 0.;
+                }
+            }
             let level = x[0].abs().max(x[1].abs());
             if level > 0.0001 {
                 if level > 0.004
@@ -110,13 +117,26 @@ pub(super) fn analyse(
     settings: Settings,
     cancel: &AtomicBool,
 ) -> Result<(Vec<i16>, Vec<u64>)> {
+    analyse_region(a, settings, cancel, 0..a.frames, [true; 2])
+}
+
+pub(super) fn analyse_region(
+    a: &Asset,
+    settings: Settings,
+    cancel: &AtomicBool,
+    range: std::ops::Range<u64>,
+    lanes: [bool; 2],
+) -> Result<(Vec<i16>, Vec<u64>)> {
+    let frames = range.end - range.start;
     let (hop, slope) = (settings.hop(a.rate), settings.slope());
-    let count = settings.count(a);
+    let count = settings.count(a.rate, frames);
     let width = hop as f64 * slope;
     let mut shifts = Vec::with_capacity(count);
     shifts.push(0);
     let mut reader = a.reader()?;
     let mut region = Region {
+        source_start: range.start,
+        lanes,
         data: Vec::new(),
         first: 0,
         end: 0,
@@ -131,7 +151,7 @@ pub(super) fn analyse(
         let origin = i as u64 * hop;
         region.advance(
             &mut reader,
-            origin.saturating_sub(margin)..a.frames.min(origin + margin),
+            origin.saturating_sub(margin)..frames.min(origin + margin),
             u64::from(a.rate),
         )?;
         let last = f64::from(shifts[i - 1]) / SUB;
