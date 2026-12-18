@@ -173,6 +173,8 @@ pub(super) struct Electric {
     phase: f64,
     entry: f64,
     sweep: f64,
+    lift: f64,
+    held_octave: f32,
     touch: f32,
     angle: f32,
     start: f32,
@@ -189,6 +191,8 @@ impl Electric {
             phase: 0.,
             entry: hz.into(),
             sweep: 0.,
+            lift: 0.,
+            held_octave: 0.,
             touch: v,
             angle: random(&mut seed) * 0.54,
             start: 0.,
@@ -201,8 +205,10 @@ impl Electric {
     // crossing when scheduling a seek, without retaining earlier voices.
     fn cycles(&self, t: f64) -> f64 {
         let fret = if self.sweep > 0. {
-            let x = t.min(self.sweep);
-            (self.entry - self.hz) * x * (1. - 0.5 * x / self.sweep)
+            // With a light grip the finger crosses the fret before the
+            // vibrating length changes. Integrate the held pitch first.
+            let x = (t - self.lift).clamp(0., self.sweep);
+            (self.entry - self.hz) * (t.min(self.lift) + x * (1. - 0.5 * x / self.sweep))
         } else {
             // A new pluck briefly raises tension.
             0.00055 * self.hz * (1. - (-39. * t).exp())
@@ -223,15 +229,34 @@ impl Electric {
             .min(0.145)
             .min(length as f64 * self.dt * 0.65);
         if let Some(c) = &mut self.contact {
+            self.lift = (self.sweep * 0.81 * f64::from(c.amount))
+                .min(length as f64 * self.dt * 0.89 - self.sweep);
+            if previous.contact.is_some() {
+                self.held_octave = previous.octave_phase(t as f32);
+            }
             c.excite(self.hz as f32, self.touch, true);
         }
         self.overlap = (self.sweep as f32 * 0.35).min(0.003);
+    }
+    // The two planes of the vibrating string move independently at the
+    // pickup. Keep the old offset while the string is audible, then ease
+    // it out while the finger damps the string between frets.
+    fn octave_phase(&self, t: f32) -> f32 {
+        if self.sweep > 0. {
+            let x = ((t / self.sweep as f32 - 0.44) * 2.5).clamp(0., 1.);
+            return self.held_octave * (1. - x * x * (3. - 2. * x));
+        }
+        let hz = self.hz as f32;
+        let low = ((63. - hz) / 9.).clamp(0., 1.);
+        let length = ((hz - 32.) / 24.).clamp(0., 1.);
+        let x = (t * 77.).min(18.);
+        -6.9 * low * length * length * (1. - (1. + x) * (-x).exp())
     }
     fn at(&self, t: f64) -> f32 {
         let theta = TAU * self.cycles(t).fract() as f32;
         let limit = 0.452
             / (self.dt
-                * if t < self.sweep {
+                * if t < self.sweep + self.lift {
                     self.hz.max(self.entry)
                 } else {
                     self.hz
@@ -341,17 +366,35 @@ impl Contact {
             // String motion drives the neck through two broad resonances.
             let freq = hz * f;
             let peak = |centre: f32, width: f32| (1. - ((freq - centre) / width).abs()).max(0.);
-            let neck = peak(473. * self.side, 105.) + 0.85 * peak(710., 96.);
+            let neck = peak(467. * self.side, 102.) + 0.84 * peak(690., 110.);
             let wire = peak(1030., 180.);
             let color =
                 0.42 + neck * 1.09 + wire * (0.70 * (1. - low) + if slide { 0.70 } else { 0. });
-            let band = 0.012 + 0.009 * comb;
+            let band = 0.012 + 0.006 * comb;
             let loss = (1.33 + 0.121 * f) * (1. - 0.36 * neck);
             let wound = (1. - ((hz - 38.) / 12.).abs()).clamp(0., 1.);
-            let glint = if slide { 1.55 } else { 0.74 + 0.14 * low };
-            let loss = loss * (1. - 0.70 * neck * wound);
-            let edge_pick = 0.032 * edge * peak(467., 100.);
-            *mode = (band * glint * color * (7. / f).sqrt() + edge_pick, loss);
+            let glint = if slide { 0.96 } else { 0.61 + 0.21 * low };
+            let loss = loss * (1. - 0.89 * neck * wound);
+            let edge_pick = 0.053 * edge * (peak(467., 113.) + 0.28 * peak(1050., 170.));
+            // The seventh mode is close to a point of maximum travel on
+            // the lower string. A sliding finger lets the next node ring.
+            let bloom = match i {
+                0 => 0.024 * low * (1. - 0.85 * wound) * if slide { 0.12 } else { 1. },
+                2 if slide => 0.009,
+                5 if slide => 0.019,
+                6 if slide => 0.020,
+                6 => 0.012 * wound,
+                _ => 0.,
+            };
+            let loss = if slide && (5..=7).contains(&i) {
+                1.73
+            } else {
+                loss
+            };
+            *mode = (
+                band * glint * color * (7. / f).sqrt() + edge_pick + bloom,
+                loss,
+            );
         }
     }
     fn edge(v: f32) -> f32 {
@@ -368,21 +411,46 @@ impl Contact {
             return 0.;
         }
         let x = s.min(1.);
-        let bend = x * x * (1.25 - 0.54 * x);
+        let bend = x * x * (0.75 - x / 6.);
         let dir = if rising { 1. } else { -1. };
         let drift = if rising { 0. } else { 425. };
-        let cycles = (s * (605. + drift) + dir * 440. * (bend + 0.88 * (s - x))) * self.speed;
+        let cycles = (s * (555. + drift) + dir * 444. * (bend + (s - x))) * self.speed;
         let a = TAU * 0.09 * cycles;
         let b = TAU * 0.09 * s * self.side;
         let tap = (s * 3.).min(1.) * (3. - s).min(1.);
         let grit = (a + 0.80 * (b * 34.).sin() + 0.67 * (b * 104.).sin() + self.phase).sin();
         let wire = (a * 1.051 + (b * 81.).sin() * 0.64).sin();
         let neck = (b * 693. + 1.13 * (b * 44.).sin()).sin();
-        let air = (1.78 * a + 0.9 * (b * 70.).sin()).sin();
+        let air = (1.78 * a + 1.22 * (b * 119.).sin()).sin();
+        let grit = grit * (0.83 + 0.49 * (b * 17. + self.phase).sin());
         tap * strength
             * (0.55 + 0.53 * s).min(1.)
             * (-1.03 * (s - 0.72).abs()).exp()
-            * (0.045 * grit + 0.022 * wire + 0.041 * neck + 0.019 * air)
+            * (0.042 * grit + 0.020 * wire + 0.023 * neck + 0.013 * air)
+    }
+
+    // A brief, irregular rasp as the finger or pick rubs across the
+    // winding. The carrier is independent of the pitch of the string.
+    // Evaluate directly at the voice time so a seek can replay it.
+    fn winding(&self, time: f32, slide: bool, pick: f32) -> f32 {
+        if time >= 0.94 {
+            return 0.;
+        }
+        let a = TAU * time;
+        let rough = (a * 117. + self.phase).sin() + 0.81 * (a * 271.).sin();
+        let scrape = (a * 1520. + 1.95 * rough).sin()
+            + 0.53 * (a * 2213. + 1.2 * rough + (a * 411.).sin()).sin()
+            + 0.28 * (a * 2631. + 1.63 * rough + self.phase).sin();
+        let granular = 0.71 + 0.29 * (a * 38. + rough).cos();
+        let lift = (time * 51.).min(1.) * ((0.94 - time) * 20.).min(1.);
+        let energy = if slide {
+            let finger = (1. - 10. * (time - 0.09).abs()).max(0.);
+            0.014 * finger + 0.012 * (-time * 4.5).exp()
+        } else {
+            let snap = (1. - 18. * (time - 0.16).abs()).max(0.);
+            0.0105 * (-time * 3.85).exp() + 0.002 * snap
+        };
+        scrape * lift * energy * granular * pick
     }
 
     fn response(&self, string: &Electric, theta: f32, t: f32, limit: f64) -> f32 {
@@ -400,8 +468,11 @@ impl Contact {
         let force = ((v - 0.67) * 4.6).clamp(0., 1.);
         let length = ((hz - 32.) / 24.).clamp(0., 1.);
         let deep = 0.046 + 0.118 * length + 0.31 * force + if slide { 0.047 } else { 0. };
-        let root = (deep * (0.53 + 0.47 * (-a * 0.68).exp())) * low + 0.63 * (1. - low);
-        let second = (0.600 - 0.074 * ring) * low + (0.123 + 0.19 * (-a * 3.1).exp()) * (1. - low);
+        let light = Self::edge(v);
+        let take_up = 1. - light * 0.78 * (-a * 9.).exp();
+        let root = (deep * (0.57 + 0.43 * (-a * 0.68).exp())) * low + 0.63 * take_up * (1. - low);
+        let second = (0.600 - 0.074 * ring) * low
+            + (0.123 + 0.19 * (-a * 3.1).exp()) * (1. - 0.62 * light * a.min(1.)) * (1. - low);
         // A slight loss of tension on release from the pick, followed
         // by recoupling of the two vibration planes in the low mids.
         let dip = if slide { 0. } else { 0.34 * low };
@@ -410,15 +481,7 @@ impl Contact {
         let (sn, cs) = phase.sin_cos();
         let mut out = if limit > 1. { sn * root } else { 0. };
         if limit > 2. {
-            // The octave involves a second motion at the pickup. Its
-            // brief sag and catch-up are independent of the higher modes.
-            let warp = if a < 0.18 && !slide {
-                let x = (a / 0.062).min(1.);
-                let sag = -1.73 * low * length * x * x * (3. - 2. * x);
-                sag * (1. - ((a - 0.062) / 0.118).clamp(0., 1.))
-            } else {
-                0.
-            };
+            let warp = string.octave_phase(t);
             out += if warp == 0. {
                 2. * sn * cs * second
             } else {
@@ -427,29 +490,31 @@ impl Contact {
         }
         // Shifting the point of contact creates nodes in the overtones.
         // Stiffness on the winding makes the upper partials beat briefly.
-        let tension = (0.014 + 0.027 * length) * self.speed;
+        let tension = (0.045 + 0.074 * low * length) * self.speed;
         let bloom = 1. - (-a * 15.).exp();
-        let bright = Self::edge(v);
-        let pressure = if slide { 0.75 } else { 1. };
-        let edge = (1. - low) * bright;
+        let pressure = if slide { 0.58 } else { 1. };
+        let edge = (1. - low) * light;
         let body = (1. - length) * low;
         let hard = (hz / 64.).clamp(0.14, 1.);
         for n in 3..=20 {
             let f = n as f32;
-            if f64::from(f) * 1.035 >= limit {
+            if f64::from(f * (1. + tension * 0.001 * f * f)) >= limit {
                 break;
             }
             let lift = match n {
                 3 => {
                     (0.014 + (0.124 + 0.047 * body) * ring) * low * pressure
-                        + (0.049 + 0.045 * ring + 0.134 * bright) * (1. - low)
+                        + (0.037 + 0.040 * ring + 0.199 * light) * (1. - low)
                 }
                 4 => {
-                    (0.026 + 0.035 * body + 0.042 * ring) * low * pressure
-                        + (0.009 + 0.025 * ring + 0.068 * bright) * (1. - low)
+                    (0.026 + 0.029 * body + 0.039 * ring) * low * pressure
+                        + (0.006 + 0.018 * ring + 0.077 * light) * (1. - low)
                 }
-                5 => (0.018 + 0.036 * low) * ring * ring + 0.021 * edge,
-                6 => (0.012 + 0.047 * ring) * (1. - length * 0.24) + 0.020 * edge,
+                5 => (0.013 + 0.036 * low) * ring * (1. - 0.41 * body) + 0.016 * edge,
+                6 => {
+                    let low_ring = 0.002 + 0.018 * body + (0.037 - 0.034 * body) * ring;
+                    low_ring * low + (0.006 + 0.012 * ring) * (1. - low) + 0.009 * edge
+                }
                 _ => {
                     let (amp, loss) = self.modes[n - 7];
                     amp * (-a * loss).exp()
@@ -460,15 +525,19 @@ impl Contact {
             let offset = 0.54 * (f * 2.77 + self.phase).cos();
             let beat = (TAU * (0.6 + 0.14 * f) * self.speed * a + self.phase).sin();
             let phi = phase * f + drift + self.phase * 0.5 + bloom * 0.13 * f + beat * 0.052 * f;
-            out += pick * lift * (1. + 0.23 * beat) * (phi + 0.5 * f + initial + offset).sin();
+            let settled = if slide { (a * 27.).min(1.) } else { 1. };
+            out += settled
+                * pick
+                * lift
+                * (1. + 0.23 * beat)
+                * (phi + 0.5 * f + initial + offset).sin();
         }
         let time = a * self.speed;
         let rub = if slide {
-            let contact = if t < fret * 0.31 {
-                1. - t / (fret * 0.31) * 0.86
-            } else {
-                0.14 + 0.86 * ((t / fret - 0.78) * 3.5).clamp(0., 1.)
-            };
+            let fraction = t / fret;
+            let lift = ((fraction - 0.25) * 3.75).clamp(0., 1.);
+            let press = ((fraction - 0.85) * 5.00).clamp(0., 1.);
+            let contact = 1. - 0.962 * (lift - press);
             out *= contact;
             self.slide(t / 0.09, up, if up { 0.69 + v * 0.35 } else { 0.46 })
         } else {
@@ -486,7 +555,19 @@ impl Contact {
             .sin();
             let rebound = (TAU * time * 424. + 0.41 * (TAU * time * 120.).sin()).sin();
             let landing = (time * 129.).min(1.) * (-time * 48.).exp();
-            let impact = 0.013 * chatter
+            // Before a light fretted note blooms, the contact itself has
+            // a short, broadband tap. Keep it below the sampling limit.
+            let tap = if edge > 0. && time < 0.021 {
+                let a = TAU * time * (1. / (string.dt as f32 * 30000.)).min(1.);
+                let hit = (1. - (time - 0.005).abs() * 105.).max(0.);
+                let high = (a * 5980. + 2.3 * (a * 1850. + self.phase).sin()).sin();
+                let rim = (a * 3070. + 2.1 * (a * 954.).sin()).sin();
+                edge * hit * hit * (0.030 * high + 0.049 * rim)
+            } else {
+                0.
+            };
+            let impact = tap
+                + 0.013 * chatter
                 + hit * scrape * (0.013 + 0.182 * edge)
                 + landing * (0.031 * slide_back + 0.025 * rebound);
             let scuff = (TAU * 1195. * time + 1.65 * (TAU * 112. * time).sin()).sin();
@@ -497,9 +578,9 @@ impl Contact {
         } else {
             let overtone = (TAU * time * 722. + 0.54 * (TAU * 73. * time).sin()).sin();
             let rattle = (TAU * time * 495. + 0.26 * (TAU * 52. * time).sin()).sin();
-            (0.011 * overtone + 0.011 * rattle) * hard * pick * (-time * 6.).exp()
+            (0.010 * overtone + 0.011 * rattle) * hard * pick * (-time * 6.).exp()
         };
-        let full = out + rub + sparkle;
+        let full = out + rub + sparkle + self.winding(time, slide, pick);
         full / (1. + 0.20 * full * full).sqrt()
     }
 }

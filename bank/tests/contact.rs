@@ -126,3 +126,78 @@ fn contact_plays_dynamically_and_stops_without_a_stuck_tail() {
         }
     }
 }
+
+#[test]
+fn softer_plucks_let_the_initial_string_motion_settle_into_a_full_note() {
+    // A light touch excites the winding first. The fundamental catches up
+    // as the pick clears the string. Compare long windows over many cycles.
+    for key in [35, 39, 45] {
+        let played = |v| {
+            let mut voice = sound(key, v, 100, 446);
+            (0..16000).map(|_| voice.next_sample()).collect::<Vec<_>>()
+        };
+        let ratio = |x: &[f32]| power(&x[640..3600]) / power(&x[9600..15800]);
+        let soft = ratio(&played(0.39));
+        let firm = ratio(&played(0.71));
+        assert!(
+            soft < 0.87 && firm > soft * 1.12,
+            "key {key}: {soft} vs {firm}"
+        );
+    }
+}
+
+#[test]
+fn sliding_up_preserves_the_departure_before_the_finger_mutes_the_fret() {
+    for (from, to) in [(27, 30), (29, 32), (34, 37)] {
+        let mut note = sound(to, 0.69, 100, 193);
+        let prev = sound(from, 0.69, 100, 1402);
+        assert!(note.join(&prev, 66973, 40000));
+        let x = (0..9500).map(|_| note.next_sample()).collect::<Vec<_>>();
+        let held = power(&x[0..1440]);
+        let muted = power(&x[2000..3400]);
+        let full = power(&x[6800..9400]);
+        assert!(
+            held > full * 0.67 && muted < full * 0.46,
+            "key {from}: held {held} muted {muted} full {full}"
+        );
+    }
+}
+
+#[test]
+fn contact_keeps_some_pick_and_wire_detail_after_the_first_impact() {
+    // The pick clearing the windings is audible above the strong, low
+    // harmonic. Check for a short grainy tail, and that it dies away.
+    for key in [26, 28, 31] {
+        let mut note = sound(key, 0.69, 100, 900);
+        let x = (0..61000).map(|_| note.next_sample()).collect::<Vec<_>>();
+        let bite = |v: &[f32]| {
+            let curvature: Vec<_> = v.windows(3).map(|a| a[2] + a[0] - 2. * a[1]).collect();
+            power(&curvature) / power(v)
+        };
+        let first = bite(&x[3700..13800]);
+        let tail = bite(&x[49000..60000]);
+        assert!(
+            first > 0.00060 && first > 2.1 * tail,
+            "key {key}: first {first}, tail {tail}"
+        );
+    }
+}
+
+#[test]
+fn a_light_fret_contact_has_a_quick_tap_before_the_swell() {
+    // Curvature isolates the brief bright impact from a sustained sine.
+    let detail = |v: &[f32]| {
+        let d: Vec<_> = v.windows(3).map(|s| s[2] + s[0] - 2. * s[1]).collect();
+        power(&d)
+    };
+    for key in [35, 41, 45] {
+        let mut note = sound(key, 0.41, 100, 363);
+        let x: Vec<_> = (0..8600).map(|_| note.next_sample()).collect();
+        let first = detail(&x[..480]);
+        let body = detail(&x[3000..8300]);
+        assert!(
+            first > body * 8. && first > 0.0006,
+            "key {key}: tap {first}, body {body}"
+        );
+    }
+}
