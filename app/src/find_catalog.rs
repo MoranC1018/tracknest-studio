@@ -609,6 +609,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        Chorus,
+        "chorus",
+        "Mixer",
+        "Stereo chorus",
+        "Blend a moving double into the selected track or bus.",
+        "effects insert width stereo motion double doubling rate depth modulation",
+        "",
+    ),
+    entry(
         StripDetails,
         "processors",
         "Mixer",

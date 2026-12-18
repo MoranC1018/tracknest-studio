@@ -359,6 +359,14 @@ The level, Mute and Mono apply to song playback, previews and count-in. They lea
 
 Use **Mixer** for level, pan, mute, solo and polarity. Peak readings are sample peaks. Reset a channel's peak by clicking it. The master starts at −6 dB. **Details** reveals three-band EQ, compression and additional channel settings. Use **Bypass EQ** to hear the original tone and **Compress first** to control peaks before EQ. The compressor has a fixed 3:1 ratio, 10 ms attack and 140 ms release. Adjust its threshold with **At**. If the master clips, lower the master or the contributing channels before 24-bit export.
 
+### Give one channel a moving double
+
+1. Open **Mixer**. On a keys track, click **Chorus** beside its peak reading. You can also use **Mixer > Stereo chorus** for a selected track or bus. Check the name at the top before you edit.
+2. Tick **Chorus**. Try **Rate** 0.050 Hz for one slow sweep every 20 seconds, **Depth** 2.00 ms for a small movement around a 10 ms delay and **Mix** 0.25 for a little shimmer. Drag a value or click it, type a number and press **Enter**. A mix of 0 is dry and 1 plays the double alone.
+3. Untick **Chorus** to compare. Your settings stay in place. Check the sound in mono as well. If it loses body, lower the mix. **Close** hides the controls. **Reset** switches this chorus off and restores its defaults. Use **Ctrl+Z** to undo.
+
+Chorus follows EQ and compression and feeds the channel fader and both sends. It stays with that channel in the export. A bus processes its combined inputs. Linked group copies share the chorus settings inside them. A changed setting needs .nest format 19 even while bypassed. Save the upgrade to a new file.
+
 ### Add space without doubling the dry sound
 
 1. Open **Mixer** and raise **Reverb send** on a voice or bus to 0.20. Open **Effects**. Start with 20 ms **Pre-delay** to keep consonants clear and 1.2 s **Decay**. Raise **Damping** for a darker room. Change **Reverb wet** for the whole song or adjust one send.
@@ -419,7 +427,7 @@ Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .ne
 
 ### Opening earlier and newer projects
 
-This build reads .nest formats 2 through 18. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
+This build reads .nest formats 2 through 19. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
 
 **Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
 

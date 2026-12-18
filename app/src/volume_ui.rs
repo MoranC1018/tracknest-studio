@@ -32,14 +32,14 @@ fn gain_name(g: f32) -> String {
         format!("{:+.1} dB", db(g))
     }
 }
-struct Strip<'a> {
-    name: &'a str,
-    mix: Mix,
+pub(super) struct Strip<'a> {
+    pub(super) name: &'a str,
+    pub(super) mix: Mix,
     volume: &'a Volume,
     motion: &'a Motion,
 }
 impl<'a> Strip<'a> {
-    fn get(p: &'a Project, scope: Id, id: Id) -> Option<Self> {
+    pub(super) fn get(p: &'a Project, scope: Id, id: Id) -> Option<Self> {
         if scope == 0 {
             if let Some(b) = p.bus(id) {
                 return Some(Self {

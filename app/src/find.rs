@@ -58,6 +58,7 @@ enum Task {
     Repeat,
     LoadInstrument,
     Effects,
+    Chorus,
     StripDetails,
     ToolPanel(Page),
     FloatPanel,
@@ -175,6 +176,7 @@ impl Studio {
             AddBus if p.buses().len() >= crate::bus::MAX_BUSES => {
                 Some("The song already has the maximum number of buses.")
             }
+            Chorus if self.chorus_target().is_none() => Some("Add a track or bus first."),
             Volume | PanLane | DelayLane
                 if p.tracks_in(self.scope()).is_none_or(|t| t.is_empty()) =>
             {
@@ -362,11 +364,19 @@ impl Studio {
                 self.page = Page::Create;
                 self.pick_instrument()
             }
+            Chorus => {
+                if let Some(id) = self.chorus_target() {
+                    self.select_panel(Page::Mixer);
+                    self.routing.open = false;
+                    self.inspector = effects_ui::Inspector::Chorus(id);
+                    self.routing.reveal = Some(id);
+                }
+            }
             Effects | StripDetails => {
                 self.page = Page::Mixer;
                 self.routing.open = false;
                 if task == Effects {
-                    self.effects_open = true;
+                    self.inspector = effects_ui::Inspector::Shared;
                 } else {
                     self.advanced = true;
                 }

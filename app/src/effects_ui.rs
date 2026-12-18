@@ -12,7 +12,84 @@ fn amount<'a>(v: &'a mut f32, label: &'static str, max: f32) -> DragValue<'a> {
         .prefix(label)
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Inspector {
+    #[default]
+    Closed,
+    Shared,
+    Chorus(Id),
+}
+
 impl Studio {
+    pub(super) fn chorus_target(&self) -> Option<Id> {
+        let p = &self.session.p;
+        let scope = self.scope();
+        let selected = if scope == 0 && self.routing.open {
+            self.routing.selected
+        } else {
+            self.lane_id()
+        };
+        volume_ui::Strip::get(p, scope, selected)
+            .map(|_| selected)
+            .or_else(|| p.tracks_in(scope)?.first().map(|t| t.id))
+            .or_else(|| {
+                if scope == 0 {
+                    p.buses().first().map(|b| b.id)
+                } else {
+                    None
+                }
+            })
+    }
+
+    pub(super) fn chorus_panel(&mut self, ui: &mut Ui, id: Id) {
+        let Some(strip) = volume_ui::Strip::get(&self.session.p, self.scope(), id) else {
+            self.inspector = Inspector::Closed;
+            return;
+        };
+        let name = strip.name.to_owned();
+        let mut mix = strip.mix;
+        let fx = &mut mix.chorus;
+        let before = *fx;
+        card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.push_id(("chorus",id), |ui| ui.horizontal_wrapped(|ui| {
+                let enabled = ui.checkbox(&mut fx.on, "Chorus");
+                self.mark("chorus-enable", enabled.rect);
+                enabled.on_hover_text("Compare with the dry channel. Bypassing keeps your settings.");
+                ui.add_sized([130.,22.], egui::Label::new(egui::RichText::new(&name).color(LILAC).strong()).truncate())
+                    .on_hover_text(&name);
+                ui.separator();
+                let rate = ui.add(DragValue::new(&mut fx.rate_hz).range(0.01..=2.)
+                    .speed(0.002).fixed_decimals(3).prefix("Rate ").suffix(" Hz"));
+                self.mark("chorus-rate", rate.rect);
+                rate.on_hover_text("Sweeps per second. Try 0.05 for a slow shimmer.");
+                let depth = ui.add(DragValue::new(&mut fx.depth_ms).range(0.0..=5.0)
+                    .speed(0.02).fixed_decimals(2).prefix("Depth ").suffix(" ms"));
+                self.mark("chorus-depth", depth.rect);
+                depth.on_hover_text("Left and right move in opposite directions around a 10 ms delay.");
+                let wet = ui.add(amount(&mut fx.wet, "Mix ", 1.));
+                self.mark("chorus-wet", wet.rect);
+                wet.on_hover_text("0 is dry. 1 is the moving double alone. The blend also feeds this channel’s sends.");
+                let reset = ui.button("Reset");
+                self.mark("chorus-reset", reset.rect);
+                if reset.on_hover_text("Restore this chorus only and switch it off.").clicked() {
+                    *fx = Default::default();
+                }
+                let close = ui.button("Close");
+                self.mark("chorus-close", close.rect);
+                if close.on_hover_text("Hide the controls and keep the sound.").clicked() {
+                    self.inspector = Inspector::Closed;
+                }
+            }));
+        });
+        if before != *fx {
+            self.apply(Command::Mix {
+                track: id,
+                value: mix,
+            });
+        }
+    }
+
     pub(super) fn effects_panel(&mut self, ui: &mut Ui) {
         let mut fx = self.session.p.effects;
         card().show(ui, |ui| {

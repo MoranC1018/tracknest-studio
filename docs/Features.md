@@ -99,6 +99,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Bus routing](Guide.md#mix-voices-with-one-fader) | — | Check which channels feed a bus before moving an input. |
 | [Add a bus](Guide.md#mix-voices-with-one-fader) | — | Put two backing vocals under one fader. |
 | [Delay and reverb](Guide.md#add-space-without-doubling-the-dry-sound) | — | Set a short room and tempo-synced echo, then raise their channel sends. |
+| [Stereo chorus](Guide.md#give-one-channel-a-moving-double) | — | Open Chorus on a channel. Adjust Rate, Depth and Mix or bypass the double. |
 | [EQ and compression](Guide.md#mix-and-export) | — | Try compressing the vocal before the channel EQ. |
 
 ## Export

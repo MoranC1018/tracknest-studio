@@ -1,3 +1,4 @@
+use super::effects_ui::Inspector;
 use super::ui::*;
 use super::*;
 use crate::{automation::Parameter, project::Id, render::db};
@@ -88,18 +89,20 @@ impl Studio {
         let v = self.held.get(&id).copied().unwrap_or(0.);
         let clipped = self.clipping.contains(&id);
         let label = if clipped {
-            format!("CLIP   {}", level_name(v))
+            format!("CLIP {}", level_name(v))
         } else {
-            format!("Peak   {}", level_name(v))
+            format!("Peak {}", level_name(v))
         };
         if ui
             .add(
                 Button::new(
                     RichText::new(label)
                         .monospace()
-                        .size(12.)
+                        .size(11.5)
                         .color(if clipped { CORAL } else { MUTED }),
                 )
+                // Hold the adjacent insert still as the number changes.
+                .min_size(vec2(if id == 0 { 0. } else { 80. }, 0.))
                 .frame(false),
             )
             .on_hover_text("Reset peak hold")
@@ -244,7 +247,20 @@ impl Studio {
                 .prefix("Reverb send "),
         );
         self.mark(format!("reverb-send-{id}"), room.rect);
-        self.show_peak(ui, id);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().button_padding.x = 0.;
+            ui.spacing_mut().item_spacing.x = 4.;
+            self.show_peak(ui, id);
+            ui.spacing_mut().button_padding.x = 4.;
+            let edit = pill(ui, "Chorus", m.chorus.on, LILAC);
+            self.mark(format!("chorus-{id}"), edit.rect);
+            if edit
+                .on_hover_text("Edit stereo chorus on this channel. Highlighted when enabled.")
+                .clicked()
+            {
+                self.inspector = Inspector::Chorus(id);
+            }
+        });
         let fader_area = ui.scope(|ui| fader(ui, &mut m.db, level, h)).response.rect;
         self.mark(format!("level-{id}"), fader_area);
         if self.advanced {
@@ -359,13 +375,17 @@ impl Studio {
                 {
                     self.advanced = !self.advanced;
                 }
-                let fx = pill(ui, "Effects", self.effects_open, LILAC);
+                let fx = pill(ui, "Effects", self.inspector == Inspector::Shared, LILAC);
                 self.mark("mix-effects", fx.rect);
                 if fx
                     .on_hover_text("Set delay, tempo sync, reverb and effect order.")
                     .clicked()
                 {
-                    self.effects_open = !self.effects_open;
+                    self.inspector = if self.inspector == Inspector::Shared {
+                        Inspector::Closed
+                    } else {
+                        Inspector::Shared
+                    };
                 }
                 hint(ui, "Automate volume, pan and delay send.");
             } else {
@@ -380,8 +400,12 @@ impl Studio {
             self.routing_panel(ui);
             return;
         }
-        if self.effects_open {
-            self.effects_panel(ui);
+        match self.inspector {
+            Inspector::Closed => {}
+            Inspector::Shared => self.effects_panel(ui),
+            Inspector::Chorus(id) => self.chorus_panel(ui, id),
+        }
+        if self.inspector != Inspector::Closed {
             ui.add_space(6.);
         }
         let buses = if self.scope() == 0 {

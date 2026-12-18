@@ -21,7 +21,7 @@ impl Task {
             Timeline | AddTrack | Place | LoopSelection | Start | SongTempo | OpeningBars
             | Ranges | Repeat | Back | TogglePlay | Volume | PanLane | DelayLane => "Arrange",
             Equipment | Wave(_) | Monitor => "Audio",
-            Route | AddBus | Faders | Effects | StripDetails => "Mixer",
+            Route | AddBus | Faders | Effects | Chorus | StripDetails => "Mixer",
             Export | Deliver(_) => "Export",
             ToolPanel(_) | FloatPanel | SaveLayout | OpenLayout | ResetLayout => "Window",
             Guide(_) => "Help",
@@ -32,7 +32,16 @@ impl Task {
             ToolPanel(p) => s.page == p || s.workspace.out(p),
             Repeat => s.view.cycle.repeat,
             TogglePlay => s.active(),
-            Effects => s.page == Page::Mixer && s.effects_open && !s.routing.open,
+            Effects => {
+                s.page == Page::Mixer
+                    && s.inspector == effects_ui::Inspector::Shared
+                    && !s.routing.open
+            }
+            Chorus => {
+                s.page == Page::Mixer
+                    && matches!(s.inspector, effects_ui::Inspector::Chorus(_))
+                    && !s.routing.open
+            }
             StripDetails => s.page == Page::Mixer && s.advanced && !s.routing.open,
             Route => s.page == Page::Mixer && s.routing.open,
             Deliver(mode) => s.page == Page::Export && s.render_mode == mode,
