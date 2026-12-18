@@ -2,8 +2,8 @@
 
 ## Unreleased
 
+- Edit the last note you drew without selecting it again. Quick piano drags now start from the note or edge you pressed. Holding still keeps the note and its original timing.
 - Choose a new kick, snare or hi-hat in **Beat grid > Drum sounds** while keeping timing, accents and linked repeats. Projects with Punch Kick, Wire Snare or Pedal Hat need format 18.
-
 - Make space before a song with **Arrange > Add opening bars…**. Move recordings, tempo, named ranges, saved takes and automation together, with one undo.
 - Adjust tuning, tone, attack and damping on an instrument pattern, note, drum, hit or individual clip. Right-click to compare a change, apply it or restore inherited settings. These overrides use project format 17. Right-drag still erases notes and hits.
 - Keep the fitted timeline in view during the effects tail. At the end of playback, Arrange shows the starting cue again.

@@ -964,8 +964,13 @@ impl Studio {
                     if overlaps(g.block.notes_ref()) && !overlaps(block.notes_ref()) {
                         self.warn("That edit overlaps another note of the same pitch. The previous notes are unchanged.")
                     } else {
-                        if matches!(g.mode, Stroke::Erase | Stroke::Draw) {
-                            self.grid.selected = None
+                        match g.mode {
+                            // Drawing appends in stroke order, even when dragging left.
+                            Stroke::Draw => {
+                                self.grid.selected = g.block.notes_ref().len().checked_sub(1)
+                            }
+                            Stroke::Erase => self.grid.selected = None,
+                            _ => {}
                         }
                         *block = g.block;
                         changed = true
@@ -1043,31 +1048,34 @@ impl Studio {
             let n = &mut block.notes_mut().unwrap()[i];
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(GOLD, note_name(n.key));
-                changed |= ui
-                    .add(DragValue::new(&mut n.key).range(0..=127).prefix("Key "))
-                    .changed();
-                changed |= ui
-                    .add(
-                        DragValue::new(&mut n.at)
-                            .range(0..=length - n.len)
-                            .prefix("Start "),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        DragValue::new(&mut n.len)
-                            .range(1..=length - n.at)
-                            .prefix("Length "),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        DragValue::new(&mut n.velocity)
-                            .range(0.0..=1.)
-                            .speed(0.01)
-                            .prefix("Velocity "),
-                    )
-                    .changed();
+                let mut edit = |name: &str, field: DragValue<'_>| {
+                    let response = ui.add(field);
+                    self.mark(name, response.rect);
+                    changed |= response.changed();
+                };
+                edit(
+                    "note-key",
+                    DragValue::new(&mut n.key).range(0..=127).prefix("Key "),
+                );
+                edit(
+                    "note-at",
+                    DragValue::new(&mut n.at)
+                        .range(0..=length - n.len)
+                        .prefix("Start "),
+                );
+                edit(
+                    "note-length",
+                    DragValue::new(&mut n.len)
+                        .range(1..=length - n.at)
+                        .prefix("Length "),
+                );
+                edit(
+                    "note-velocity",
+                    DragValue::new(&mut n.velocity)
+                        .range(0.0..=1.)
+                        .speed(0.01)
+                        .prefix("Velocity "),
+                );
                 self.performance_button(
                     ui,
                     playing_ui::Target::Note(block_id, n.id),

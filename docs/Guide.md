@@ -166,7 +166,9 @@ Try **Examples/Morning Signal drafts.nest**. **First answer** takes one phrase f
 
 Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag a note straight up or down to change pitch and keep its timing. Drag sideways to move it on the grid. Pull either edge to resize. Right-click a note to edit its performance. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
 
-Select a note to edit pitch, start, length or velocity. A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
+The last note you draw stays selected. Click another note to switch. Use **Key** for the MIDI pitch, **Start** and **Length** for exact ticks and **Velocity** for strength from 0 to 1. Click a value, type and press Enter. For a softer pickup, draw one note before the beat and set **Velocity** to 0.55. Hold a note or its edge still to select it without changing the timing.
+
+A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
 
 ### Draw a beat and vary the ending
 

@@ -46,6 +46,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | --- | --- | --- |
 | [Prepare a recording](Guide.md#record-a-dry-vocal) | — | Check the input and count-in for a new vocal. Recording starts only on request. |
 | [Draw a pattern](Guide.md#draw-or-correct-a-pattern) | — | Paint a two-note answer in the piano roll. |
+| [Key / Start / Length / Velocity](Guide.md#draw-or-correct-a-pattern) | Enter to confirm | Set the strength of the last note you drew or type its exact timing. |
 | [Draw a beat](Guide.md#draw-a-beat-and-vary-the-ending) | — | Draw a kick and a snare on different rows. |
 | [Check wired timing](Guide.md#measure-delay-through-a-cable) | — | Measure an optional cable return only after checking safe routing. |
 | [Punch or repeat recording](Guide.md#sing-a-line-again-or-loop-a-passage) | — | Repeat the end of a phrase over the same backing. |
