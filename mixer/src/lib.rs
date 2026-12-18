@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 pub type Stereo = [f32; 2];
+mod chorus;
+pub use chorus::Chorus;
+#[cfg(test)]
+mod chorus_tests;
 mod space;
 pub use space::{Echo, Room};
 #[cfg(test)]
