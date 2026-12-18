@@ -62,6 +62,12 @@ From the first song bar, sketch a pattern and a recorded part, then add two more
 
 4. From that saved example choose **Use Stage Kick**, **Use Live Snare**, **Use Loose Hat** and **Use Rim Click**. Listen to soft and hard hits, undo, redo and check timing. Make a new **Picked Bass** pattern. Touch two different notes, repeat a pitch, then leave a gap. Compare the slide with a fresh attack. Save under a new name, reopen the format 22 copy, export and check [playback against the WAV](../app/tests/colour.rs). Confirm the format 18 file is unchanged.
 
+## Compare a drum row with one accented hit
+
+1. Choose **Draw a beat** and put two hits on the second kick row. Choose **Drum sounds** and **Use Stage Kick**. Save the untouched session. Right-click the row, compare **Drum body** at 0% and 85%, then apply. Right-click one hit and enter 0%. Check the other hit keeps the changed sound. Use **Inherit** and compare again. Check [the controls and preview](../app/src/playing_controls.rs) at compact and normal sizes.
+2. Try a quiet and a loud **Rim Click**. Listen for the change from the stick edge to a rebound. Compare the snare sustain, the two cymbals and the clap tail with the setting off and on. Check the [instrument tests](../bank/tests/drum_body.rs).
+3. Change to a sound without this control. Check that the setting is inactive. Undo, save a new format 24 copy, reopen and compare playback and a float WAV. Verify the earlier file is unchanged and [nested copies and pinned zeros survive](../app/tests/playing.rs).
+
 ## Check the upright after a sound change
 
 1. Save a short Bright Upright pattern without overrides. Make a Linked Copy. Choose **Performance > Octave ring** on the shared pattern and compare 0%, 50% and 100% at the same velocity. Check the [hammer and release](../bank/tests/colour.rs). Apply 80%. Use **Note touch** to set one note to 0%, then pin 50% on one clip. Compare the two placements.

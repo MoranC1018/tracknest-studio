@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Adjust **Drum body** on Stage Kick, Live Snare, Rim Click, Loose Hat and Air Clap. A row, hit or clip can carry its own setting. Older sessions keep their sound. Use a new filename to save an override in format 24.
 - Shape the upper strings and release of **Bright Upright** with **Performance > Octave ring**. Adjust a pattern, one note or a single placement. Earlier parts keep their sound. Saving an override requires format 23 and a new filename for an upgrade.
 
 - In **Create**, connect bass notes with **Picked Bass**. In **Beat grid > Drum sounds**, try **Stage Kick**, **Live Snare**, **Loose Hat** and **Rim Click** without redrawing hits. These sounds use project format 22. Choose a new filename to preserve the earlier session.
