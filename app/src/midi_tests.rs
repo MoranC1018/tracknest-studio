@@ -177,6 +177,33 @@ fn pitched_tracks_skip_reserved_percussion_channel_even_after_wrapping() {
 }
 
 #[test]
+fn alternate_drum_sounds_use_their_row_keys_in_kit_mode_only() {
+    let d = scratch::dir("alternate-kit");
+    let mut s = song();
+    let group = lights(&s.p);
+    let standard = d.join("standard.mid");
+    write_drum_midi(&s.p, &standard).unwrap();
+    for (from, to) in [
+        ("room-snare", "wire-snare"),
+        ("deep-kick", "punch-kick"),
+        ("metal-hat", "pedal-hat"),
+    ] {
+        s.apply(Command::Beat(Edit::Replace {
+            group,
+            from: from.into(),
+            to: to.into(),
+        }))
+        .unwrap();
+    }
+    let alternate = d.join("alternate.mid");
+    write_drum_midi(&s.p, &alternate).unwrap();
+    assert_eq!(inspect(&standard), inspect(&alternate));
+    let literal = d.join("literal.mid");
+    write_midi(&s.p, &literal).unwrap();
+    assert!(inspect(&literal).iter().all(|e| e.0 != 9));
+}
+
+#[test]
 fn percussion_export_handles_a_mixed_track_tempo_and_a_trailing_blank_bar() {
     let d = scratch::dir("mapped-beat");
     let path = d.join("Grid.mid");

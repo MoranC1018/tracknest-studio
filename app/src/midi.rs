@@ -26,7 +26,11 @@ fn gather(p: &Project, c: &Placement, origin: u64, out: &mut Events) -> Result<(
         Kind::Audio { .. } => {}
         Kind::Notes { notes, preset, .. } => {
             let end = c.offset + c.span.unwrap_or(b.length - c.offset);
-            let sound = SOUNDS.iter().find(|v| out.map_drums && v.0 == preset);
+            let sound = if out.map_drums {
+                crate::beats::Sound::lookup(preset).ok().map(|(_, s)| s)
+            } else {
+                None
+            };
             if sound.is_some() {
                 out.drum_end = out.drum_end.max(at + end - c.offset);
             }
@@ -68,7 +72,7 @@ fn timed<'a>(delta: u64, kind: TrackEventKind<'a>) -> Result<TrackEvent<'a>> {
 pub fn write_midi(p: &Project, dest: &Path) -> Result<()> {
     write(p, dest, false)
 }
-/// Route the seven original percussion presets to their kit keys on channel 10.
+/// Route the drum grid sounds, including alternate voices, to their kit keys on channel 10.
 pub fn write_drum_midi(p: &Project, dest: &Path) -> Result<()> {
     write(p, dest, true)
 }

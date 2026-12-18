@@ -45,6 +45,136 @@ fn trim(group: Id) -> Command {
     beat(json!({"Trim":{"group":group}}))
 }
 
+fn swap(group: Id, from: &str, to: &str) -> Command {
+    beat(json!({"Replace":{"group":group,"from":from,"to":to}}))
+}
+
+#[test]
+fn a_new_drum_keeps_the_performance_in_linked_repeats_and_leaves_the_fill_alone() {
+    let mut s = Session::new();
+    let g = start(&mut s);
+    s.apply(stroke(
+        g,
+        vec![hit("room-snare", 4, 113), hit("room-snare", 8, 47)],
+    ))
+    .unwrap();
+    let id = child(&s.p, g, "room-snare");
+    let t = s.p.tracks_in(g).unwrap()[0].id;
+    {
+        let row = s.p.track_mut(t).unwrap();
+        row.name = "My backbeat".into();
+        row.mix.pan = 0.26;
+        row.mix.db = -3.4;
+    }
+    let Kind::Notes {
+        notes: written,
+        playing,
+        ..
+    } = &mut s.p.blocks.get_mut(&id).unwrap().kind
+    else {
+        unreachable!()
+    };
+    written[1].at += 17;
+    written[1].len += 73;
+    written[1].playing.attack_db = Some(3);
+    playing.cents = Some(-120);
+    let original = written.clone();
+    let lane = s.p.add_track(0, "Band").unwrap();
+    let first = s.p.place(lane, g, 0).unwrap();
+    let linked = s
+        .apply(Command::Copy {
+            clip: first,
+            deep: false,
+            at: BAR,
+        })
+        .unwrap();
+    let fill = s
+        .apply(Command::Copy {
+            clip: first,
+            deep: true,
+            at: 2 * BAR,
+        })
+        .unwrap();
+    let fork = s.p.clip(fill).unwrap().block;
+    let prior = state(&s);
+    s.apply(swap(g, "room-snare", "wire-snare")).unwrap();
+    let after = state(&s);
+    for c in [first, linked] {
+        let beat = s.p.clip(c).unwrap().block;
+        assert_eq!(child(&s.p, beat, "wire-snare"), id);
+        assert_eq!(notes(&s.p, beat, "wire-snare"), original);
+    }
+    assert_eq!(s.p.blocks[&id].name, "Wire Snare");
+    assert!(matches!(&s.p.blocks[&id].kind,Kind::Notes{playing,..} if playing.cents==Some(-120)));
+    let row = s.p.track(t).unwrap();
+    assert_eq!(
+        (&*row.name, row.mix.pan, row.mix.db),
+        ("My backbeat", 0.26, -3.4)
+    );
+    assert_ne!(child(&s.p, fork, "room-snare"), id);
+    assert!(s.undo());
+    assert_eq!(prior, state(&s));
+    assert!(s.redo());
+    assert_eq!(after, state(&s));
+    let path = std::env::temp_dir().join(format!("Tracknest-replace-{}.nest", s.p.id));
+    storage::save(&s.p, &path).unwrap();
+    let p = storage::open(&path).unwrap();
+    assert_eq!(p.blocks, s.p.blocks);
+    assert_eq!(p.clip(linked).unwrap().block, g);
+    assert_eq!(p.clip(fill).unwrap().block, fork);
+    drop(p);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn alternate_slots_allow_fresh_paint_and_reject_stale_edits() {
+    let mut s = Session::new();
+    let g = start(&mut s);
+    blocked(
+        &mut s,
+        stroke(g, vec![hit("deep-kick", 0, 90), hit("punch-kick", 1, 90)]),
+    );
+    s.apply(swap(g, "deep-kick", "punch-kick")).unwrap();
+    assert!(notes(&s.p, g, "punch-kick").is_empty());
+    s.apply(stroke(
+        g,
+        vec![
+            hit("punch-kick", 0, 108),
+            hit("wire-snare", 1, 83),
+            hit("pedal-hat", 2, 54),
+        ],
+    ))
+    .unwrap();
+    for (before, after, step, key) in [
+        ("deep-kick", "punch-kick", 0, 35),
+        ("room-snare", "wire-snare", 1, 38),
+        ("metal-hat", "pedal-hat", 2, 42),
+    ] {
+        let b = child(&s.p, g, after);
+        s.p.blocks.get_mut(&b).unwrap().name = "My sound".into();
+        blocked(&mut s, swap(g, before, after));
+        blocked(&mut s, swap(g, after, after));
+        blocked(&mut s, swap(g, after, "hand-clap"));
+        blocked(&mut s, stroke(g, vec![hit(before, step, 0)]));
+        blocked(&mut s, stroke(g, vec![hit(before, step, 77)]));
+        blocked(
+            &mut s,
+            beat(json!({"Timing":{"group":g,"sound":before,"step":step,"offset":19}})),
+        );
+        s.apply(beat(
+            json!({"Timing":{"group":g,"sound":after,"step":step,"offset":19}}),
+        ))
+        .unwrap();
+        s.apply(swap(g, after, before)).unwrap();
+        assert_eq!(child(&s.p, g, before), b);
+        assert_eq!(s.p.blocks[&b].name, "My sound");
+        assert_eq!(notes(&s.p, g, before)[0].key, key);
+        assert_eq!(notes(&s.p, g, before)[0].at % 240, 19);
+    }
+    assert_eq!(s.p.tracks_in(g).unwrap()[0].name, "Deep Kick");
+    assert_eq!(storage::required_version(&s.p), 2);
+}
+
 #[test]
 fn one_authorized_stroke_creates_only_the_used_rows_and_is_one_undo() {
     let mut s = Session::new();

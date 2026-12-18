@@ -18,17 +18,39 @@ pub const SOUNDS: [Sound; 9] = [
     Sound("brush-snare", 40),
     Sound("frame-drum", 64),
 ];
+// An alternate occupies its existing row and uses the same MIDI kit key.
+const ALTERNATES: [(usize, Sound); 3] = [
+    (1, Sound("punch-kick", SOUNDS[1].1)),
+    (2, Sound("wire-snare", SOUNDS[2].1)),
+    (4, Sound("pedal-hat", SOUNDS[4].1)),
+];
 #[derive(Clone, Copy, Debug)]
 pub struct Sound(pub &'static str, pub u8);
 impl Sound {
     pub fn name(self) -> &'static str {
         looproom_instruments::preset(self.0).map_or(self.0, |p| p.name)
     }
-    pub fn index(id: &str) -> Result<usize> {
+    pub fn lookup(id: &str) -> Result<(usize, Self)> {
         SOUNDS
-            .iter()
-            .position(|s| s.0 == id)
+            .into_iter()
+            .enumerate()
+            .chain(ALTERNATES)
+            .find(|(_, s)| s.0 == id)
             .ok_or_else(|| "Choose a drum sound in the beat grid.".into())
+    }
+    pub fn index(id: &str) -> Result<usize> {
+        Self::lookup(id).map(|(i, _)| i)
+    }
+    pub fn alternate(self) -> Option<Self> {
+        ALTERNATES.into_iter().find_map(|(i, alt)| {
+            if SOUNDS[i].0 == self.0 {
+                Some(alt)
+            } else if alt.0 == self.0 {
+                Some(SOUNDS[i])
+            } else {
+                None
+            }
+        })
     }
 }
 
@@ -54,6 +76,12 @@ pub enum Edit {
         group: Id,
         cells: Vec<Cell>,
     },
+    /// Change the instrument on one grid row, keeping the written notes.
+    Replace {
+        group: Id,
+        from: String,
+        to: String,
+    },
     /// Adjust timing without quantizing a performed velocity to seven bits.
     Timing {
         group: Id,
@@ -77,6 +105,7 @@ pub enum Edit {
 
 #[derive(Debug)]
 pub struct Row {
+    pub sound: Sound,
     pub block: Id,
     pub track: Id,
     pub muted: bool,
@@ -123,7 +152,7 @@ impl Grid {
             let Kind::Notes { preset, notes, .. } = &block.kind else {
                 return Err(ARRANGE.into());
             };
-            let i = Sound::index(preset).map_err(|_| ARRANGE)?;
+            let (i, sound) = Sound::lookup(preset).map_err(|_| ARRANGE)?;
             if rows[i].is_some()
                 || c.at != 0
                 || c.offset != 0
@@ -140,6 +169,7 @@ impl Grid {
                 }
             }
             rows[i] = Some(Row {
+                sound,
                 block: c.block,
                 track: t.id,
                 muted: t.mix.mute || c.mute,
@@ -151,6 +181,11 @@ impl Grid {
             bars: (b.length / BAR) as u8,
             rows,
         })
+    }
+    pub fn sound(&self, index: usize) -> Sound {
+        self.rows[index]
+            .as_ref()
+            .map_or(SOUNDS[index], |row| row.sound)
     }
     pub fn note(&self, index: usize, step: u16) -> Option<&Note> {
         self.rows.get(index)?.as_ref()?.hits.get(&step)
@@ -173,6 +208,52 @@ impl Grid {
         }
         (50..=75).find(|v| delay(*v) == first)
     }
+    fn add_row(&mut self, p: &mut Project, i: usize, sound: Sound) -> Result<()> {
+        let name = sound.name();
+        let block = p.add(Block::notes(
+            name,
+            sound.0,
+            BAR * u64::from(self.bars),
+            vec![],
+        ));
+        let track = p.add_track(self.group, name)?;
+        p.track_mut(track)?.mix.db = -9.;
+        p.place(track, block, 0)?;
+        self.rows[i] = Some(Row {
+            sound,
+            block,
+            track,
+            muted: false,
+            hits: BTreeMap::new(),
+        });
+        Ok(())
+    }
+    fn replace(&mut self, p: &mut Project, from: &str, to: &str) -> Result<()> {
+        let index = Sound::index(from)?;
+        let current = self.sound(index);
+        let Some(next) = current
+            .alternate()
+            .filter(|s| s.0 == to && current.0 == from)
+        else {
+            return Err("Select the current drum and its alternate sound.".into());
+        };
+        let Some(row) = self.rows[index].as_ref() else {
+            return self.add_row(p, index, next);
+        };
+        let block = p.blocks.get_mut(&row.block).ok_or(ARRANGE)?;
+        let Kind::Notes { preset, .. } = &mut block.kind else {
+            return Err(ARRANGE.into());
+        };
+        *preset = next.0.into();
+        if block.name == current.name() {
+            block.name = next.name().into();
+        }
+        let track = p.track_mut(row.track)?;
+        if track.name == current.name() {
+            track.name = next.name().into();
+        }
+        Ok(())
+    }
     fn paint(&mut self, p: &mut Project, cells: Vec<Cell>) -> Result<()> {
         let length = BAR * u64::from(self.bars);
         if cells.is_empty()
@@ -183,7 +264,12 @@ impl Grid {
         let mut seen = BTreeSet::new();
         let mut changed = BTreeSet::new();
         for c in cells {
-            let i = Sound::index(&c.sound)?;
+            let (i, sound) = Sound::lookup(&c.sound)?;
+            if self.rows[i].as_ref().is_some_and(|r| r.sound.0 != c.sound) {
+                return Err(
+                    "The drum has changed. Select the current sound before editing.".into(),
+                );
+            }
             if c.step >= u16::from(self.bars) * STEPS
                 || c.velocity > 127
                 || c.offset.is_some_and(|v| u64::from(v) >= STEP)
@@ -202,19 +288,8 @@ impl Grid {
                 }
                 continue;
             }
-            let sound = SOUNDS[i];
             if self.rows[i].is_none() {
-                let name = sound.name();
-                let block = p.add(Block::notes(name, sound.0, length, vec![]));
-                let track = p.add_track(self.group, name)?;
-                p.track_mut(track)?.mix.db = -9.;
-                p.place(track, block, 0)?;
-                self.rows[i] = Some(Row {
-                    block,
-                    track,
-                    muted: false,
-                    hits: BTreeMap::new(),
-                });
+                self.add_row(p, i, sound)?;
             }
             let row = self.rows[i].as_mut().ok_or(ARRANGE)?;
             let start = u64::from(c.step) * STEP;
@@ -360,6 +435,10 @@ impl Edit {
                 Grid::read(p, group)?.paint(p, cells)?;
                 group
             }
+            Self::Replace { group, from, to } => {
+                Grid::read(p, group)?.replace(p, &from, &to)?;
+                group
+            }
             Self::Timing {
                 group,
                 sound,
@@ -369,6 +448,7 @@ impl Edit {
                 let kit = Grid::read(p, group)?;
                 let row = kit.rows[Sound::index(&sound)?]
                     .as_ref()
+                    .filter(|r| r.sound.0 == sound)
                     .ok_or("Select a hit first.")?;
                 let old = row.hits.get(&step).ok_or("Select a hit first.")?;
                 let at = u64::from(step) * STEP + u64::from(offset);
