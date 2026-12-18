@@ -187,7 +187,7 @@ impl Studio {
                     return None;
                 }
                 Some(Cell {
-                    sound: SOUNDS[i].0.into(),
+                    sound: g.sound(i).0.into(),
                     step,
                     velocity: level,
                     offset: n.is_none().then(|| late(step, self.beat.swing)),
@@ -316,6 +316,33 @@ impl Studio {
             {
                 self.beat.to(bar.min(g.bars - 2));
             }
+            let sounds=ui.menu_button("Drum sounds", |ui| {
+                ui.strong("Change a drum");
+                hint(ui, "Keep hits, timing and mix.");
+                ui.separator();
+                egui::Grid::new("voices").spacing([12.,4.]).show(ui,|ui| {
+                    for (i, color) in COLORS.iter().enumerate() {
+                        let sound=g.sound(i);
+                        let Some(next)=sound.alternate() else {continue};
+                        ui.colored_label(*color, sound.name());
+                        let b=ui.button(format!("Use {}",next.name()));
+                        self.mark(format!("beat-swap-{i}"),b.rect);
+                        if b.on_hover_text("Keep the timing, tuning and accents on this row. Click the drum name in the grid to listen.").clicked() {
+                            let edit=Edit::Replace{group,from:sound.0.into(),to:next.0.into()};
+                            if self.apply(Command::Beat(edit)).is_some(){
+                                self.beat.at.0=i;
+                                self.tell(format!("Using {}. Click its name to listen.",next.name()));
+                            }
+                            ui.close_menu();
+                        }
+                        ui.end_row();
+                    }
+                });
+                ui.separator();
+                hint(ui,"Linked repeats change together.");
+            });
+            self.mark("beat-sounds", sounds.response.rect);
+            sounds.response.on_hover_text("Try another kick, snare or hi-hat on the same rhythm.");
             if ui.available_width() >= 86. {
                 hint(ui, plural(g.hits(), "hit"));
             }
@@ -323,7 +350,8 @@ impl Studio {
     }
 
     fn beat_rows(&mut self, ui: &mut Ui, g: &Kit, l: Layout) {
-        for (i, sound) in SOUNDS.iter().copied().enumerate() {
+        for (i, _) in SOUNDS.iter().enumerate() {
+            let sound = g.sound(i);
             let row = l.row(i);
             let used = g.rows[i].as_ref();
             let h = (row.height() - 6.).clamp(22., 32.);
@@ -673,7 +701,7 @@ impl Studio {
         let (r, s) = self.beat.at;
         let hit = g.note(r, s);
         ui.horizontal_wrapped(|ui| {
-            ui.strong(format!("{}  ·  Step {}", SOUNDS[r].name(), s % STEPS + 1));
+            ui.strong(format!("{}  ·  Step {}", g.sound(r).name(), s % STEPS + 1));
             let mut value = hit.map_or(self.beat.strength, velocity);
             hint(ui, "Velocity");
             let v = ui.add_enabled(
@@ -705,7 +733,7 @@ impl Studio {
             {
                 self.apply(Command::Beat(Edit::Timing {
                     group: g.group,
-                    sound: SOUNDS[r].0.into(),
+                    sound: g.sound(r).0.into(),
                     step: s,
                     offset,
                 }));

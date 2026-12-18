@@ -46,6 +46,12 @@ The [engine tests](../app/tests/local_correction.rs) check source hashes, channe
 
 From the first song bar, sketch a pattern and a recorded part, then add two more sections. Put a tempo change and a volume ramp in the first section. Save a named range on the ruler. Choose **Arrange > Add opening bars…**, check the length and cancel. Repeat with four bars. Confirm that the old first beat starts on bar five, the voice moves by the opening duration, the automation and tempo move together and the named range still selects the passage. Check linked repeats and a saved take edit. Undo, redo, reopen and compare exports. [Timing tests](../app/src/opening_tests.rs) also check a start between ticks, rehearsed cues, an implicit level ramp and capacity failure. [Menu checks](../app/src/menu_tests.rs) cover the compact window and keyboard cancellation.
 
+## Change a drum sound
+
+1. From **Draw a beat**, play a kick on beats one and three and a snare on two and four. Nudge one hit, tune the row and make two linked placements and a separate Deep Copy. Save.
+2. In **Drum sounds**, choose **Use Wire Snare**. Check the level, pitch, notes and the late hit. Undo and redo. Try the kick and hi-hat pairs too. Leave the independent copy unchanged. Compare the [editor](../app/src/beat_controls.rs), [linked and independent edits](../app/tests/beats.rs) and [MIDI kit mapping](../app/src/midi_tests.rs).
+3. Save a new format 18 copy, reopen it and listen to the mix and separate drum blocks. Check [older files and unused patterns](../app/tests/playing.rs), [resonance and tuning](../bank/tests/tuning.rs) and [dynamics](../bank/tests/expression.rs). Verify the original bytes. Test the refusal in an older app on a separate disposable session.
+
 ## Performance overrides
 
 1. Make a short pattern in Create. Place it twice using Linked Copy. Deep Copy the second clip and check that the copy has a new track. Start with Monitor muted for interaction checks.

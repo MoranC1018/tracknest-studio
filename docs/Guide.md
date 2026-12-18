@@ -179,6 +179,12 @@ Select a note to edit pitch, start, length or velocity. A quarter note has 960 t
 
 To send just the kick and snare, export **Constituent blocks**. Use **Blocks and groups** for a complete beat or **Aligned stems** for the two song tracks and one shared return. Allow tails to let the last hits ring into the following bar. Turn them off for tightly trimmed loops.
 
+### Change the sound of a drum
+
+In **Create → Beat grid**, open **Drum sounds** above the steps. Try **Use Wire Snare** in place of Room Snare. Click its name on the left to hear a single strike, or **Hear beat** to hear the groove. Compare with **Ctrl+Z** and **Ctrl+Y**. The other pairs are **Deep Kick** and **Punch Kick**, and **Metal Hat** and **Pedal Hat**. Switch back in the same menu.
+
+The change applies to the whole row, including linked repeats. It keeps your timing, tuning, accents and mix. A sound chosen before the first hit adds an empty row. To change just one repeat, make a **Deep Copy** first. Choose a new filename when upgrading to format 18.
+
 ## Correct one recorded note or move a phrase
 
 1. Double-click a recorded clip and choose **Correct a note**, or use **Audio → Correct pitch and timing**. A linked block shares these changes. To edit one occurrence independently, Shift-click **Deep Copy** in Arrange first.
@@ -380,7 +386,7 @@ Try **Examples/Ribbon Choir.nest**. **Lead** and **Harmony** share a compressor 
 | Constituent blocks | One file per group child placement, excluding parent processing |
 | MIDI | Instrument note starts, ends, velocities and the tempo map. Audio, effects and sound design stay in the project |
 
-**Drum sounds on MIDI channel 10** maps the nine drum presets to standard kit keys. Turn it off for the pitches you wrote on normal instrument channels. When you open or import MIDI, supported channel 10 keys become tracks in a drum group. Other pitches on that channel appear in **Other keys**. MIDI preserves notes and tempo. Use a .nest project to retain group links, exact sounds, audio and mixing.
+**Drum sounds on MIDI channel 10** maps the nine drum rows to standard kit keys. Alternate voices use the same keys as the original row. MIDI import selects the original sound. Turn it off for the pitches you wrote on normal instrument channels. When you open or import MIDI, supported channel 10 keys become tracks in a drum group. Other pitches on that channel appear in **Other keys**. MIDI preserves notes and tempo. Use a .nest project to retain group links, exact sounds, audio and mixing.
 
 ### Send one take or a group
 

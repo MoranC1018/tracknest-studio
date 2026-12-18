@@ -170,6 +170,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Hear original / Hear changes / Apply / Cancel](Guide.md#edit-a-performance) | `Esc` cancels | Compare a change before you keep it. |
 | [New hits / Late / Apply to beat](Guide.md#draw-a-beat-and-vary-the-ending) | — | Give the hats a slight delay without moving the kick. |
 | [+ Bar / Repeat bar / Trim last](Guide.md#draw-a-beat-and-vary-the-ending) | — | Make a final variation of a repeated drum pattern. |
+| [Drum sounds / Use Punch Kick / Use Wire Snare / Use Pedal Hat](Guide.md#change-the-sound-of-a-drum) | Ctrl+Z to undo | Replace a drum without redrawing its hits. |
 | [Beat grid / Back to tracks](Guide.md#draw-a-beat-and-vary-the-ending) | — | Switch from steps to the individual drum placements. |
 
 ## Waveform and channels

@@ -64,6 +64,55 @@ fn shot(r: &mut Rig, name: &str) {
 }
 
 #[test]
+fn drum_sounds_menu_changes_the_selected_row_and_keeps_grid_edits_live() {
+    for (w, h) in [(980., 640.), (1420., 866.)] {
+        let mut r = begin(w, h);
+        for (i, step) in [(1, 0), (1, 8), (2, 4), (2, 12)] {
+            hit(&mut r, i, step);
+        }
+        for (row, name, step) in [
+            (1, "punch-kick", 6),
+            (2, "wire-snare", 14),
+            (4, "pedal-hat", 2),
+        ] {
+            let old = kit(&r).sound(row);
+            let rev = r.app.session.rev;
+            let count = kit(&r).hits();
+            let top = r.hit("beat-sounds").unwrap();
+            assert!(top.right() < w && top.bottom() < spot(&r, 0, 0).y);
+            press(&mut r, "beat-sounds");
+            if row == 1 && w > 1200. {
+                shot(&mut r, "Drum sounds");
+            }
+            let target = format!("beat-swap-{row}");
+            let option = r.hit(&target).unwrap();
+            assert!(option.right() < w && option.bottom() < h - 30.);
+            press(&mut r, &target);
+            assert_eq!(kit(&r).sound(row).0, name);
+            assert_eq!(r.app.session.rev, rev + 1);
+            assert_eq!(kit(&r).hits(), count);
+            assert!(r.app.session.undo());
+            r.frame(vec![]);
+            assert_eq!(kit(&r).sound(row).0, old.0);
+            assert!(r.app.session.redo());
+            r.frame(vec![]);
+            hit(&mut r, row, step);
+            let grid = kit(&r);
+            assert_eq!(grid.note(row, step).unwrap().key, old.1);
+            assert_eq!(grid.sound(row).0, name);
+            assert_eq!(grid.hits(), count + 1);
+            assert!(r.hit("beat-swing-apply").unwrap().bottom() < h - 30.);
+        }
+        for step in [0, 4, 6, 8, 10, 12, 14] {
+            hit(&mut r, 4, step);
+        }
+        if w < 1200. {
+            shot(&mut r, "Alternate kit");
+        }
+    }
+}
+
+#[test]
 fn compact_and_wide_gesture_fill_every_skipped_step_in_both_directions() {
     for (w, h) in [(980., 640.), (1420., 866.)] {
         let mut r = begin(w, h);
