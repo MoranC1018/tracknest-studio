@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Make space before a song with **Arrange > Add opening bars…**. Move recordings, tempo, named ranges, saved takes and automation together, with one undo.
 - Adjust tuning, tone, attack and damping on an instrument pattern, note, drum, hit or individual clip. Right-click to compare a change, apply it or restore inherited settings. These overrides use project format 17. Right-drag still erases notes and hits.
 - Keep the fitted timeline in view during the effects tail. At the end of playback, Arrange shows the starting cue again.
 - Prepare playback at a resting song cursor, including earlier echo and reverb. Samples at their recorded pitch and the project rate now read directly.

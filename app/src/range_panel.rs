@@ -55,6 +55,70 @@ impl Studio {
             None
         }
     }
+    pub(super) fn opening_panel(&mut self, ctx: &egui::Context) {
+        let Some(mut bars) = self.opening else { return };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.opening = None;
+            return;
+        }
+        let mut confirmed = false;
+        let mut cancelled = false;
+        egui::Modal::new(egui::Id::new("opening-bars"))
+            .frame(card().inner_margin(18))
+            .show(ctx, |ui| {
+                ui.set_width(408.);
+                ui.spacing_mut().item_spacing.y = 8.;
+                overline(ui, "ARRANGE");
+                ui.label(
+                    egui::RichText::new("Add opening bars")
+                        .strong()
+                        .size(19.)
+                        .color(MINT),
+                );
+                ui.label("Make space for an intro. All tracks move together, including time-locked vocals.");
+                ui.horizontal(|ui| {
+                    ui.label("Empty bars");
+                    let field = DragValue::new(&mut bars)
+                        .speed(0.1)
+                        .range(1..=END / BAR - 1)
+                        .update_while_editing(false);
+                    let entry = ui.add_sized([68., 26.], field);
+                    self.mark("opening-count", entry.rect);
+                    let tempo = self.session.p.bpm(0);
+                    let seconds = bars as f64 * 240. / f64::from(tempo);
+                    hint(ui, format!("{seconds:.2} s at {tempo} BPM"));
+                });
+                ui.separator();
+                ui.label(format!("The current bar 1 becomes bar {}.", bars + 1));
+                hint(ui, "Tempo changes, automation, saved ranges and take choices move with the song.");
+                hint(ui, "Temporary loop, punch and export selections will clear.");
+                ui.add_space(3.);
+                ui.horizontal(|ui| {
+                    let go = primary(ui, "Insert bars", MINT);
+                    self.mark("opening-confirm", go.rect);
+                    confirmed = go.clicked();
+                    let back = ui.button("Cancel");
+                    self.mark("opening-cancel", back.rect);
+                    cancelled = back.on_hover_text("Esc").clicked();
+                });
+            });
+        self.opening = (!cancelled && !confirmed).then_some(bars);
+        if confirmed && self.scope() == 0 && self.apply(Command::OpeningBars { bars }).is_some() {
+            self.view.cycle = Default::default();
+            self.punch = None;
+            self.delivery.range = None;
+            self.view.level = None;
+            self.view.reveal = None;
+            self.view.cursor = 0;
+            self.view.first = 0;
+            self.view.reveal_cursor = false;
+            self.select_panel(Page::Arrange);
+            self.tell(format!(
+                "Your previous first bar is now bar {}. Ctrl+Z restores the arrangement.",
+                bars + 1
+            ));
+        }
+    }
     pub(super) fn open_ranges(&mut self) {
         if self.view.volume {
             self.toggle_volume();

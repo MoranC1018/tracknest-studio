@@ -18,8 +18,8 @@ impl Task {
             | Edge(_) | Bounce => "Edit",
             Vocal | Pattern | Beat | LoadInstrument | Edit | Extract | Comp | Drafts | Punch
             | Wired => "Create",
-            Timeline | AddTrack | Place | LoopSelection | Start | SongTempo | Ranges | Repeat
-            | Back | TogglePlay | Volume | PanLane | DelayLane => "Arrange",
+            Timeline | AddTrack | Place | LoopSelection | Start | SongTempo | OpeningBars
+            | Ranges | Repeat | Back | TogglePlay | Volume | PanLane | DelayLane => "Arrange",
             Equipment | Wave(_) | Monitor => "Audio",
             Route | AddBus | Faders | Effects | StripDetails => "Mixer",
             Export | Deliver(_) => "Export",

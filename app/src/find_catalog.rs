@@ -87,6 +87,15 @@ pub(super) static ITEMS: &[Entry] = &[
         "",
     ),
     entry(
+        OpeningBars,
+        "opening-bars",
+        "Arrange",
+        "Add opening bars…",
+        "Move the entire song, including recorded takes, to make room for an intro.",
+        "prepend shift intro insert before start blank measures lead in",
+        "",
+    ),
+    entry(
         Ranges,
         "loop-range",
         "Arrange",

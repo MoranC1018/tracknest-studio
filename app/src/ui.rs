@@ -741,6 +741,7 @@ impl Studio {
     pub(super) fn workspace_enabled(&self) -> bool {
         !self.busy()
             && self.performance.is_none()
+            && self.opening.is_none()
             && self.intent.is_none()
             && self.finder.is_none()
             && self.guide.is_none()
@@ -822,6 +823,7 @@ impl Studio {
         let requested = ctx.input(|i| i.viewport().close_requested());
         if requested && !self.closing {
             self.cancel_performance();
+            self.opening = None;
             if let Some(draft) = self.comp.as_mut() {
                 draft.close = true;
                 draft.confirm = true;
@@ -856,6 +858,7 @@ impl Studio {
             return;
         }
         if self.performance.is_none()
+            && self.opening.is_none()
             && self.finder.is_none()
             && self.guide.is_none()
             && self.drafts.is_none()
@@ -984,6 +987,7 @@ impl Studio {
         }
         self.overlays(ctx);
         self.performance_panel(ctx);
+        self.opening_panel(ctx);
         self.equipment_panel(ctx);
         self.drafts_panel(ctx);
         self.finder_panel(ctx);

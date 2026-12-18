@@ -24,6 +24,60 @@ fn capture(r: &mut Rig, title: &str) {
 }
 
 #[test]
+fn opening_bars_are_an_explicit_one_step_edit_in_arrange() {
+    for width in [980., 1370.] {
+        let mut r = Rig::new(width, 640.);
+        r.frame(vec![]);
+        r.frame(vec![]);
+        press(&mut r, "menu-Arrange");
+        r.hit("unavailable-opening-bars").unwrap();
+        key(&mut r, Key::Escape, Modifiers::NONE);
+        r.frame(vec![]);
+        select(&mut r, "Create", "pattern");
+        select(&mut r, "Arrange", "place");
+        let clip = r.app.selected()[0];
+        let rev = r.app.session.rev;
+        select(&mut r, "Arrange", "opening-bars");
+        for _ in 0..3 {
+            r.frame(vec![]);
+        }
+        let panel = r.hit("opening-confirm").unwrap();
+        assert!(r.ctx.screen_rect().contains_rect(panel));
+        key(&mut r, Key::Delete, Modifiers::NONE);
+        assert!(r.app.session.p.clip(clip).is_some());
+        key(&mut r, Key::Escape, Modifiers::NONE);
+        r.frame(vec![]);
+        assert!(r.hit("opening-confirm").is_err());
+        assert_eq!(r.app.session.rev, rev);
+        select(&mut r, "Arrange", "opening-bars");
+        for _ in 0..3 {
+            r.frame(vec![]);
+        }
+        crate::check::type_in(&mut r, "opening-count", "3").unwrap();
+        for _ in 0..3 {
+            r.frame(vec![]);
+        }
+        assert_eq!(r.app.session.rev, rev);
+        if width < 1000. {
+            capture(&mut r, "Opening bars");
+        }
+        press(&mut r, "opening-confirm");
+        assert_eq!(r.app.session.p.clip(clip).unwrap().at, 3 * BAR);
+        assert_eq!(r.app.session.rev, rev + 1);
+        assert_eq!(r.app.cursor(), 0);
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        r.frame(vec![]);
+        assert_eq!(r.app.session.p.clip(clip).unwrap().at, 0);
+        key(&mut r, Key::Y, Modifiers::COMMAND);
+        r.frame(vec![]);
+        assert_eq!(r.app.session.p.clip(clip).unwrap().at, 3 * BAR);
+        if width > 1000. {
+            capture(&mut r, "Room for the intro");
+        }
+    }
+}
+
+#[test]
 fn keyboard_menu_bar_is_one_tab_stop_and_can_open_the_editor() {
     let mut r = Rig::new(980., 640.);
     r.frame(vec![]);

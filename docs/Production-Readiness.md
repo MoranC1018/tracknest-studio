@@ -37,7 +37,7 @@ Try the visible actions first, without Find or instructions, then repeat with sh
 
 | Stage | State | Evidence and next check |
 | --- | --- | --- |
-| Sketch, tempo and sections | Present | [Ranges](../app/src/range_gate.rs), [timing](../app/tests/arrange.rs). Hum a line or draw a pulse. Name two sections and change the second tempo. |
+| Sketch, tempo and sections | Present | [Ranges](../app/src/range_gate.rs), [adding an intro](../app/src/opening_tests.rs), [timing](../app/tests/arrange.rs). Hum a line or draw a pulse. Name two sections and change the second tempo. |
 | Capture and monitor | Incomplete | [Input routing](../app/tests/routed_capture.rs), [monitor mix](../app/src/monitor_gate.rs), [latency](../app/src/timing_gate.rs). With permission, select the port, check the meter, record a dry voice and unplug safely. Check cue balance and drift. Headphone playback alone does not establish live input monitoring. |
 | Choose and shape a take | Present | [Comp](../app/tests/comp_editor.rs), [take choices](../app/src/draft_gate.rs), [edges](../app/tests/edges.rs), [level](../app/tests/volume_editor.rs). Compare two passes, crossfade the chosen line, trim and lower a breath. Undo without losing either take. |
 | Synthetic note and phrase correction | Verified | The `5323ca3` [native save, restart and export check](Validation.md#correcting-recorded-audio) preserved the adjoining notes, source bytes and exact movement of the late phrase. At `bee41d2` the editor selected the saved note on opening. Monitor was muted. |

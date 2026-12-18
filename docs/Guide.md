@@ -277,6 +277,14 @@ Open **Examples/Channel repair.nest** to try a four-second example. The left inp
 
 Drag from **Blocks** to a new or existing track, or choose **Place at cursor**. Drag a placed clip to move it. Overlaps layer. Select a clip for gain, pan, mute, fade and trim controls. Pattern trim uses ticks. Audio trim uses 48 kHz timeline frames. Click the ruler inside a clip, then **Split** to create two independently trimmed placements of the same source.
 
+### Make room for an intro
+
+1. Return to the song in **Arrange** with at least one placed clip. Choose **Arrange > Add opening bars…**.
+2. Set **Empty bars**. For a four-bar intro, the old first bar becomes bar five. Check the time shown, then choose **Insert bars**. Escape or **Cancel** leaves the song alone.
+3. Choose **Fit** to check the result. **Ctrl+Z** undoes the insertion as one edit. Once the gap looks right, add a new part there.
+
+The opening starts at the current first tempo. A point at the old first beat keeps its original tempo if you later change the intro. Musical placements, song automation and named beat ranges move by whole bars. Time-locked audio, pending take positions, saved vocal choices and named time ranges all move by the same number of project frames. Group contents, links and source audio stay intact. Check the temporary loop, punch and export selections again after inserting. These reset. Inserting bars uses the existing project format.
+
 ### Trim or fade a single clip
 
 1. Select one clip in **Arrange**. Close **Automation**. If the clip looks too small for handles, zoom in or use the fields below the timeline.

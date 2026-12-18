@@ -63,6 +63,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Add a track](Guide.md#arrange-and-reuse) | — | Give an answer vocal a lane of its own. |
 | [Place at cursor](Guide.md#arrange-and-reuse) | — | Put the current block on the selected track at the playhead. |
 | [Set song tempo](Guide.md#arrange-and-reuse) | — | Set a faster tempo at the start of the chorus. |
+| [Add opening bars…](Guide.md#make-room-for-an-intro) | — | Put four empty bars before an existing song and keep the tracks together. |
 | [Go to start](Guide.md#rehearse-and-reuse) | `Home` | Return to the start of the open song or group. |
 | [Play or stop](Guide.md#rehearse-and-reuse) | `Space` | Start at the cursor. Stop to hold your position, or play to the end to return to the cue. |
 | [Loop playback](Guide.md#rehearse-and-reuse) | `L` | Repeat the marked range while checking an edit. |

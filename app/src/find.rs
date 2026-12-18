@@ -19,6 +19,7 @@ enum Task {
     Drafts,
     AddTrack,
     SongTempo,
+    OpeningBars,
     Timeline,
     Ranges,
     LoopSelection,
@@ -163,7 +164,12 @@ impl Studio {
             }
             Equipment if self.active() => Some("Stop playback before choosing devices."),
             Wired if self.active() => Some("Stop playback before checking input timing."),
-            Wired | Route | AddBus | Punch | Comp | Drafts | SongTempo if !at_song => {
+            OpeningBars if p.tracks.iter().all(|t| t.clips.is_empty()) => {
+                Some("Place a block in the song first.")
+            }
+            Wired | Route | AddBus | Punch | Comp | Drafts | SongTempo | OpeningBars
+                if !at_song =>
+            {
                 Some("Go back to the song first.")
             }
             AddBus if p.buses().len() >= crate::bus::MAX_BUSES => {
@@ -382,6 +388,10 @@ impl Studio {
             Drafts => self.open_drafts(),
             Extract => self.extract(),
             AddTrack => self.new_track(),
+            OpeningBars => {
+                self.stop(false);
+                self.opening = Some(4);
+            }
             SongTempo => {
                 self.stop(false);
                 self.page = Page::Arrange;
@@ -449,6 +459,7 @@ impl Studio {
         !self.busy()
             && !self.recording()
             && self.intent.is_none()
+            && self.opening.is_none()
             && !self.closing
             && self.comp.is_none()
             && self.drafts.is_none()

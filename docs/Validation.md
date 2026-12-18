@@ -42,6 +42,10 @@ At `5323ca3`, a Windows walkthrough started with a blank session and imported fi
 
 The [engine tests](../app/tests/local_correction.rs) check source hashes, channel isolation, stereo phase, stored maps, copy identity and actual samples. The [editor tests](../app/src/correction_controls.rs) use simulated sound. Review audible quality separately.
 
+## Add a late intro
+
+From the first song bar, sketch a pattern and a recorded part, then add two more sections. Put a tempo change and a volume ramp in the first section. Save a named range on the ruler. Choose **Arrange > Add opening bars…**, check the length and cancel. Repeat with four bars. Confirm that the old first beat starts on bar five, the voice moves by the opening duration, the automation and tempo move together and the named range still selects the passage. Check linked repeats and a saved take edit. Undo, redo, reopen and compare exports. [Timing tests](../app/src/opening_tests.rs) also check a start between ticks, rehearsed cues, an implicit level ramp and capacity failure. [Menu checks](../app/src/menu_tests.rs) cover the compact window and keyboard cancellation.
+
 ## Performance overrides
 
 1. Make a short pattern in Create. Place it twice using Linked Copy. Deep Copy the second clip and check that the copy has a new track. Start with Monitor muted for interaction checks.
