@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Try **Bright Upright**, **Air Lead**, **Unison Saw** and **Air Clap** in Create. Join two different Air Lead notes for a continuous slide, or leave a gap for a fresh attack. Change an existing clap in **Beat grid > Drum sounds**. Sessions using these sounds require project format 21.
+
 - Windows can group Tracknest projects across build folders. Floating tools stay in the project’s **Window** menu without separate taskbar buttons. Existing projects and Windows settings are unchanged.
 
 - Play **Paired Strings** in Create for a bright double-strung part. Velocity changes the strength and colour of the pick. This instrument uses project format 20.

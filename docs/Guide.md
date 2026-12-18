@@ -26,6 +26,15 @@ In **Draw a beat**, put **Frame Drum** on the downbeat and **Brush Snare** on th
 
 For a bright repeated line, open an instrument pattern in **Create**, choose **Paired Strings** under **Pluck** and select **Try melody**. Two strings ring at slightly different pitches. Alternate light and firm notes to change the pick attack. Choose **Apply sound** to keep it. For width, try **Chorus** on that track in **Mixer**. This instrument requires format 20 even in an unplaced pattern. Choose a new name when saving an upgrade.
 
+In **Create**, use **Try melody** to compare these sounds on your own notes. **Apply sound** updates every linked placement. Press **Ctrl+Z** to undo.
+
+- **Keys > Bright Upright** gives short chords a crisp hammer attack and two slightly detuned steel strings. Try a quiet chord followed by a harder one.
+- **Lead > Air Lead** slides between different pitches in one pattern when the first note ends exactly where the next begins. Draw two touching notes, then shorten the first for a new breath. Increase velocity to bring out the octave. Repeated notes, chords and separate clips keep their own attacks.
+- **Lead > Unison Saw** gives a sustained part a moving stereo sound. Try a single low note under a melody. Use a softer touch to darken it.
+- **Drums > Air Clap** swells into a wide, soft tail. Leave a little room after the hit to hear it.
+
+These four sounds need .nest format 21, even in the bin. Save the upgrade under a new name. MIDI keeps the notes and velocities. Export audio to keep the glide, stereo colour and tails.
+
 ### Edit a performance
 
 Want one gentler repeat of a guitar part? Right-click its clip in **Arrange**, or select it and choose **Performance**. Set **Attack** to −4 dB, **Tone** to −2 dB and **Damping** to 8 dB/s. Compare **Hear original** and **Hear changes**. They play the instrument alone, before the track mix. Choose **Apply** for one undoable edit, or **Cancel** or Escape to leave the song alone.
@@ -185,9 +194,9 @@ To send just the kick and snare, export **Constituent blocks**. Use **Blocks and
 
 ### Change the sound of a drum
 
-In **Create → Beat grid**, open **Drum sounds** above the steps. Try **Use Wire Snare** in place of Room Snare. Click its name on the left to hear a single strike, or **Hear beat** to hear the groove. Compare with **Ctrl+Z** and **Ctrl+Y**. The other pairs are **Deep Kick** and **Punch Kick**, and **Metal Hat** and **Pedal Hat**. Switch back in the same menu.
+In **Create → Beat grid**, open **Drum sounds** above the steps. Try **Use Wire Snare** in place of Room Snare. Click its name on the left to hear a single strike, or **Hear beat** to hear the groove. Compare with **Ctrl+Z** and **Ctrl+Y**. Choose **Use Air Clap** for a wider tail in place of **Hand Clap**. The other pairs are **Deep Kick** and **Punch Kick**, and **Metal Hat** and **Pedal Hat**. Switch back in the same menu.
 
-The change applies to the whole row, including linked repeats. It keeps your timing, tuning, accents and mix. A sound chosen before the first hit adds an empty row. To change just one repeat, make a **Deep Copy** first. Choose a new filename when upgrading to format 18.
+The change applies to the whole row, including linked repeats. It keeps your timing, tuning, accents and mix. A sound chosen before the first hit adds an empty row. To change just one repeat, make a **Deep Copy** first. Choose a new filename when upgrading to format 18 or to format 21 for Air Clap.
 
 ## Correct one recorded note or move a phrase
 
@@ -429,7 +438,7 @@ Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .ne
 
 ### Opening earlier and newer projects
 
-This build reads .nest formats 2 through 20. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
+This build reads .nest formats 2 through 21. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
 
 **Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
 

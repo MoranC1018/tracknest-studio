@@ -161,6 +161,10 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 
 | Control | Shortcut | Try this |
 | --- | --- | --- |
+| [Bright Upright](Guide.md#shape-an-instrumental-part) | Try melody | Compare a light chord with a hard strike. |
+| [Air Lead](Guide.md#shape-an-instrumental-part) | Try melody | Touch two solo notes to hear a glide. |
+| [Unison Saw](Guide.md#shape-an-instrumental-part) | Try melody | Hold a low note and vary its brightness with velocity. |
+| [Air Clap](Guide.md#shape-an-instrumental-part) | Try melody | Add a soft stereo tail to a hit. |
 | [Paired Strings](Guide.md#shape-an-instrumental-part) | — | Try two strings under one pick, then add a slow chorus on that channel. |
 | [Hear demo / Try melody / Apply sound](Guide.md#shape-an-instrumental-part) | — | Compare a plucked part with Hammer Piano before applying it. |
 | [Extract notes / Restore sung timing](Guide.md#turn-a-melody-into-notes) | — | Try correction on a hum, then compare its original timing. |
@@ -174,7 +178,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Hear original / Hear changes / Apply / Cancel](Guide.md#edit-a-performance) | `Esc` cancels | Compare a change before you keep it. |
 | [New hits / Late / Apply to beat](Guide.md#draw-a-beat-and-vary-the-ending) | — | Give the hats a slight delay without moving the kick. |
 | [+ Bar / Repeat bar / Trim last](Guide.md#draw-a-beat-and-vary-the-ending) | — | Make a final variation of a repeated drum pattern. |
-| [Drum sounds / Use Punch Kick / Use Wire Snare / Use Pedal Hat](Guide.md#change-the-sound-of-a-drum) | Ctrl+Z to undo | Replace a drum without redrawing its hits. |
+| [Drum sounds / Use Punch Kick / Use Wire Snare / Use Air Clap / Use Pedal Hat](Guide.md#change-the-sound-of-a-drum) | Ctrl+Z to undo | Replace a drum without redrawing its hits. |
 | [Beat grid / Back to tracks](Guide.md#draw-a-beat-and-vary-the-ending) | — | Switch from steps to the individual drum placements. |
 
 ## Waveform and channels
