@@ -16,6 +16,8 @@ pub struct Playing {
     pub damp_db_s: Option<i16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub octave_ring: Option<i16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drum_body: Option<i16>,
 }
 
 impl Playing {
@@ -31,6 +33,7 @@ impl Playing {
             attack_db: self.attack_db.or(parent.attack_db),
             damp_db_s: self.damp_db_s.or(parent.damp_db_s),
             octave_ring: self.octave_ring.or(parent.octave_ring),
+            drum_body: self.drum_body.or(parent.drum_body),
         }
     }
     pub(crate) fn valid(self) -> bool {
@@ -39,6 +42,7 @@ impl Playing {
             && (-12..=12).contains(&self.attack_db.unwrap_or_default())
             && (0..=60).contains(&self.damp_db_s.unwrap_or_default())
             && (0..=100).contains(&self.octave_ring.unwrap_or_default())
+            && (0..=100).contains(&self.drum_body.unwrap_or_default())
     }
 }
 

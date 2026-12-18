@@ -1,4 +1,4 @@
-//! Versions TRACKN02 through TRACKN23 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN24 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -131,10 +131,11 @@ const PAIRED: &[u8; 8] = b"TRACKN20";
 const STEREO_VOICES: &[u8; 8] = b"TRACKN21";
 const LIVE_VOICES: &[u8; 8] = b"TRACKN22";
 const RING: &[u8; 8] = b"TRACKN23";
+const DRUM_BODY: &[u8; 8] = b"TRACKN24";
 const fn number(header: &[u8; 8]) -> u8 {
     (header[6] - b'0') * 10 + header[7] - b'0'
 }
-pub const LATEST: u8 = number(RING);
+pub const LATEST: u8 = number(DRUM_BODY);
 
 /// A file declaring an unknown schema cannot be decoded even as a partial
 /// project. Stop before reading its manifest or adopting its save path.
@@ -161,13 +162,18 @@ pub(crate) fn upgrade_at(p: &Project, path: &Path) -> Option<(u8, u8)> {
 
 fn format_for(p: &Project) -> &'static [u8; 8] {
     // Preserve explicit zeroes and dormant settings when changing instruments.
-    if p.blocks.values().any(|b| {
-        matches!(&b.kind, Kind::Notes { playing, notes, .. }
-            if playing.octave_ring.is_some() || notes.iter().any(|n| n.playing.octave_ring.is_some()))
-    }) || p
-        .all_tracks()
-        .any(|t| t.clips.iter().any(|c| c.playing.octave_ring.is_some()))
-    {
+    let any_touch = |has: fn(&Playing) -> bool| {
+        p.blocks.values().any(|b| {
+            matches!(&b.kind, Kind::Notes { playing, notes, .. }
+                if has(playing) || notes.iter().any(|n| has(&n.playing)))
+        }) || p
+            .all_tracks()
+            .any(|t| t.clips.iter().any(|c| has(&c.playing)))
+    };
+    if any_touch(|v| v.drum_body.is_some()) {
+        return DRUM_BODY;
+    }
+    if any_touch(|v| v.octave_ring.is_some()) {
         return RING;
     }
     if p.blocks.values().any(|b| {
@@ -296,6 +302,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == STEREO_VOICES
         || magic == LIVE_VOICES
         || magic == RING
+        || magic == DRUM_BODY
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")

@@ -4,7 +4,7 @@ use crate::{
     media::Reader,
     project::*,
 };
-use looproom_instruments::{preset, Voice};
+use looproom_instruments::{preset, Voice, Voicing};
 use looproom_mixer::{polarity, Chorus, Compressor, Eq, Fader, Meter, Pan, Stereo};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -893,7 +893,7 @@ impl Plan<'_> {
                         let until = pos + voice.duration(release - pos);
                         (Sound::Sample(Box::new(voice)), until)
                     } else if let Some(inst) = instrument {
-                        let voice = Voice::tuned_with_ring(
+                        let voice = Voice::voiced(
                             inst,
                             n.key,
                             n.velocity,
@@ -901,8 +901,11 @@ impl Plan<'_> {
                             (pos as u32)
                                 .wrapping_add(n.key as u32 * 197)
                                 .wrapping_add(1),
-                            cents,
-                            touch.octave_ring.unwrap_or_default(),
+                            Voicing {
+                                cents,
+                                octave_ring: touch.octave_ring.unwrap_or_default(),
+                                drum_body: touch.drum_body.unwrap_or_default(),
+                            },
                         )
                         .ok_or("Unable to start voice")?;
                         (Sound::Synth(voice), release + RATE as u64 * 4)

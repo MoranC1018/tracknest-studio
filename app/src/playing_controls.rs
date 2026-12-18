@@ -449,3 +449,60 @@ fn octave_ring_follows_the_upright_with_listen_apply_and_reset() {
         assert!(audition(&mut r, "touch-original") == after);
     }
 }
+
+#[test]
+fn drum_body_can_be_auditioned_per_piece_and_pinned_for_one_hit() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let mut r = Rig::new(w, h);
+        wait_for_ui(&mut r);
+        for name in [
+            "blank-beat",
+            "step-1-0",
+            "step-1-8",
+            "beat-sounds",
+            "beat-swap-1-stage-kick",
+        ] {
+            press(&mut r, name);
+        }
+        right(&mut r, "beat-sound-1", None);
+        let dry = audition(&mut r, "touch-original");
+        type_in(&mut r, "touch-body", "85").unwrap();
+        let weighted = audition(&mut r, "touch-hear");
+        assert!(dry != weighted);
+        assert!(r.hit("touch-apply").unwrap().bottom() < h - 5.);
+        assert!(r.hit("touch-inherit-body").unwrap().right() < w - 5.);
+        shot(
+            &mut r,
+            if w > 1000. {
+                "Drum body"
+            } else {
+                "Drum body compact"
+            },
+        );
+        press(&mut r, "touch-apply");
+        assert_eq!(crate::storage::required_version(&r.app.session.p), 24);
+        right(&mut r, "step-1-0", None);
+        type_in(&mut r, "touch-body", "0").unwrap();
+        press(&mut r, "touch-apply");
+        let kit = crate::beats::Grid::read(&r.app.session.p, r.app.focus).unwrap();
+        assert_eq!(kit.note(1, 0).unwrap().playing.drum_body, Some(0));
+        assert_eq!(kit.note(1, 8).unwrap().playing.drum_body, None);
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        wait_for_ui(&mut r);
+        right(&mut r, "beat-sound-1", None);
+        assert!(audition(&mut r, "touch-original") == weighted);
+        press(&mut r, "touch-inherit-body");
+        assert!(audition(&mut r, "touch-hear") == dry);
+        press(&mut r, "touch-cancel");
+        for name in ["beat-sounds", "beat-swap-1-punch-kick"] {
+            press(&mut r, name);
+        }
+        right(&mut r, "beat-sound-1", None);
+        assert!(r.hit("touch-body").is_err());
+        let untouched = audition(&mut r, "touch-original");
+        press(&mut r, "touch-inherit-body");
+        assert!(audition(&mut r, "touch-hear") == untouched);
+        press(&mut r, "touch-apply");
+        assert!(crate::storage::required_version(&r.app.session.p) < 24);
+    }
+}

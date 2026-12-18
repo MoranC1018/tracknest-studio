@@ -443,3 +443,101 @@ fn dormant_ring_in_a_nested_clip_survives_copy_and_reset() {
     clip(&mut s, other, Playing::default());
     assert!(storage::required_version(&s.p) < 23);
 }
+
+#[test]
+fn drum_body_preserves_note_priority_in_a_versioned_save_and_float_export() {
+    let (s, c, b) = song("live-snare");
+    let out = scratch::dir("drum-body");
+    let old = out.join("Dry.nest");
+    storage::save(&s.p, &old).unwrap();
+    let old_bytes = fs::read(&old).unwrap();
+    assert_eq!(&old_bytes[..8], b"TRACKN22");
+    let mut s = Session::from_project(storage::open(&old).unwrap());
+    let dry = read(&s.p);
+    let mut drum = s.p.blocks[&b].clone();
+    let Kind::Notes { playing, notes, .. } = &mut drum.kind else {
+        unreachable!()
+    };
+    playing.drum_body = Some(82);
+    notes[0].playing.drum_body = Some(0);
+    s.apply(Command::Edit(drum)).unwrap();
+    let one = read(&s.p);
+    assert!(one[..48000] == dry[..48000] && one[48000..] != dry[48000..]);
+    assert_eq!(storage::required_version(&s.p), 24);
+    for invalid in [-1, 101] {
+        let mut bad = s.p.clip(c).unwrap().clone();
+        bad.playing.drum_body = Some(invalid);
+        assert!(s.apply(Command::Adjust(bad)).is_err());
+    }
+    clip(
+        &mut s,
+        c,
+        Playing {
+            drum_body: Some(100),
+            ..Default::default()
+        },
+    );
+    let two = read(&s.p);
+    assert!(one[..48000] != two[..48000]);
+    assert!(s.undo() && read(&s.p) == one);
+    assert!(s.redo() && read(&s.p) == two);
+    assert!(storage::save(&s.p, &old).is_err());
+    assert_eq!(fs::read(&old).unwrap(), old_bytes);
+    let new = out.join("Live.nest");
+    storage::save(&s.p, &new).unwrap();
+    let restored = storage::open(&new).unwrap();
+    assert!(read(&restored) == two);
+    assert_eq!(
+        restored.blocks[&b].notes_ref()[0].playing.drum_body,
+        Some(0)
+    );
+    let mut bytes = fs::read(&new).unwrap();
+    assert_eq!(&bytes[..8], b"TRACKN24");
+    bytes[..8].copy_from_slice(b"TRACKN23");
+    let wrong = out.join("Older.nest");
+    fs::write(&wrong, bytes).unwrap();
+    assert!(storage::open(&wrong).is_err());
+    let wav = out.join("Drum.wav");
+    formats::export(&restored, &wav, Output::Float, 0, &AtomicBool::new(false)).unwrap();
+    let actual = hound::WavReader::open(&wav)
+        .unwrap()
+        .samples::<f32>()
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(actual.as_slice() == &two.as_flattened()[..actual.len()]);
+}
+
+#[test]
+fn drum_body_keeps_inactive_and_zero_overrides_in_nested_copies() {
+    let (mut s, c, b) = song("bright-upright");
+    let original = read(&s.p);
+    let local = Playing {
+        drum_body: Some(95),
+        ..Default::default()
+    };
+    clip(&mut s, c, local);
+    assert!(read(&s.p) == original);
+    let group = s
+        .apply(Command::Group {
+            clips: vec![c],
+            name: "Parts".into(),
+        })
+        .unwrap();
+    let linked = copy(&mut s, group, false, BAR);
+    let fork = copy(&mut s, group, true, BAR * 2);
+    let first = |p: &Project, id| p.tracks_in(p.clip(id).unwrap().block).unwrap()[0].clips[0].id;
+    let inner = first(&s.p, group);
+    clip(&mut s, inner, Playing::default());
+    let folder = scratch::dir("nested-body");
+    let out = folder.join("Copy.nest");
+    storage::save(&s.p, &out).unwrap();
+    let p = storage::open(&out).unwrap();
+    assert_eq!(storage::required_version(&p), 24);
+    assert!(p.clip(first(&p, linked)).unwrap().playing.empty());
+    assert_eq!(p.clip(first(&p, fork)).unwrap().playing, local);
+    let (mut s, _, _) = song("bright-upright");
+    let mut spare = p.blocks[&b].clone();
+    spare.notes_mut().unwrap()[0].playing.drum_body = Some(0);
+    s.p.add(spare);
+    assert_eq!(storage::required_version(&s.p), 24);
+}

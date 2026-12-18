@@ -22,7 +22,8 @@ pub(super) struct Draft {
     caption: String,
     scope: String,
     parent: Playing,
-    varies: [bool; 5],
+    varies: [bool; 6],
+    drum_body: bool,
     upright: bool,
     original: Playing,
     value: Playing,
@@ -42,6 +43,7 @@ pub(super) fn settings_line(label: &str, v: Playing) -> String {
         v.damp_db_s.map(|x| format!("Damping {x} dB/s")),
         v.octave_ring
             .map(|x| format!("Octave ring {x}% (Bright Upright)")),
+        v.drum_body.map(|x| format!("Drum body {x}%")),
     ];
     format!(
         "\n{label}  /  {}",
@@ -143,7 +145,7 @@ impl Target {
         };
         // A trimmed clip can start halfway through a phrase. Show only
         // inherited values of notes which will actually sound in this clip.
-        let mut varies = [false; 5];
+        let mut varies = [false; 6];
         let mut audible = !notes.is_empty();
         if let Some(c) = c {
             let until = c.offset + c.span.unwrap_or(b.length - c.offset);
@@ -159,6 +161,7 @@ impl Target {
                     varies[2] |= v.attack_db.unwrap_or(0) != parent.attack_db.unwrap_or(0);
                     varies[3] |= v.damp_db_s.unwrap_or(0) != parent.damp_db_s.unwrap_or(0);
                     varies[4] |= v.octave_ring.unwrap_or(0) != parent.octave_ring.unwrap_or(0);
+                    varies[5] |= v.drum_body.unwrap_or(0) != parent.drum_body.unwrap_or(0);
                 }
             } else {
                 audible = false;
@@ -172,6 +175,7 @@ impl Target {
             block: id,
             caption: format!("{title}   /   {}", b.name),
             upright: preset == "bright-upright",
+            drum_body: looproom_instruments::preset(preset).is_some_and(|p| p.has_drum_body()),
             scope,
             parent,
             varies,
@@ -332,6 +336,15 @@ impl Studio {
                 "%",
                 "Bring out the upper strings on Bright Upright and let them ring after release. Zero retains the original sound.",
             ),
+            (
+                "body",
+                "Drum body",
+                &mut v.drum_body,
+                parent.drum_body,
+                0..=100,
+                "%",
+                "Emphasise the kick beater, lower snare head, cymbal wash, rim rebound or clap room. Zero keeps the original hit.",
+            ),
         ];
         egui::Grid::new("performance-fields")
             .spacing([20., 9.])
@@ -339,15 +352,20 @@ impl Studio {
                 for (i, (id, label, field, base, range, unit, help)) in
                     fields.into_iter().enumerate()
                 {
-                    if id == "ring" && !d.upright {
+                    let inactive = match id {
+                        "ring" if !d.upright => Some("Upright only"),
+                        "body" if !d.drum_body => Some("Other sound"),
+                        _ => None,
+                    };
+                    if let Some(reason) = inactive {
                         if field.is_some() {
-                            hint(ui, "Octave ring");
+                            hint(ui, label);
                             hint(ui, "Inactive");
-                            hint(ui, "Upright only");
+                            hint(ui, reason);
                             let reset = ui.small_button("Inherit");
-                            self.mark("touch-inherit-ring", reset.rect);
+                            self.mark(format!("touch-inherit-{id}"), reset.rect);
                             if reset
-                                .on_hover_text("Clear the stored Bright Upright setting")
+                                .on_hover_text(format!("Clear the stored {label} setting"))
                                 .clicked()
                             {
                                 *field = None;
