@@ -162,6 +162,11 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Try harmony](Guide.md#turn-a-melody-into-notes) | — | Choose an interval and audition a response before keeping it. |
 | [Length / Velocity / Snap](Guide.md#draw-or-correct-a-pattern) | — | Put a longer, quieter note just behind the beat. |
 | [Strum](Guide.md#play-single-note-recordings-as-an-instrument) | — | Play a chord from high to low with a negative millisecond value. |
+| [Performance / Note touch](Guide.md#edit-a-performance) | Right-click a clip or note | Soften one linked clip or change a note in every repeat. |
+| [Drum / Hit](Guide.md#edit-a-performance) | Right-click a drum name or hit | Tune the whole kick row, then accent the last hit. |
+| [Tuning / Tone / Attack / Damping](Guide.md#edit-a-performance) | — | Darken a strum and shorten its ring. |
+| [Set here / Inherit / Reset all](Guide.md#edit-a-performance) | — | Hold one value at zero and let the other fields follow the pattern. |
+| [Hear original / Hear changes / Apply / Cancel](Guide.md#edit-a-performance) | `Esc` cancels | Compare a change before you keep it. |
 | [New hits / Late / Apply to beat](Guide.md#draw-a-beat-and-vary-the-ending) | — | Give the hats a slight delay without moving the kick. |
 | [+ Bar / Repeat bar / Trim last](Guide.md#draw-a-beat-and-vary-the-ending) | — | Make a final variation of a repeated drum pattern. |
 | [Beat grid / Back to tracks](Guide.md#draw-a-beat-and-vary-the-ending) | — | Switch from steps to the individual drum placements. |

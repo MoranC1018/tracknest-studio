@@ -42,6 +42,14 @@ At `5323ca3`, a Windows walkthrough started with a blank session and imported fi
 
 The [engine tests](../app/tests/local_correction.rs) check source hashes, channel isolation, stereo phase, stored maps, copy identity and actual samples. The [editor tests](../app/src/correction_controls.rs) use simulated sound. Review audible quality separately.
 
+## Performance overrides
+
+1. Make a short pattern in Create. Place it twice using Linked Copy. Deep Copy the second clip and check that the copy has a new track. Start with Monitor muted for interaction checks.
+2. Open the first pattern. Set **Performance** to −7 cents. Right-click one note and set **Attack** to +5 dB. Compare **Hear original** with **Hear changes**. Check the linked count, then Tab to **Apply** and press Enter. Confirm both shared uses changed and the independent copy stayed dry.
+3. Right-click just the second clip. Set **Tone** to +6 dB, **Attack** to −3 dB and **Damping** to 14 dB/s. Cancel and verify no revision change. Apply, hover over the mark and release only the attack setting. Check that the shared note accent returns. Test Undo, Redo, **Reset all** and an explicit zero.
+4. Repeat in a detached Create panel with a drum row and one hit. Try tuning a kick down 120 cents, damping its tail and accenting just the last hit. A single right-click keeps the hit. A right-drag erases the stroke in one transaction. Closing a draft leaves the old values.
+5. Start from an earlier format, save a new format 17 copy, relaunch and compare the float master and stems to the same performance before saving. Verify the original hash and that an older build refuses the new file. Listen separately at matched loudness. Note any artifacts, headroom loss or differences between isolated and mixed playback.
+
 ## Editing an extracted instrument note
 
 Start at 96 BPM. Import the original synthetic **Verification/Sections/Dry guide.wav**, choose **Reed Organ** and leave **Snap** off. Extract eight notes and place the melody and dry take on separate tracks at bar one. Save a copy. In the melody, drag the third note from F4 straight up to F♯4. Its start must remain 1932 ticks and its length 891 ticks. Check Undo, Redo, save and reopen. A deliberate move one sixteenth to the right should snap to tick 2160. The dry take should still start at frame zero and last 240,000 frames.

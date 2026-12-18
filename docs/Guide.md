@@ -24,6 +24,18 @@ Choose **Hammer Piano**, **Finger Bass**, **Steel Strings**, **Palm Mute** or **
 
 In **Draw a beat**, put **Frame Drum** on the downbeat and **Brush Snare** on the backbeat. Adjust the hit velocity, timing or swing. Both sounds have their own editable row. The seven new sounds require project format 14.
 
+### Edit a performance
+
+Want one gentler repeat of a guitar part? Right-click its clip in **Arrange**, or select it and choose **Performance**. Set **Attack** to −4 dB, **Tone** to −2 dB and **Damping** to 8 dB/s. Compare **Hear original** and **Hear changes**. They play the instrument alone, before the track mix. Choose **Apply** for one undoable edit, or **Cancel** or Escape to leave the song alone.
+
+- For a whole pattern, open it in **Create** and choose **Performance**. For one note, right-click it or select it and choose **Note touch**. These edits follow the shared pattern. Check the linked count before applying.
+- In the beat grid, add a hit, then right-click the drum name to tune its row. Right-click a hit for a local accent. You can also Alt-click a hit and choose **Drum** or **Hit**. Drag with the right button to erase.
+- **Tuning** adjusts pitch by up to six semitones. There are 100 cents in one semitone. On unpitched noise it changes colour. **Tone** changes brightness, **Attack** changes the initial strike and **Damping** controls how quickly the sound dies away. Drag a value or click to type. Check output peaks after increasing the level.
+- Each field follows the instrument, then the pattern, then the note. A clip value takes priority over all three. **By note** means that the notes differ. **Set here** holds a value, including zero. **Inherit** releases one override. **Reset all** releases every override at this level. Choose **Apply** to keep the reset.
+- A purple button or dot marks an override. Hover over a clip or note for values. Both copy modes carry the placement settings. Changing one placement leaves its siblings alone. Inside a linked group, all instances share the inner placement. Use **Deep Copy** on the group first to change just one repeat.
+
+Performance overrides require .nest format 17. Use a new name when upgrading. Audio renders include these edits. MIDI export keeps the written keys, timing and velocities and omits this instrument processing.
+
 ### Play single-note recordings as an instrument
 
 In **Create**, choose **Load instrument** beside the instrument picker. Select one or more WAV files together. Use the same instrument name followed by a space and the MIDI key in each filename, for example `Strings 48.wav`, `Strings 60.wav` and `Strings 64.wav`. Middle C is 60. Use unique keys from 0 to 127 and either all mono or all stereo. Each note can be up to 30 seconds, with up to 128 MiB of decoded audio for the set.
@@ -152,14 +164,14 @@ Try **Examples/Morning Signal drafts.nest**. **First answer** takes one phrase f
 
 ### Draw or correct a pattern
 
-Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag a note straight up or down to change pitch and keep its timing. Drag sideways to move it on the grid. Pull either edge to resize. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
+Choose **Draw a pattern** or **+ Pattern**. Set **Length** to the next note value, or open its menu for an exact custom duration. Click a cell or drag to paint. Drag a note straight up or down to change pitch and keep its timing. Drag sideways to move it on the grid. Pull either edge to resize. Right-click a note to edit its performance. Right-drag to erase. Turn the wheel over a note to change its length. Turn it over an empty cell to set the next note's length. Use **Lower** and **Higher** to move by octaves.
 
 Select a note to edit pitch, start, length or velocity. A quarter note has 960 ticks and a bar has 3,840 ticks. Quantize moves starts toward the selected grid by the chosen strength. **Restore sung timing** restores detected note start and end times where performance information is available. Ctrl+Z undoes a gesture.
 
 ### Draw a beat and vary the ending
 
 1. Choose **Draw a beat** on the blank timeline, **+ Beat** in Blocks or search for `drum grid`. Each column is one sixteenth note. Try **Tight Kick** on 1 and 3 and **Room Snare** on 2 and 4. Click a sound name to hear it. **Hear beat** previews the pattern before you place it.
-2. Drag across **Metal Hat** to draw a row in one gesture. Start on a hit to erase or use the right button. Ctrl+Z undoes the stroke. Shift paints an accent. Turn the wheel on a hit to change its strength. Hold Shift for finer steps. Alt-click selects a hit without toggling it. With the grid focused, use the arrow keys, Enter or Space to toggle, and Delete to erase.
+2. Drag across **Metal Hat** to draw a row in one gesture. Start on a hit to erase or drag with the right button. Right-click one hit to adjust its performance. Ctrl+Z undoes the stroke. Shift paints an accent. Turn the wheel on a hit to change its strength. Hold Shift for finer steps. Alt-click selects a hit without toggling it. With the grid focused, use the arrow keys, Enter or Space to toggle, and Delete to erase.
 3. Set **New hits** for the next stroke. Adjust **Velocity** for the selected hit or **Late** to delay it within its step. **60%** swing delays every second sixteenth by 48 ticks. Choose **Apply to beat** to move the existing offbeats in all bars. **Straight** and **Apply to beat** reset those delays.
 4. **+ Bar** adds a blank bar. **Repeat bar** appends editable notes from the current bar. **Trim last** removes an empty last bar. The grid supports one to eight bars of 4/4. To repeat an entire beat while keeping its edits linked, use **Linked Copy** on the timeline.
 5. Choose **Arrange** and drag the beat onto a track, or use **Place at cursor** in the editor. Double-click a placement to see the individual tracks. Use **Beat grid** there to change the shared rhythm. **Back to tracks** returns to the nested arrangement. If a part contains overlapping hits on one step, shifted placements or a different instrument, use the nested tracks and piano roll to keep the details.
@@ -391,7 +403,7 @@ Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .ne
 
 ### Opening earlier and newer projects
 
-This build reads .nest formats 2 through 16. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
+This build reads .nest formats 2 through 17. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **Save As** with **Ctrl+Shift+S** before editing whenever you want to keep the earlier version.
 
 **Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
 
