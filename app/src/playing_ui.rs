@@ -22,7 +22,8 @@ pub(super) struct Draft {
     caption: String,
     scope: String,
     parent: Playing,
-    varies: [bool; 4],
+    varies: [bool; 5],
+    upright: bool,
     original: Playing,
     value: Playing,
     audible: bool,
@@ -39,6 +40,8 @@ pub(super) fn settings_line(label: &str, v: Playing) -> String {
         v.tone_db.map(|x| format!("Tone {x:+} dB")),
         v.attack_db.map(|x| format!("Attack {x:+} dB")),
         v.damp_db_s.map(|x| format!("Damping {x} dB/s")),
+        v.octave_ring
+            .map(|x| format!("Octave ring {x}% (Bright Upright)")),
     ];
     format!(
         "\n{label}  /  {}",
@@ -92,7 +95,13 @@ impl Target {
             }
         };
         let b = p.blocks.get(&id)?;
-        let Kind::Notes { notes, playing, .. } = &b.kind else {
+        let Kind::Notes {
+            notes,
+            playing,
+            preset,
+            ..
+        } = &b.kind
+        else {
             return None;
         };
         let shared = || match p.uses(id) {
@@ -134,7 +143,7 @@ impl Target {
         };
         // A trimmed clip can start halfway through a phrase. Show only
         // inherited values of notes which will actually sound in this clip.
-        let mut varies = [false; 4];
+        let mut varies = [false; 5];
         let mut audible = !notes.is_empty();
         if let Some(c) = c {
             let until = c.offset + c.span.unwrap_or(b.length - c.offset);
@@ -149,6 +158,7 @@ impl Target {
                     varies[1] |= v.tone_db.unwrap_or(0) != parent.tone_db.unwrap_or(0);
                     varies[2] |= v.attack_db.unwrap_or(0) != parent.attack_db.unwrap_or(0);
                     varies[3] |= v.damp_db_s.unwrap_or(0) != parent.damp_db_s.unwrap_or(0);
+                    varies[4] |= v.octave_ring.unwrap_or(0) != parent.octave_ring.unwrap_or(0);
                 }
             } else {
                 audible = false;
@@ -161,6 +171,7 @@ impl Target {
             target: self,
             block: id,
             caption: format!("{title}   /   {}", b.name),
+            upright: preset == "bright-upright",
             scope,
             parent,
             varies,
@@ -312,6 +323,15 @@ impl Studio {
                 " dB/s",
                 "Extra loss each second. Zero keeps the natural sustain.",
             ),
+            (
+                "ring",
+                "Octave ring",
+                &mut v.octave_ring,
+                parent.octave_ring,
+                0..=100,
+                "%",
+                "Bring out the upper strings on Bright Upright and let them ring after release. Zero retains the original sound.",
+            ),
         ];
         egui::Grid::new("performance-fields")
             .spacing([20., 9.])
@@ -319,6 +339,23 @@ impl Studio {
                 for (i, (id, label, field, base, range, unit, help)) in
                     fields.into_iter().enumerate()
                 {
+                    if id == "ring" && !d.upright {
+                        if field.is_some() {
+                            hint(ui, "Octave ring");
+                            hint(ui, "Inactive");
+                            hint(ui, "Upright only");
+                            let reset = ui.small_button("Inherit");
+                            self.mark("touch-inherit-ring", reset.rect);
+                            if reset
+                                .on_hover_text("Clear the stored Bright Upright setting")
+                                .clicked()
+                            {
+                                *field = None;
+                            }
+                            ui.end_row();
+                        }
+                        continue;
+                    }
                     let mut x = field.or(base).unwrap_or(0);
                     ui.strong(label).on_hover_text(help);
                     let input = DragValue::new(&mut x)

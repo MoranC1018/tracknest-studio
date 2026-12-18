@@ -226,6 +226,7 @@ fn portable_overrides_need_a_new_header_and_are_present_in_the_export() {
             tone_db: Some(10),
             damp_db_s: Some(10),
             cents: Some(32),
+            ..Playing::default()
         },
     );
     assert!(storage::save(&s.p, &old).is_err());
@@ -303,6 +304,10 @@ fn invalid_settings_cannot_commit_or_hide_on_audio() {
             ..Playing::default()
         },
         Playing {
+            octave_ring: Some(101),
+            ..Playing::default()
+        },
+        Playing {
             cents: Some(601),
             ..Playing::default()
         },
@@ -328,4 +333,113 @@ fn invalid_settings_cannot_commit_or_hide_on_audio() {
     let mut bad = s.p.clip(c).unwrap().clone();
     bad.playing.cents = Some(12);
     assert!(s.apply(Command::Adjust(bad)).is_err());
+}
+
+#[test]
+fn octave_ring_is_edited_per_note_and_clip_and_guarded_across_versions() {
+    let (s, c, b) = song("bright-upright");
+    let dry = read(&s.p);
+    let out = scratch::dir("octaves");
+    let old = out.join("Old.nest");
+    storage::save(&s.p, &old).unwrap();
+    let bytes = fs::read(&old).unwrap();
+    assert_eq!(&bytes[..8], b"TRACKN21");
+    let mut s = Session::from_project(storage::open(&old).unwrap());
+    let mut block = s.p.blocks[&b].clone();
+    let Kind::Notes { playing, notes, .. } = &mut block.kind else {
+        unreachable!()
+    };
+    playing.octave_ring = Some(95);
+    notes[0].playing.octave_ring = Some(0);
+    s.apply(Command::Edit(block)).unwrap();
+    let n = read(&s.p);
+    assert!(n[..48000] == dry[..48000] && n[48000..] != dry[48000..]);
+    assert_eq!(storage::required_version(&s.p), 23);
+    clip(
+        &mut s,
+        c,
+        Playing {
+            octave_ring: Some(100),
+            ..Default::default()
+        },
+    );
+    let changed = read(&s.p);
+    assert!(changed[..48000] != dry[..48000]);
+    assert!(s.undo() && read(&s.p) == n);
+    assert!(s.redo() && read(&s.p) == changed);
+    assert!(storage::save(&s.p, &old).is_err());
+    assert_eq!(fs::read(&old).unwrap(), bytes);
+    let new = out.join("New.nest");
+    storage::save(&s.p, &new).unwrap();
+    let restored = storage::open(&new).unwrap();
+    assert!(read(&restored) == changed);
+    assert_eq!(restored.clip(c).unwrap().playing.octave_ring, Some(100));
+    assert_eq!(
+        restored.blocks[&b].notes_ref()[0].playing.octave_ring,
+        Some(0)
+    );
+    let mut file = fs::read(&new).unwrap();
+    assert_eq!(&file[..8], b"TRACKN23");
+    file[..8].copy_from_slice(b"TRACKN22");
+    let mis = out.join("Wrong.nest");
+    fs::write(&mis, file).unwrap();
+    assert!(storage::open(&mis).is_err());
+    let wav = out.join("Piano.wav");
+    formats::export(&restored, &wav, Output::Float, 0, &AtomicBool::new(false)).unwrap();
+    let actual = hound::WavReader::open(&wav)
+        .unwrap()
+        .samples::<f32>()
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(actual.as_slice() == &changed.as_flattened()[..actual.len()]);
+    let mut clean = storage::open(&old).unwrap();
+    clean.tracks[0].clips[0].playing.octave_ring = Some(0);
+    assert_eq!(storage::required_version(&clean), 23);
+    assert!(read(&clean) == dry);
+    clean.tracks[0].clips[0].playing = Playing::default();
+    let mut spare = Block::notes("Unused", "bright-upright", BAR, vec![Note::new(60, 0, PPQ)]);
+    spare.notes_mut().unwrap()[0].playing.octave_ring = Some(100);
+    clean.add(spare);
+    assert_eq!(storage::required_version(&clean), 23);
+}
+
+#[test]
+fn dormant_ring_in_a_nested_clip_survives_copy_and_reset() {
+    let (mut s, c, _) = song("hammer-piano");
+    for invalid in [-1, 101] {
+        let mut bad = s.p.clip(c).unwrap().clone();
+        bad.playing.octave_ring = Some(invalid);
+        assert!(s.apply(Command::Adjust(bad)).is_err());
+    }
+    let dry = read(&s.p);
+    let value = Playing {
+        octave_ring: Some(79),
+        ..Playing::default()
+    };
+    clip(&mut s, c, value);
+    assert!(dry == read(&s.p));
+    let group = s
+        .apply(Command::Group {
+            clips: vec![c],
+            name: "Keys".into(),
+        })
+        .unwrap();
+    assert_eq!(storage::required_version(&s.p), 23);
+    let linked = copy(&mut s, group, false, BAR);
+    let fork = copy(&mut s, group, true, 2 * BAR);
+    let nested = |p: &Project, id| p.tracks_in(p.clip(id).unwrap().block).unwrap()[0].clips[0].id;
+    let inner = nested(&s.p, group);
+    assert_eq!(nested(&s.p, linked), inner);
+    let other = nested(&s.p, fork);
+    assert_ne!(inner, other);
+    clip(&mut s, inner, Playing::default());
+    let folder = scratch::dir("nested-ring");
+    let f = folder.join("Nested.nest");
+    storage::save(&s.p, &f).unwrap();
+    let p = storage::open(&f).unwrap();
+    assert!(p.clip(nested(&p, linked)).unwrap().playing.empty());
+    assert_eq!(p.clip(nested(&p, fork)).unwrap().playing, value);
+    assert_eq!(storage::required_version(&p), 23);
+    clip(&mut s, other, Playing::default());
+    assert!(storage::required_version(&s.p) < 23);
 }

@@ -385,3 +385,67 @@ fn typed_zero_masks_one_inherited_field_and_apply_is_keyboard_accessible() {
         assert!(b.right() <= 980. && b.bottom() < 610., "{k} {b:?}");
     }
 }
+
+#[test]
+fn octave_ring_follows_the_upright_with_listen_apply_and_reset() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let (mut r, b, a, c) = setup(w, h);
+        r.double(&format!("clip-{a}")).unwrap();
+        wait_for_ui(&mut r);
+        press(&mut r, "pattern-touch");
+        assert!(r.hit("touch-ring").is_err());
+        press(&mut r, "touch-cancel");
+        crate::check::pick_sound(&mut r, "bright-upright").unwrap();
+        press(&mut r, "apply-sound");
+        press(&mut r, "pattern-touch");
+        let before = audition(&mut r, "touch-original");
+        type_in(&mut r, "touch-ring", "85").unwrap();
+        let after = audition(&mut r, "touch-hear");
+        assert!(before != after);
+        assert!(r.hit("touch-apply").unwrap().bottom() < h - 5.);
+        assert!(r.hit("touch-inherit-ring").unwrap().right() < w - 5.);
+        shot(
+            &mut r,
+            if w < 1000. {
+                "Upright compact"
+            } else {
+                "Octave ring"
+            },
+        );
+        press(&mut r, "touch-apply");
+        assert_eq!(r.app.session.p.clip(c).unwrap().block, b);
+        let Kind::Notes { playing, .. } = &r.app.session.p.blocks[&b].kind else {
+            unreachable!()
+        };
+        assert_eq!(playing.octave_ring, Some(85));
+        assert!(playing_ui::settings_line("Shared", *playing).contains("Octave ring 85%"));
+        press(&mut r, "pattern-touch");
+        press(&mut r, "touch-inherit-ring");
+        assert!(audition(&mut r, "touch-hear") == before);
+        press(&mut r, "touch-apply");
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        wait_for_ui(&mut r);
+        press(&mut r, "pattern-touch");
+        assert!(audition(&mut r, "touch-original") == after);
+        press(&mut r, "touch-cancel");
+
+        // Switching sounds must neither apply the ring to a second voice
+        // nor strand a dormant value with no way to clear it.
+        crate::check::pick_sound(&mut r, "hammer-piano").unwrap();
+        press(&mut r, "apply-sound");
+        press(&mut r, "pattern-touch");
+        assert!(r.hit("touch-ring").is_err());
+        let inactive = audition(&mut r, "touch-original");
+        press(&mut r, "touch-inherit-ring");
+        assert!(audition(&mut r, "touch-hear") == inactive);
+        press(&mut r, "touch-apply");
+        assert!(crate::storage::required_version(&r.app.session.p) < 23);
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        wait_for_ui(&mut r);
+        assert_eq!(crate::storage::required_version(&r.app.session.p), 23);
+        crate::check::pick_sound(&mut r, "bright-upright").unwrap();
+        press(&mut r, "apply-sound");
+        press(&mut r, "pattern-touch");
+        assert!(audition(&mut r, "touch-original") == after);
+    }
+}

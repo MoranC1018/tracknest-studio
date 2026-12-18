@@ -893,7 +893,7 @@ impl Plan<'_> {
                         let until = pos + voice.duration(release - pos);
                         (Sound::Sample(Box::new(voice)), until)
                     } else if let Some(inst) = instrument {
-                        let voice = Voice::tuned(
+                        let voice = Voice::tuned_with_ring(
                             inst,
                             n.key,
                             n.velocity,
@@ -902,6 +902,7 @@ impl Plan<'_> {
                                 .wrapping_add(n.key as u32 * 197)
                                 .wrapping_add(1),
                             cents,
+                            touch.octave_ring.unwrap_or_default(),
                         )
                         .ok_or("Unable to start voice")?;
                         (Sound::Synth(voice), release + RATE as u64 * 4)

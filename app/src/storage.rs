@@ -1,4 +1,4 @@
-//! Versions TRACKN02 through TRACKN22 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN23 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -130,10 +130,11 @@ const CHORUS: &[u8; 8] = b"TRACKN19";
 const PAIRED: &[u8; 8] = b"TRACKN20";
 const STEREO_VOICES: &[u8; 8] = b"TRACKN21";
 const LIVE_VOICES: &[u8; 8] = b"TRACKN22";
+const RING: &[u8; 8] = b"TRACKN23";
 const fn number(header: &[u8; 8]) -> u8 {
     (header[6] - b'0') * 10 + header[7] - b'0'
 }
-pub const LATEST: u8 = number(LIVE_VOICES);
+pub const LATEST: u8 = number(RING);
 
 /// A file declaring an unknown schema cannot be decoded even as a partial
 /// project. Stop before reading its manifest or adopting its save path.
@@ -159,6 +160,16 @@ pub(crate) fn upgrade_at(p: &Project, path: &Path) -> Option<(u8, u8)> {
 }
 
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    // Preserve explicit zeroes and dormant settings when changing instruments.
+    if p.blocks.values().any(|b| {
+        matches!(&b.kind, Kind::Notes { playing, notes, .. }
+            if playing.octave_ring.is_some() || notes.iter().any(|n| n.playing.octave_ring.is_some()))
+    }) || p
+        .all_tracks()
+        .any(|t| t.clips.iter().any(|c| c.playing.octave_ring.is_some()))
+    {
+        return RING;
+    }
     if p.blocks.values().any(|b| {
         matches!(&b.kind,Kind::Notes { preset, .. }
             if looproom_instruments::preset(preset).is_some_and(|s|s.uses_live_models()))
@@ -284,6 +295,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == PAIRED
         || magic == STEREO_VOICES
         || magic == LIVE_VOICES
+        || magic == RING
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")
