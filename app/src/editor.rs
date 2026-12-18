@@ -469,6 +469,7 @@ impl Studio {
                     if b.clicked() {
                         self.add_at_cursor()
                     }
+                    if let Kind::Notes {playing,..}=&block.kind { self.performance_button(ui,playing_ui::Target::Pattern(block.id),!playing.empty()); }
                 });
                 if linked == 0 && block.is_audio() && !changed {
                     self.cue_row(ui, &block)
@@ -739,6 +740,12 @@ impl Studio {
             }
         }
         if response.hovered() {
+            if let (Some((index, _)), Kind::Notes { playing, .. }) = (hit, &block.kind) {
+                response.clone().on_hover_text(playing_ui::note_description(
+                    &block.notes_ref()[index],
+                    *playing,
+                ));
+            }
             let wheel = ui.input(|i| i.raw_scroll_delta.y);
             if wheel != 0. {
                 ui.input_mut(|i| {
@@ -821,6 +828,7 @@ impl Studio {
                 };
                 self.grid.gesture = Some(Gesture {
                     mode,
+                    erase_origin: secondary.then_some(pos),
                     block: block.clone(),
                     old: None,
                 });
@@ -829,7 +837,12 @@ impl Studio {
                 let length = g.block.length;
                 match g.mode {
                     Stroke::Draw => paint_cell(g, key, at, step, self.grid.duration),
-                    Stroke::Erase => paint_cell(g, key, tick, step, self.grid.duration),
+                    Stroke::Erase => {
+                        if g.erase_origin.is_some_and(|start| start.distance(pos) > 4.) {
+                            g.erase_origin = None;
+                        }
+                        paint_cell(g, key, tick, step, self.grid.duration);
+                    }
                     Stroke::Move(i, delta) => {
                         let n = &mut g.block.notes_mut().unwrap()[i];
                         if response.dragged() || response.drag_stopped() {
@@ -880,7 +893,15 @@ impl Studio {
         }
         if release {
             if let Some(g) = self.grid.gesture.take() {
-                if g.block.notes_ref() != block.notes_ref() {
+                if g.erase_origin.is_some() {
+                    if let Some((i, _)) = hit {
+                        self.grid.selected = Some(i);
+                        self.open_performance(
+                            ui,
+                            playing_ui::Target::Note(block.id, block.notes_ref()[i].id),
+                        );
+                    }
+                } else if g.block.notes_ref() != block.notes_ref() {
                     if overlaps(g.block.notes_ref()) && !overlaps(block.notes_ref()) {
                         self.warn("That edit overlaps another note of the same pitch. The previous notes are unchanged.")
                     } else {
@@ -897,6 +918,7 @@ impl Studio {
             .grid
             .gesture
             .as_ref()
+            .filter(|g| g.erase_origin.is_none())
             .map_or(block.notes_ref(), |g| g.block.notes_ref());
         for (i, n) in displayed.iter().enumerate() {
             let shape = rect(n);
@@ -921,6 +943,15 @@ impl Studio {
                     FontId::monospace(10.),
                     BASE,
                 );
+            }
+            if !n.playing.empty() {
+                if self.silent {
+                    self.hits
+                        .insert(format!("note-touch-{i}"), shape.intersect(canvas));
+                }
+                let corner = shape.right_top() + vec2(-8., 5.);
+                art.circle_filled(corner, 4., BASE);
+                art.circle_filled(corner, 2.5, LILAC);
             }
             if shape.width() > 17. {
                 art.vline(
@@ -949,6 +980,7 @@ impl Studio {
         let length = block.length;
         if let Some(i) = self.grid.selected.filter(|i| *i < block.notes_ref().len()) {
             let mut delete = false;
+            let block_id = block.id;
             let n = &mut block.notes_mut().unwrap()[i];
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(GOLD, note_name(n.key));
@@ -977,6 +1009,11 @@ impl Studio {
                             .prefix("Velocity "),
                     )
                     .changed();
+                self.performance_button(
+                    ui,
+                    playing_ui::Target::Note(block_id, n.id),
+                    !n.playing.empty(),
+                );
                 if ui.button("Delete note").clicked() {
                     delete = true
                 }
@@ -996,7 +1033,7 @@ impl Studio {
                 changed = true
             }
         } else {
-            hint(ui,"Drag to paint or move  ·  Pull either edge to resize  ·  Wheel changes length  ·  Right-drag erases")
+            hint(ui,"Drag to paint or move  ·  Edge or wheel to resize  ·  Right-click for Performance  ·  Right-drag to erase")
         }
         ui.horizontal_wrapped(|ui|{
    ui.add(Slider::new(&mut self.grid.strength,0.0..=1.).text("Strength").fixed_decimals(2));

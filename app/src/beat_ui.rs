@@ -45,6 +45,7 @@ impl Editor {
 }
 struct Trace {
     revision: u64,
+    secondary: bool,
     last: Pad,
     velocity: u8,
     touched: BTreeSet<Pad>,
@@ -114,6 +115,12 @@ fn velocity(n: &Note) -> u8 {
     (n.velocity * 127.).round().clamp(1., 127.) as u8
 }
 
+fn piece(p: &Project, row: &crate::beats::Row) -> Option<Playing> {
+    let Kind::Notes { playing, .. } = &p.blocks.get(&row.block)?.kind else {
+        return None;
+    };
+    Some(p.track(row.track)?.clips.first()?.playing.over(*playing))
+}
 impl Studio {
     pub(super) fn new_beat(&mut self) {
         let name = format!(
@@ -296,6 +303,9 @@ impl Studio {
                 Rect::from_min_size(pos2(row.left() + x, row.center().y - h / 2.), vec2(w, h))
             };
             let tint = COLORS[i];
+            let settings = used
+                .and_then(|row| piece(&self.session.p, row))
+                .unwrap_or_default();
             let name = ui.put(
                 rect(0., l.label - 63.),
                 Button::new(
@@ -306,12 +316,30 @@ impl Studio {
                 .fill(ROW),
             );
             self.mark(format!("beat-sound-{i}"), name.rect);
+            if !settings.empty() {
+                ui.painter()
+                    .circle_filled(name.rect.left_top() + vec2(5., 5.), 3., LILAC);
+            }
+            if let Some(row) = used {
+                if name.secondary_clicked() {
+                    self.open_performance(ui, playing_ui::Target::Piece(row.block));
+                }
+            }
+            let info = if used.is_some() {
+                format!(
+                    "Right-click to edit this drum.\n{}",
+                    playing_ui::description(settings)
+                )
+            } else {
+                "Add a hit to tune this drum.".to_owned()
+            };
             if name
-                .on_hover_text(format!("Hear a single {}", sound.name()))
+                .on_hover_text(format!("Hear a single {}. {info}", sound.name()))
                 .clicked()
             {
                 let mut n = Note::new(sound.1, 0, STEP / 2);
                 n.velocity = f32::from(self.beat.strength) / 127.;
+                n.playing = settings;
                 self.preview(Block::notes(sound.name(), sound.0, PPQ, vec![n]), None);
             }
             let Some(part) = used else { continue };
@@ -407,7 +435,7 @@ impl Studio {
                     .beat
                     .draft
                     .as_ref()
-                    .filter(|d| d.touched.contains(&pos))
+                    .filter(|d| (!d.secondary || d.touched.len() > 1) && d.touched.contains(&pos))
                     .map_or_else(|| n.map_or(0, velocity), |d| d.velocity);
                 let background = if (step / 4).is_multiple_of(2) {
                     ROW
@@ -437,6 +465,11 @@ impl Studio {
                         ],
                         Stroke::new(1.7_f32, BASE.gamma_multiply(0.7)),
                     );
+                }
+                if n.is_some_and(|v| !v.playing.empty()) {
+                    let spot = area.right_top() + vec2(-6., 6.);
+                    p.circle_filled(spot, 4., BASE);
+                    p.circle_filled(spot, 2.5, LILAC);
                 }
                 if self.beat.at == pos || hover == Some(pos) {
                     let selected = self.beat.at == pos;
@@ -491,6 +524,13 @@ impl Studio {
         }
         if let Some(pad) = mouse {
             let n = g.note(pad.0, pad.1);
+            if resp.hovered() {
+                if let (Some(n), Some(row)) = (n, g.rows[pad.0].as_ref()) {
+                    let base = piece(&self.session.p, row).unwrap_or_default();
+                    resp.clone()
+                        .on_hover_text(playing_ui::note_description(n, base));
+                }
+            }
             if press && (resp.hovered() || resp.is_pointer_button_down_on()) {
                 resp.request_focus();
                 self.beat.at = pad;
@@ -506,6 +546,7 @@ impl Studio {
                     };
                     self.beat.draft = Some(Trace {
                         last: pad,
+                        secondary,
                         velocity,
                         touched: BTreeSet::from([pad]),
                         revision: self.session.rev,
@@ -531,6 +572,13 @@ impl Studio {
         }
         if release {
             if let Some(trace) = self.beat.draft.take() {
+                if trace.secondary && trace.touched.len() == 1 {
+                    let (i, s) = trace.last;
+                    if let (Some(row), Some(n)) = (&g.rows[i], g.note(i, s)) {
+                        self.open_performance(ui, playing_ui::Target::Hit(row.block, n.id));
+                    }
+                    return;
+                }
                 self.paint_beat(g, trace.touched, trace.velocity);
             }
         }
@@ -644,6 +692,17 @@ impl Studio {
             );
             self.mark("beat-brush", b.rect);
             b.on_hover_text("Strength of the next hits you draw. Shift paints an accent at 127.");
+            if let Some(row) = &g.rows[r] {
+                let changed = piece(&self.session.p, row).is_some_and(|v| !v.empty());
+                self.performance_button(ui, playing_ui::Target::Piece(row.block), changed);
+                if let Some(n) = hit {
+                    self.performance_button(
+                        ui,
+                        playing_ui::Target::Hit(row.block, n.id),
+                        !n.playing.empty(),
+                    );
+                }
+            }
         });
         ui.horizontal_wrapped(|ui|{
             ui.strong("Swing");
@@ -664,6 +723,6 @@ impl Studio {
                 hint(ui,if can{"New hits only"}else{"New offbeats follow swing"});
             }
         });
-        hint(ui,"Drag to draw or erase  ·  Shift to accent  ·  Wheel for velocity  ·  Alt-click to select");
+        hint(ui,"Right-click a drum or hit to tune  ·  Drag to draw or erase  ·  Shift to accent  ·  Alt-click to select");
     }
 }

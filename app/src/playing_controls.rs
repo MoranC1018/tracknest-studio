@@ -1,0 +1,247 @@
+//! Performance editing via visible controls, without an audio endpoint.
+use super::*;
+use crate::check::{key, type_in, Rig};
+use egui::{Event, Key, Modifiers, PointerButton};
+
+fn wait_for_ui(r: &mut Rig) {
+    for _ in 0..4 {
+        r.frame(vec![]);
+    }
+}
+fn press(r: &mut Rig, name: &str) {
+    r.press(name).unwrap();
+    wait_for_ui(r);
+}
+fn right(r: &mut Rig, name: &str, end: Option<&str>) {
+    let p = r.hit(name).unwrap().center();
+    let q = end.map(|s| r.hit(s).unwrap().center()).unwrap_or(p);
+    for (pos, pressed) in [(p, true), (q, false)] {
+        r.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        if pressed && end.is_some() {
+            for i in 1..=8 {
+                r.frame(vec![Event::PointerMoved(p + (q - p) * (i as f32 / 8.))]);
+            }
+        }
+    }
+    wait_for_ui(r);
+}
+fn shot(r: &mut Rig, title: &str) {
+    if let Some(root) = std::env::var_os("TRACKNEST_PLAYING_VIEWS") {
+        r.screenshot(&PathBuf::from(root).join(format!("{title}.png")))
+            .unwrap();
+    }
+}
+fn setup(w: f32, h: f32) -> (Rig, Id, Id, Id) {
+    let mut r = Rig::new(w, h);
+    let mut p = Project::new();
+    let b = p.add(Block::notes(
+        "Back porch",
+        "steel-strings",
+        BAR,
+        vec![
+            Note::new(57, 0, PPQ),
+            Note::new(57, PPQ, PPQ),
+            Note::new(64, 0, PPQ),
+            Note::new(61, 0, PPQ),
+            Note::new(66, PPQ * 2, PPQ),
+            Note::new(64, PPQ * 3, PPQ),
+        ],
+    ));
+    let t = p.add_track(0, "Acoustic").unwrap();
+    let a = p.place(t, b, 0).unwrap();
+    let c = p.place(t, b, BAR).unwrap();
+    r.app.session = Session::from_project(p);
+    wait_for_ui(&mut r);
+    press(&mut r, "fit");
+    (r, b, a, c)
+}
+fn audition(r: &mut Rig, what: &str) -> Vec<[f32; 2]> {
+    let rev = r.app.session.rev;
+    r.app.silent_preview = None;
+    press(r, what);
+    let p = r.app.silent_preview.take().expect("preview");
+    assert_eq!(rev, r.app.session.rev);
+    crate::device::rehearse(&p, RATE, 384).unwrap()
+}
+#[test]
+fn one_placement_carries_a_different_touch_without_changing_its_sibling() {
+    let (mut r, b, a, c) = setup(980., 640.);
+    let original = r.app.session.p.blocks[&b].clone();
+    right(&mut r, &format!("clip-{c}"), None);
+    for name in [
+        "touch-cents",
+        "touch-tone",
+        "touch-attack",
+        "touch-damp",
+        "touch-reset",
+        "touch-apply",
+        "touch-cancel",
+        "touch-hear",
+        "touch-original",
+    ] {
+        let area = r.hit(name).unwrap();
+        assert!(
+            area.left() > 0. && area.right() < 980. && area.bottom() < 610.,
+            "{name}: {area:?}"
+        );
+    }
+    type_in(&mut r, "touch-tone", "6").unwrap();
+    type_in(&mut r, "touch-attack", "-3").unwrap();
+    type_in(&mut r, "touch-damp", "14").unwrap();
+    assert!(r.app.session.p.clip(c).unwrap().playing.empty());
+    shot(&mut r, "One repeat");
+    let before = audition(&mut r, "touch-original");
+    let after = audition(&mut r, "touch-hear");
+    assert!(before != after);
+    press(&mut r, "touch-apply");
+    let settings = r.app.session.p.clip(c).unwrap().playing;
+    assert_eq!(settings.attack_db, Some(-3));
+    assert_eq!(settings.damp_db_s, Some(14));
+    assert_eq!(settings.tone_db, Some(6));
+    assert_eq!(r.app.session.rev, 1);
+    assert!(r.app.session.p.clip(a).unwrap().playing.empty());
+    assert_eq!(r.app.session.p.blocks[&b], original);
+    r.hit(&format!("clip-touch-{c}")).unwrap();
+    assert!(r.hit(&format!("clip-touch-{a}")).is_err());
+    press(&mut r, "clip-touch");
+    type_in(&mut r, "touch-cents", "24").unwrap();
+    key(&mut r, Key::Escape, Modifiers::NONE);
+    wait_for_ui(&mut r);
+    assert!(r.hit("touch-apply").is_err());
+    assert_eq!(r.app.session.p.clip(c).unwrap().playing, settings);
+    press(&mut r, "clip-touch");
+    press(&mut r, "touch-reset");
+    assert!(audition(&mut r, "touch-hear") == before);
+    press(&mut r, "touch-apply");
+    assert!(r.app.session.p.clip(c).unwrap().playing.empty());
+    key(&mut r, Key::Z, Modifiers::COMMAND);
+    assert_eq!(r.app.session.p.clip(c).unwrap().playing, settings);
+}
+#[test]
+fn right_click_edits_a_shared_note_and_right_drag_keeps_erasing() {
+    let (mut r, b, a, _) = setup(1320., 810.);
+    r.double(&format!("clip-{a}")).unwrap();
+    wait_for_ui(&mut r);
+    press(&mut r, "pattern-touch");
+    type_in(&mut r, "touch-cents", "-7").unwrap();
+    press(&mut r, "touch-apply");
+    let count = r.app.session.p.blocks[&b].notes_ref().len();
+    right(&mut r, "note-1", None);
+    assert_eq!(r.app.session.p.blocks[&b].notes_ref().len(), count);
+    type_in(&mut r, "touch-attack", "5").unwrap();
+    type_in(&mut r, "touch-damp", "18").unwrap();
+    shot(&mut r, "One string");
+    let before = audition(&mut r, "touch-original");
+    let after = audition(&mut r, "touch-hear");
+    assert!(before != after);
+    press(&mut r, "touch-apply");
+    let saved = r.app.session.p.blocks[&b].clone();
+    assert_eq!(r.app.session.p.uses(b), 2);
+    let Kind::Notes { playing, notes, .. } = &saved.kind else {
+        unreachable!()
+    };
+    assert_eq!(playing.cents, Some(-7));
+    assert_eq!(notes[1].playing.attack_db, Some(5));
+    assert_eq!(notes[1].playing.cents, None);
+    assert_eq!(notes[1].playing.damp_db_s, Some(18));
+    assert!(notes[0].playing.empty());
+    r.hit("note-touch-1").unwrap();
+    press(&mut r, "note-touch");
+    press(&mut r, "touch-inherit-attack");
+    press(&mut r, "touch-apply");
+    let changed = &r.app.session.p.blocks[&b].notes_ref()[1].playing;
+    assert_eq!((changed.attack_db, changed.damp_db_s), (None, Some(18)));
+    key(&mut r, Key::Z, Modifiers::COMMAND);
+    wait_for_ui(&mut r);
+    right(&mut r, "note-0", Some("note-1"));
+    assert!(r.hit("touch-apply").is_err());
+    assert_eq!(r.app.session.p.blocks[&b].notes_ref().len(), count - 2);
+    key(&mut r, Key::Z, Modifiers::COMMAND);
+    assert_eq!(r.app.session.p.blocks[&b], saved);
+}
+#[test]
+fn drum_tuning_and_one_hit_are_edited_separately_and_audition_uses_the_kit() {
+    let mut r = Rig::new(1280., 810.);
+    wait_for_ui(&mut r);
+    press(&mut r, "blank-beat");
+    for pad in [
+        "step-0-0",
+        "step-0-8",
+        "step-2-4",
+        "step-2-12",
+        "step-4-0",
+        "step-4-2",
+        "step-4-4",
+        "step-4-6",
+    ] {
+        press(&mut r, pad);
+    }
+    let group = r.app.focus;
+    let kit = |r: &Rig| crate::beats::Grid::read(&r.app.session.p, group).unwrap();
+    let b = kit(&r).rows[0].as_ref().unwrap().block;
+    let a = audition(&mut r, "beat-sound-0");
+    right(&mut r, "beat-sound-0", None);
+    type_in(&mut r, "touch-cents", "-120").unwrap();
+    type_in(&mut r, "touch-damp", "30").unwrap();
+    press(&mut r, "touch-apply");
+    assert!(a != audition(&mut r, "beat-sound-0"));
+    right(&mut r, "step-0-8", None);
+    type_in(&mut r, "touch-attack", "4").unwrap();
+    shot(&mut r, "Individual drum hit");
+    press(&mut r, "touch-apply");
+    assert_eq!(kit(&r).hits(), 8);
+    let Kind::Notes { playing, .. } = &r.app.session.p.blocks[&b].kind else {
+        unreachable!()
+    };
+    assert_eq!(playing.cents, Some(-120));
+    assert_eq!(playing.damp_db_s, Some(30));
+    assert!(kit(&r).note(0, 0).unwrap().playing.empty());
+    assert_eq!(kit(&r).note(0, 8).unwrap().playing.attack_db, Some(4));
+    type_in(&mut r, "beat-velocity", "60").unwrap();
+    assert_eq!(kit(&r).note(0, 8).unwrap().playing.attack_db, Some(4));
+    right(&mut r, "step-4-0", Some("step-4-6"));
+    assert_eq!(kit(&r).hits(), 4);
+}
+
+#[test]
+fn typed_zero_masks_one_inherited_field_and_apply_is_keyboard_accessible() {
+    let (mut r, b, a, _) = setup(980., 640.);
+    r.double(&format!("clip-{a}")).unwrap();
+    wait_for_ui(&mut r);
+    press(&mut r, "pattern-touch");
+    type_in(&mut r, "touch-tone", "8").unwrap();
+    type_in(&mut r, "touch-damp", "5").unwrap();
+    press(&mut r, "touch-apply");
+    right(&mut r, "note-0", None);
+    type_in(&mut r, "touch-tone", "0").unwrap();
+    for _ in 0..35 {
+        if r.hit("touch-focus").is_ok() {
+            break;
+        }
+        key(&mut r, Key::Tab, Modifiers::NONE);
+        r.frame(vec![]);
+    }
+    r.hit("touch-focus").unwrap();
+    key(&mut r, Key::Enter, Modifiers::NONE);
+    wait_for_ui(&mut r);
+    assert!(r.hit("touch-apply").is_err());
+    let Kind::Notes { playing, notes, .. } = &r.app.session.p.blocks[&b].kind else {
+        unreachable!()
+    };
+    assert_eq!(notes[0].playing.tone_db, Some(0));
+    assert_eq!(notes[0].playing.over(*playing).damp_db_s, Some(5));
+    assert_eq!(notes[1].playing.over(*playing).tone_db, Some(8));
+    shot(&mut r, "Inherited tone");
+    for k in ["pattern-touch", "note-touch"] {
+        let b = r.hit(k).unwrap();
+        assert!(b.right() <= 980. && b.bottom() < 610., "{k} {b:?}");
+    }
+}

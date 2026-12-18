@@ -235,6 +235,44 @@ pub(crate) fn reopened_song(path: &std::path::Path) {
 }
 
 #[test]
+fn opening_performance_in_create_keeps_the_draft_in_that_window() {
+    let (mut r, q) = windows();
+    menu(&mut r, "Create", "pattern");
+    let block = r.app.focus;
+    let previous = r.app.session.rev;
+    menu(&mut r, "Window", "panel-float");
+    q.borrow_mut().name = "Create".into();
+    click_in(&mut r, &q, "pattern-touch");
+    r.frame(vec![]);
+    assert!(r.app.performance.is_some());
+    click_in(&mut r, &q, "touch-set-tone");
+    click_in(&mut r, &q, "touch-apply");
+    assert!(r.app.performance.is_none());
+    assert_eq!(r.app.session.rev, previous + 1);
+    let Kind::Notes { playing, .. } = &r.app.session.p.blocks[&block].kind else {
+        unreachable!()
+    };
+    assert_eq!(playing.tone_db, Some(0));
+    click_in(&mut r, &q, "undo-Create");
+    let Kind::Notes { playing, .. } = &r.app.session.p.blocks[&block].kind else {
+        unreachable!()
+    };
+    assert!(playing.empty());
+    click_in(&mut r, &q, "pattern-touch");
+    click_in(&mut r, &q, "touch-set-cents");
+    let rev = r.app.session.rev;
+    q.borrow_mut().close = true;
+    r.frame(vec![]);
+    r.frame(vec![]);
+    assert_eq!(rev, r.app.session.rev);
+    assert!(r.app.performance.is_none());
+    assert!(r.hit("window-Create").is_err());
+    menu(&mut r, "Window", "panel-create");
+    assert_eq!(r.app.page, Page::Create);
+    r.hit("pattern-touch").unwrap();
+}
+
+#[test]
 fn float_from_window_menu_drag_header_home_and_reset_the_workspace() {
     let (mut r, q) = windows();
     menu(&mut r, "Create", "panel-create");

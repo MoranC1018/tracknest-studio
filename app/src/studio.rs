@@ -79,6 +79,8 @@ mod guide;
 pub(crate) mod panel_tests;
 #[path = "panels.rs"]
 mod panels;
+#[path = "playing_ui.rs"]
+mod playing_ui;
 #[path = "punch_ui.rs"]
 mod punch_ui;
 #[path = "range_panel.rs"]
@@ -170,6 +172,7 @@ enum Stroke {
 }
 struct Gesture {
     mode: Stroke,
+    erase_origin: Option<Pos2>,
     block: Block,
     old: Option<(u8, u64)>,
 }
@@ -361,6 +364,7 @@ pub struct Studio {
     equipment: Option<equipment_ui::Picker>,
     finder: Option<find::Finder>,
     guide: Option<guide::GuideState>,
+    performance: Option<playing_ui::Draft>,
     focus_tempo: bool,
     header_mark: Option<(u32, egui::TextureHandle)>,
     pub page: Page,
@@ -442,6 +446,7 @@ impl Studio {
             header_mark: None,
             finder: None,
             guide: None,
+            performance: None,
             focus_tempo: false,
             page: Page::Arrange,
             session: Session::new(),
@@ -1874,3 +1879,6 @@ mod correction_controls;
 #[cfg(test)]
 #[path = "noise_control_tests.rs"]
 mod noise_controls;
+#[cfg(test)]
+#[path = "playing_controls.rs"]
+mod playing_controls;

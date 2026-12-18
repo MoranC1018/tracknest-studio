@@ -818,6 +818,7 @@ impl Studio {
                     c.offset = 0;
                     c.span = None
                 }
+                if !audio {self.performance_button(ui,playing_ui::Target::Clip(id),!c.playing.empty());}
             }
             if self.focus != 0
                 && self.focus != c.block
@@ -1139,10 +1140,16 @@ impl Studio {
                     ""
                 };
                 let caption = format!("{status}{}{linked}", block.name);
+                let marked = !c.playing.empty();
+                if marked {
+                    let center = visible.left_top() + vec2(8., 13.);
+                    art.circle_filled(center, 3.4, LILAC);
+                    hits.push((format!("clip-touch-{}", c.id), visible));
+                }
                 one_line(
                     &art,
-                    visible.min + vec2(7., 6.),
-                    visible.width() - 12.,
+                    visible.min + vec2(if marked { 16. } else { 7. }, 6.),
+                    visible.width() - if marked { 21. } else { 12. },
                     caption,
                     13.,
                     col,
@@ -1298,7 +1305,7 @@ impl Studio {
                 if let Some(c) = self.session.p.clip(id) {
                     let b = &self.session.p.blocks[&c.block];
                     let note = if c.mute { "Muted clip  /  " } else { "" };
-                    response.clone().on_hover_text(format!("{note}{}  /  {}\nDouble-click to edit. Shift-click to add to the selection.",b.name,usage_label(use_counts.get(&c.block).copied().unwrap_or(0))));
+                    response.clone().on_hover_text(format!("{note}{}  /  {}\nDouble-click to edit. Shift-click to add to the selection.{}",b.name,usage_label(use_counts.get(&c.block).copied().unwrap_or(0)),playing_ui::clip_description(b,c)));
                 }
             }
         }
@@ -1366,6 +1373,19 @@ impl Studio {
                     if ui.input(|i| i.pointer.primary_released()) {
                         self.put(drag, lane.id, at);
                         self.drag = None
+                    }
+                }
+            } else if response.secondary_clicked()
+                && ui.is_enabled()
+                && !self.view.volume
+                && !self.recording()
+            {
+                if let Some((id, _, _)) = clip_at(pos) {
+                    if self.session.p.clip(id).is_some_and(|c| {
+                        matches!(self.session.p.blocks[&c.block].kind, Kind::Notes { .. })
+                    }) {
+                        self.select_clip(id, false);
+                        self.open_performance(ui, playing_ui::Target::Clip(id));
                     }
                 }
             } else if response.clicked() || response.double_clicked() {

@@ -347,6 +347,9 @@ impl Studio {
         let ppp = ctx.pixels_per_point();
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if self.performance_here(ctx) {
+                self.cancel_performance();
+            }
             self.workspace.close(page);
             if !self.warning {
                 self.tell(format!("{} closed. Use Window to reopen it.", page.label()));
@@ -405,9 +408,19 @@ impl Studio {
                     .inner_margin(Margin::symmetric(10, 4)),
             )
             .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| self.panel_header(ui, page, enabled))
+                ui.horizontal_centered(|ui| {
+                    if self.performance.is_some() {
+                        hint(
+                            ui,
+                            "Finish the performance edit to return to the workspace.",
+                        );
+                    } else {
+                        self.panel_header(ui, page, enabled);
+                    }
+                })
             });
-        if self.workspace.out(page) && enabled && self.page == page {
+        let editing = self.performance_here(ctx);
+        if self.workspace.out(page) && (enabled || editing) && self.page == page {
             egui::TopBottomPanel::top(egui::Id::new((id, "transport")))
                 .exact_height(39.)
                 .frame(
@@ -416,6 +429,9 @@ impl Studio {
                         .inner_margin(Margin::symmetric(12, 2)),
                 )
                 .show(ctx, |ui| {
+                    if !enabled {
+                        ui.disable();
+                    }
                     ui.horizontal_centered(|ui| self.transport_bar(ui))
                 });
             egui::TopBottomPanel::bottom(egui::Id::new((id, "feedback")))
@@ -438,13 +454,18 @@ impl Studio {
                         });
                     });
                 });
-            if !self.recording() && self.workspace_enabled() {
-                self.draw_panel(ctx, true);
+            if !self.recording() && (self.workspace_enabled() || editing) {
+                self.draw_panel(ctx, enabled);
+                self.performance_panel(ctx);
             }
         } else {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
-                    ui.label("Continue in the main Tracknest window.");
+                    ui.label(if self.performance.is_some() {
+                        "Finish the performance edit in the other window."
+                    } else {
+                        "Continue in the main Tracknest window."
+                    });
                 });
             });
         }
@@ -468,6 +489,7 @@ impl Studio {
             || self.comp.is_some()
             || (!monitor_was_open && self.listen.open))
             && focused
+            && !self.performance_here(ctx)
             && allowed
         {
             activate(ctx, ViewportId::ROOT);
