@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows can group Tracknest projects across build folders. Floating tools stay in the project’s **Window** menu without separate taskbar buttons. Existing projects and Windows settings are unchanged.
+
 - Play **Paired Strings** in Create for a bright double-strung part. Velocity changes the strength and colour of the pick. This instrument uses project format 20.
 
 - Use **Mixer > Stereo chorus** or open **Chorus** on a track or bus to blend a moving double into one channel. Adjust rate, depth and mix, then bypass to compare. Custom settings need project format 19.

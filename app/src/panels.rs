@@ -518,6 +518,9 @@ impl Studio {
             let id = self.workspace.id(page);
             let first = !self.workspace.launched.contains(&page);
             let mut builder = ViewportBuilder::default()
+                // The project owns one taskbar button. Window and the tabs
+                // still focus detached panels, including a minimised panel.
+                .with_taskbar(false)
                 .with_title(format!(
                     "{}  |  {}  |  Tracknest",
                     page.label(),

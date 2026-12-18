@@ -10,6 +10,8 @@ This Windows x64 development build needs hands-on review. **Build.json** records
 
 ## Windows panel lifetime
 
+Check the taskbar with two current portable builds launched from different folders. Use separate synthetic projects. With Windows grouping enabled, expect a single Tracknest group with both project titles. Keep the system preference unchanged. Float Mixer and Create, minimise a panel, then select it in **Window**. Check that the panel returns and no extra taskbar button appears. Close one project and check the other remains editable. Record a visible taskbar result separately from the Windows process identity and child viewport tests. Older builds without the shared identity may still have separate buttons.
+
 1. Launch the tested executable with a disposable copy of **Side Street**. Right-click **Mixer** to list the attached displays. Dismiss the menu, close the clean main window and check that the process exits. A black window or an exit callback alone fails this test.
 2. Repeat with a floating **Mixer**, then with **Arrange**, **Create** and **Mixer** on separate displays when available. Drag a tab away to float it and drag the header onto the tabs to dock it. Verify the headphone status matches across windows. Edit **Answer** in **Create**, undo from **Mixer**, then check the main title and the note count. Run transport with Monitor muted.
 3. Close a child, then reopen it from **Window**. Save a layout, reset it, restore it and check focus and position. Remove a display and reopen the layout. Each panel needs a reachable title bar or a docked tab. Record simulated and real display changes separately.

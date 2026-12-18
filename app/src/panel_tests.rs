@@ -19,6 +19,12 @@ fn windows() -> (Rig, Rc<RefCell<Window>>) {
     let staged = input.clone();
     Context::set_immediate_viewport_renderer(move |ctx, mut child| {
         let mut viewports = ctx.input(|i| i.raw.viewports.clone());
+        assert_eq!(child.ids.parent, ViewportId::ROOT);
+        assert_eq!(
+            child.builder.taskbar,
+            Some(false),
+            "panel has a project button"
+        );
         let id = child.ids.this;
         let mut q = staged.borrow_mut();
         let target = child

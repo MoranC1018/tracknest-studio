@@ -12,7 +12,29 @@ use std::{
 };
 use tracknest::brand;
 use tracknest::{check, studio};
+#[cfg(windows)]
+fn configure_taskbar() {
+    // The Shell otherwise infers identity from the executable path. Keep
+    // portable copies and updates in one group without claiming a file type.
+    if let Err(error) = winsafe::SetCurrentProcessExplicitAppUserModelID("Tracknest.Studio.Desktop")
+    {
+        eprintln!("Windows could not group Tracknest windows ({error}).");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_reports_the_same_project_identity_in_every_build_folder() {
+    configure_taskbar();
+    assert_eq!(
+        winsafe::GetCurrentProcessExplicitAppUserModelID().as_deref(),
+        Ok("Tracknest.Studio.Desktop")
+    );
+}
+
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    configure_taskbar();
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
     let paced = first.as_deref() == Some(OsStr::new("--verify-playback"));
