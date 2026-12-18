@@ -19,11 +19,15 @@ pub const SOUNDS: [Sound; 9] = [
     Sound("frame-drum", 64),
 ];
 // An alternate occupies its existing row and uses the same MIDI kit key.
-const ALTERNATES: [(usize, Sound); 4] = [
+const ALTERNATES: [(usize, Sound); 8] = [
     (1, Sound("punch-kick", SOUNDS[1].1)),
     (2, Sound("wire-snare", SOUNDS[2].1)),
     (3, Sound("air-clap", SOUNDS[3].1)),
     (4, Sound("pedal-hat", SOUNDS[4].1)),
+    (2, Sound("live-snare", SOUNDS[2].1)),
+    (4, Sound("loose-hat", SOUNDS[4].1)),
+    (1, Sound("stage-kick", SOUNDS[1].1)),
+    (7, Sound("rim-click", SOUNDS[7].1)),
 ];
 #[derive(Clone, Copy, Debug)]
 pub struct Sound(pub &'static str, pub u8);
@@ -42,16 +46,18 @@ impl Sound {
     pub fn index(id: &str) -> Result<usize> {
         Self::lookup(id).map(|(i, _)| i)
     }
+    /// Other sounds assigned to this lane, preserving the MIDI drum key.
+    pub fn alternates(self) -> impl Iterator<Item = Self> {
+        let row = Self::index(self.0).ok();
+        SOUNDS
+            .into_iter()
+            .enumerate()
+            .chain(ALTERNATES)
+            .filter_map(move |(i, s)| (Some(i) == row && s.0 != self.0).then_some(s))
+    }
+
     pub fn alternate(self) -> Option<Self> {
-        ALTERNATES.into_iter().find_map(|(i, alt)| {
-            if SOUNDS[i].0 == self.0 {
-                Some(alt)
-            } else if alt.0 == self.0 {
-                Some(SOUNDS[i])
-            } else {
-                None
-            }
-        })
+        self.alternates().next()
     }
 }
 
@@ -233,8 +239,8 @@ impl Grid {
         let index = Sound::index(from)?;
         let current = self.sound(index);
         let Some(next) = current
-            .alternate()
-            .filter(|s| s.0 == to && current.0 == from)
+            .alternates()
+            .find(|s| s.0 == to && current.0 == from)
         else {
             return Err("Select the current drum and its alternate sound.".into());
         };

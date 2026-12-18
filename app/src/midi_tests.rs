@@ -187,6 +187,10 @@ fn alternate_drum_sounds_use_their_row_keys_in_kit_mode_only() {
         ("room-snare", "wire-snare"),
         ("deep-kick", "punch-kick"),
         ("metal-hat", "pedal-hat"),
+        ("pedal-hat", "loose-hat"),
+        ("wire-snare", "live-snare"),
+        ("punch-kick", "stage-kick"),
+        ("brush-snare", "rim-click"),
     ] {
         s.apply(Command::Beat(Edit::Replace {
             group,

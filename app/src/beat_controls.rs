@@ -75,6 +75,10 @@ fn drum_sounds_menu_changes_the_selected_row_and_keeps_grid_edits_live() {
             (2, "wire-snare", 14),
             (3, "air-clap", 4),
             (4, "pedal-hat", 2),
+            (4, "loose-hat", 1),
+            (2, "live-snare", 9),
+            (1, "stage-kick", 11),
+            (7, "rim-click", 0),
         ] {
             let old = kit(&r).sound(row);
             let rev = r.app.session.rev;
@@ -82,10 +86,10 @@ fn drum_sounds_menu_changes_the_selected_row_and_keeps_grid_edits_live() {
             let top = r.hit("beat-sounds").unwrap();
             assert!(top.right() < w && top.bottom() < spot(&r, 0, 0).y);
             press(&mut r, "beat-sounds");
-            if row == 1 && w > 1200. {
+            if name == "punch-kick" && w > 1200. {
                 shot(&mut r, "Drum sounds");
             }
-            let target = format!("beat-swap-{row}");
+            let target = format!("beat-swap-{row}-{name}");
             let option = r.hit(&target).unwrap();
             assert!(option.right() < w && option.bottom() < h - 30.);
             press(&mut r, &target);

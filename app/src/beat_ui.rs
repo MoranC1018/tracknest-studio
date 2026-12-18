@@ -323,25 +323,25 @@ impl Studio {
                 egui::Grid::new("voices").spacing([12., 4.]).show(ui, |ui| {
                     for (i, color) in COLORS.iter().enumerate() {
                         let sound = g.sound(i);
-                        let Some(next) = sound.alternate() else {
-                            continue;
-                        };
-                        ui.colored_label(*color, sound.name());
-                        let b = ui.button(format!("Use {}", next.name()));
-                        self.mark(format!("beat-swap-{i}"), b.rect);
-                        if b.on_hover_text("Keep the timing, tuning and accents on this row. Click the drum name in the grid to listen.").clicked() {
-                            let edit = Edit::Replace {
-                                group,
-                                from: sound.0.into(),
-                                to: next.0.into(),
-                            };
-                            if self.apply(Command::Beat(edit)).is_some() {
-                                self.beat.at.0 = i;
-                                self.tell("Click a drum name in the grid to hear the current sound.");
+                        for (n, next) in sound.alternates().enumerate() {
+                            ui.colored_label(*color, if n == 0 { sound.name() } else { "" });
+                            let b = ui.button(format!("Use {}", next.name()));
+                            self.mark(format!("beat-swap-{i}-{}", next.0), b.rect);
+                            let help = "Keep the timing, tuning and accents on this row. Click the drum name in the grid to listen.";
+                            if b.on_hover_text(help).clicked() {
+                                let edit = Edit::Replace {
+                                    group,
+                                    from: sound.0.into(),
+                                    to: next.0.into(),
+                                };
+                                if self.apply(Command::Beat(edit)).is_some() {
+                                    self.beat.at.0 = i;
+                                    self.tell("Click a drum name in the grid to hear the current sound.");
+                                }
+                                ui.close_menu();
                             }
-                            ui.close_menu();
+                            ui.end_row();
                         }
-                        ui.end_row();
                     }
                 });
                 ui.separator();
