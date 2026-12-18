@@ -400,6 +400,7 @@ pub struct Studio {
     waiting_save: Option<(PathBuf, SavePurpose)>,
     autosave_at: Instant,
     auto_revision: Option<u64>,
+    cue: device::cue::Cache,
     device: Option<Device>,
     held_take: Option<HeldTake>,
     discard_pending: bool,
@@ -475,6 +476,7 @@ impl Studio {
             waiting_save: None,
             autosave_at: Instant::now(),
             auto_revision: None,
+            cue: Default::default(),
             device: None,
             workspace: panels::Workspace::default(),
             listen: Listening::default(),
@@ -1039,6 +1041,7 @@ impl Studio {
         if self.silent && marked.is_none() {
             return;
         }
+        let cue = std::mem::take(&mut self.cue);
         let score = match self.monitor_score() {
             Ok(score) => score,
             Err(e) => return self.warn(e),
@@ -1063,9 +1066,14 @@ impl Studio {
                     from = from.min(*frame);
                 }
             }
+            let parked = if self.scope() == 0 {
+                cue.take(&self.session, from)
+            } else {
+                None
+            };
             self.listen
                 .path()
-                .play_from_frame(&score, from, self.view.cycle.repeat)
+                .play_from_frame(&score, from, self.view.cycle.repeat, parked)
         };
         self.reset_at = cursor;
         self.start_audio(result, Transport::Song);

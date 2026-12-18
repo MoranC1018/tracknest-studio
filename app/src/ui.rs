@@ -841,6 +841,7 @@ impl Studio {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
         if self.comp.is_some() {
+            self.cue = Default::default();
             self.comp_editor(ctx);
             if ctx.input(|i| !i.pointer.any_down()) {
                 self.session.end_gesture();
@@ -998,6 +999,20 @@ impl Studio {
             self.edge = None;
             self.drag = None;
             self.grid.gesture = None
+        }
+        if self.silent
+            || self.active()
+            || self.busy()
+            || self.view.cursor == 0
+            || self.scope() != 0
+            || (self.view.cycle.repeat && self.view.cycle.span.is_some())
+        {
+            self.cue = Default::default();
+        } else if !down {
+            let frame = self.session.p.frame(self.view.at + self.view.cursor);
+            if let Some(wait) = self.cue.idle(&self.session, frame, Instant::now()) {
+                ctx.request_repaint_after(wait);
+            }
         }
         if self.active() || self.working() {
             ctx.request_repaint_after(Duration::from_millis(24))

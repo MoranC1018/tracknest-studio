@@ -51,6 +51,11 @@ pub enum Change {
 }
 #[path = "cable.rs"]
 pub(crate) mod cable;
+#[path = "cue.rs"]
+pub(crate) mod cue;
+#[cfg(test)]
+#[path = "cue_tests.rs"]
+mod cue_tests;
 #[path = "health.rs"]
 mod health;
 #[path = "monitor.rs"]
@@ -528,7 +533,10 @@ impl Window {
         w.excerpt = Some((span, tail));
         Ok(w)
     }
-    fn adapter(self, p: &Project, hz: u32, pipe: &Pipe) -> Result<Option<Adapter>> {
+    fn preroll(self, p: &Project, stop: &AtomicBool) -> Result<Option<Renderer>> {
+        if stop.load(Acquire) {
+            return Ok(None);
+        }
         let (mut r, start) = if let Some((span, tail)) = self.excerpt {
             (Renderer::excerpt(p, span, tail)?, span.start)
         } else if let Some(plan) = self.passage {
@@ -558,11 +566,28 @@ impl Window {
         // Seeking late into an isolated phrase can skip genuinely empty pre-roll.
         r.cursor = r.cursor.min(start);
         while r.cursor < start.min(r.end) {
-            if pipe.stop.load(Acquire) {
+            if stop.load(Acquire) {
                 return Ok(None);
             }
             r.seek_forward(start.min(r.cursor + 1024))?;
         }
+        Ok(Some(r))
+    }
+    fn adapter(self, p: &Project, hz: u32, pipe: &Pipe) -> Result<Option<Adapter>> {
+        self.with_cue(p, hz, pipe, None)
+    }
+    fn with_cue(
+        self,
+        p: &Project,
+        hz: u32,
+        pipe: &Pipe,
+        cue: Option<cue::Ticket>,
+    ) -> Result<Option<Adapter>> {
+        let ready = match cue.filter(|job| job.matches(self)) {
+            Some(job) => job.receive(&pipe.stop)?,
+            None => self.preroll(p, &pipe.stop)?,
+        };
+        let Some(r) = ready else { return Ok(None) };
         let mut source = match self.duration {
             Some(length) => Adapter::new(r, hz, self.lead, length)?,
             None => Adapter::song(r, hz)?,
@@ -618,8 +643,14 @@ pub fn rehearse_punch(
     drain(source, hz, buffer, count, false)
 }
 
-fn produce(p: Project, hz: u32, window: Window, pipe: &Pipe) -> Result<()> {
-    let Some(mut source) = window.adapter(&p, hz, pipe)? else {
+fn produce(
+    p: Project,
+    hz: u32,
+    window: Window,
+    pipe: &Pipe,
+    cue: Option<cue::Ticket>,
+) -> Result<()> {
+    let Some(mut source) = window.with_cue(&p, hz, pipe, cue)? else {
         return Ok(());
     };
     let mut snapshot = 0;
@@ -715,14 +746,22 @@ impl Drop for Device {
 }
 /// Every playback action in a window uses the same checked output.
 pub(crate) struct OutputPath<'a> {
+    cue: Option<cue::Ticket>,
     settings: Monitor,
     output: Option<&'a ports::Chosen>,
 }
 impl OutputPath<'_> {
     pub fn play(self, p: &Project, at: u64) -> Result<Device> {
-        self.play_from_frame(p, p.frame(at), false)
+        self.play_from_frame(p, p.frame(at), false, None)
     }
-    pub(crate) fn play_from_frame(self, p: &Project, start: u64, repeat: bool) -> Result<Device> {
+    pub(crate) fn play_from_frame(
+        mut self,
+        p: &Project,
+        start: u64,
+        repeat: bool,
+        cue: Option<cue::Ticket>,
+    ) -> Result<Device> {
+        self.cue = cue;
         if p.tracks.iter().all(|t| t.clips.is_empty()) {
             return Err("Drop a block on the timeline before playing".into());
         }
@@ -755,6 +794,7 @@ impl OutputPath<'_> {
 impl Monitor {
     pub(crate) fn on(self, output: Option<&ports::Chosen>) -> OutputPath<'_> {
         OutputPath {
+            cue: None,
             settings: self,
             output,
         }
@@ -938,7 +978,7 @@ impl Device {
         thread::Builder::new()
             .name("Tracknest render".into())
             .spawn(move || {
-                if let Err(e) = produce(score, hz, window, &pipe) {
+                if let Err(e) = produce(score, hz, window, &pipe, path.cue) {
                     if let Ok(mut m) = pipe.error.lock() {
                         *m = Some(e)
                     }

@@ -160,7 +160,7 @@ pub(crate) fn run(p: &Project, cancel: &AtomicBool) -> Result<Summary> {
         let worker = thread::Builder::new()
             .name("Tracknest silent render".into())
             .spawn_scoped(scope, move || {
-                produce(score, RATE, Window::new(0, 0, None), sink)
+                produce(score, RATE, Window::new(0, 0, None), sink, None)
             })
             .map_err(err)?;
         // Stop before joining on cancellation, panic or a consumer error,
