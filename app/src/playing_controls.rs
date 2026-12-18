@@ -128,6 +128,9 @@ fn grid_audition_respects_overrides_on_the_nested_drum_clip() {
         );
         type_in(&mut r, "touch-attack", "6").unwrap();
         assert!(original != audition(&mut r, "touch-hear"));
+        if key == "step-0-0" {
+            shot(&mut r, "Nested kick");
+        }
         press(&mut r, "touch-cancel");
     }
 }

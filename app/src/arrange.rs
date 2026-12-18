@@ -1305,7 +1305,12 @@ impl Studio {
                 if let Some(c) = self.session.p.clip(id) {
                     let b = &self.session.p.blocks[&c.block];
                     let note = if c.mute { "Muted clip  /  " } else { "" };
-                    response.clone().on_hover_text(format!("{note}{}  /  {}\nDouble-click to edit. Shift-click to add to the selection.{}",b.name,usage_label(use_counts.get(&c.block).copied().unwrap_or(0)),playing_ui::clip_description(b,c)));
+                    let uses = usage_label(use_counts.get(&c.block).copied().unwrap_or(0));
+                    let performance = playing_ui::clip_description(b, c);
+                    response.clone().on_hover_text(format!(
+                        "{note}{}  /  {uses}\nDouble-click to edit. Shift-click to add to the selection.{performance}",
+                        b.name
+                    ));
                 }
             }
         }
