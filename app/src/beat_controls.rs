@@ -73,6 +73,7 @@ fn drum_sounds_menu_changes_the_selected_row_and_keeps_grid_edits_live() {
         for (row, name, step) in [
             (1, "punch-kick", 6),
             (2, "wire-snare", 14),
+            (3, "air-clap", 4),
             (4, "pedal-hat", 2),
         ] {
             let old = kit(&r).sound(row);

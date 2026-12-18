@@ -301,11 +301,11 @@ impl Event {
                 if frame == self.off {
                     v.release()
                 }
-                let x = v.next_sample();
+                let x = v.next_frame();
                 if v.finished() {
                     self.until = frame + 1
                 }
-                [x, x]
+                x
             }
             Sound::Sample(v) => v.frame(age, self.off - self.start)?,
             Sound::Classic(v) => [v.sample(age as usize); 2],
@@ -447,6 +447,12 @@ impl Renderer {
         if tail > 0 {
             for e in &mut r.events {
                 match &e.sound {
+                    Sound::Synth(_) if e.until == e.off && span.end <= e.off => {
+                        // The next note is outside this export. Let the last
+                        // included voice release even at an exact legato join.
+                        e.off = span.end;
+                        e.until = span.end + tail;
+                    }
                     Sound::Synth(_) | Sound::Sample(_) => e.off = e.off.min(span.end),
                     Sound::Classic(_) | Sound::Elastic(_) | Sound::Audio { .. } => {
                         e.until = e.until.min(span.end)
@@ -769,7 +775,10 @@ impl Plan<'_> {
                 Kind::Audio {
                     source, channels, ..
                 } => channels.output_mono(p.media[source].channels),
-                Kind::Notes { preset, .. } => p.sampled.get(preset).is_none_or(|map| map.mono(p)),
+                Kind::Notes { preset: id, .. } => p.sampled.get(id).map_or_else(
+                    || !preset(id).is_some_and(|s| s.stereo()),
+                    |map| map.mono(p),
+                ),
                 Kind::Group { .. } => false,
             };
         let mono_pan = mono.then_some((c.pan, f32::NAN, [0.; 2]));
@@ -862,6 +871,7 @@ impl Plan<'_> {
                 let instrument = preset(id);
                 let sampled = p.sampled.get(id);
                 let timing = crate::instrument::offsets(notes, *strum_ms);
+                let first_note = self.events.len();
                 for n in notes {
                     let on = n.at.max(c.offset);
                     let off = (n.at + n.len).min(c.offset + length);
@@ -941,9 +951,35 @@ impl Plan<'_> {
                         env: env.clone(),
                     })
                 }
+                if instrument.is_some_and(|s| s.legato()) {
+                    join_solo_notes(&mut self.events[first_note..]);
+                }
             }
         }
         Ok(())
+    }
+}
+
+/// Only a single held line may glide. Work from played frame times within
+/// this placement, independent of drawing order, duplicate IDs and tempo.
+fn join_solo_notes(events: &mut [Event]) {
+    events.sort_by_key(|e| e.start);
+    let mut earlier_end = 0;
+    for i in 1..events.len() {
+        let (before, after) = events.split_at_mut(i);
+        let a = &mut before[i - 1];
+        let (b, rest) = after.split_first_mut().unwrap();
+        let solo = earlier_end <= a.start
+            && a.off == b.start
+            && rest.first().is_none_or(|c| b.off <= c.start);
+        earlier_end = earlier_end.max(a.off);
+        if solo {
+            if let (Sound::Synth(previous), Sound::Synth(next)) = (&a.sound, &mut b.sound) {
+                if next.join(previous, a.off - a.start, b.off - b.start) {
+                    a.until = a.off;
+                }
+            }
+        }
     }
 }
 

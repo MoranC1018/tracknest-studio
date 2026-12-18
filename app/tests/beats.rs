@@ -127,6 +127,22 @@ fn a_new_drum_keeps_the_performance_in_linked_repeats_and_leaves_the_fill_alone(
 }
 
 #[test]
+fn swelling_claps_keep_the_groove_and_can_return_to_dry() {
+    let mut s = Session::new();
+    let g = start(&mut s);
+    s.apply(stroke(
+        g,
+        vec![hit("hand-clap", 3, 106), hit("hand-clap", 7, 78)],
+    ))
+    .unwrap();
+    let dry = notes(&s.p, g, "hand-clap").to_vec();
+    s.apply(swap(g, "hand-clap", "air-clap")).unwrap();
+    assert_eq!(notes(&s.p, g, "air-clap"), dry);
+    assert!(s.undo());
+    assert_eq!(notes(&s.p, g, "hand-clap"), dry);
+}
+
+#[test]
 fn alternate_slots_allow_fresh_paint_and_reject_stale_edits() {
     let mut s = Session::new();
     let g = start(&mut s);

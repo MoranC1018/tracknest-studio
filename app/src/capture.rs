@@ -374,7 +374,12 @@ fn transcribe(
 }
 pub fn audition_block(id: &str) -> Result<Block> {
     let preset = looproom_instruments::preset(id).ok_or("Unknown sound")?;
-    let notes: Vec<Note> = looproom_instruments::audition(preset.family)
+    let phrase = if preset.legato() {
+        &[(0., 1., 62), (1., 1.5, 69), (2.5, 0.5, 67), (3., 0.65, 65)][..]
+    } else {
+        looproom_instruments::audition(preset.family)
+    };
+    let notes: Vec<Note> = phrase
         .iter()
         .map(|&(at, len, k)| {
             Note::new(

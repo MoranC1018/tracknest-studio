@@ -82,13 +82,20 @@ fn press(r: &mut Rig, name: &str, change: bool) -> Result<()> {
 }
 pub(crate) fn pick_sound(r: &mut Rig, sound: &str) -> Result<()> {
     press(r, "instrument-picker", false)?;
-    for _ in 0..9 {
+    // Allow for family headings and embedded instruments above the bank.
+    let rows = looproom_instruments::PRESETS.len() + r.app.session.p.sampled.len();
+    let mut previous = None;
+    for _ in 0..=rows {
         let bounds = r.hit("instrument-list")?;
         let target = r.hit(&format!("sound-{sound}"))?.center();
         if bounds.shrink(3.).contains(target) {
             r.click(target);
             return settle(r);
         }
+        if previous == Some(target.y) {
+            break;
+        }
+        previous = Some(target.y);
         r.wheel(
             bounds.center(),
             if target.y > bounds.center().y {

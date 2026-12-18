@@ -1,0 +1,268 @@
+//! Synthesized stereo voices. Build each set of modes at note-on. No samples,
+//! tables of phrases or allocations on the per-frame path.
+use super::{body::Partial, struck::Band, Mode, TAU};
+
+fn random(state: &mut u32) -> f32 {
+    *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+    (*state >> 8) as f32 / 8388608. - 1.
+}
+
+#[derive(Clone)]
+pub(super) enum Layer {
+    Air(Wind),
+    Strings(Resonance),
+    Clap(Box<Wash>),
+}
+impl Layer {
+    pub(super) fn new(
+        mode: Mode,
+        hz: f32,
+        dt: f32,
+        v: f32,
+        seed: u32,
+        tuning: f32,
+    ) -> Option<Box<Self>> {
+        let voice = match mode {
+            Mode::Air => Self::Air(Wind::new(hz, dt, v, seed)),
+            Mode::Upright => Self::Strings(Resonance::upright(hz, dt, v, seed)),
+            Mode::Saw => Self::Strings(Resonance::saw(hz, dt, v, seed)),
+            Mode::Wash => Self::Clap(Box::new(Wash::new(dt, v, seed, tuning))),
+            _ => return None,
+        };
+        Some(Box::new(voice))
+    }
+    pub(super) fn frame(&mut self) -> [f32; 2] {
+        match self {
+            Self::Air(w) => w.frame(),
+            Self::Strings(s) => s.frame(),
+            Self::Clap(w) => w.frame(),
+        }
+    }
+}
+
+/// A breathy oscillator with variable octave pressure. Each channel sees a
+/// slightly different modulation, retaining a centred fundamental in mono.
+#[derive(Clone)]
+pub(super) struct Wind {
+    dt: f64,
+    target: f64,
+    entry: f64,
+    sweep: f64,
+    log_ratio: f64,
+    phase: f64,
+    age: u64,
+    mod_phase: f64,
+    colour: f32,
+    start_colour: f32,
+}
+impl Wind {
+    fn new(hz: f32, dt: f32, v: f32, mut seed: u32) -> Self {
+        let colour = (v.powi(4) * 1.55).min(1.46);
+        Self {
+            dt: dt.into(),
+            target: hz.into(),
+            entry: hz.into(),
+            sweep: 0.,
+            log_ratio: 0.,
+            phase: 0.,
+            age: 0,
+            mod_phase: f64::from(random(&mut seed)) * 2.1,
+            colour,
+            start_colour: colour,
+        }
+    }
+    // Integrating the changing frequency keeps the phase continuous over
+    // boundaries even when the renderer starts in the middle of a slide.
+    fn cycles(&self, t: f64) -> f64 {
+        if self.sweep == 0. {
+            return self.phase + self.target * t;
+        }
+        let sliding = t.min(self.sweep);
+        self.phase
+            + self.entry * self.sweep * (self.log_ratio * sliding / self.sweep).exp_m1()
+                / self.log_ratio
+            + self.target * (t - sliding)
+    }
+    fn pressure(&self, t: f64) -> f32 {
+        if self.sweep == 0. {
+            return self.colour;
+        }
+        self.start_colour + (self.colour - self.start_colour) * (t / self.sweep).min(1.) as f32
+    }
+    pub(super) fn join(&mut self, prev: &Self, before: u64, length: u64) {
+        let t = before as f64 * prev.dt;
+        self.phase = prev.cycles(t).fract();
+        self.mod_phase = prev.mod_phase + t;
+        self.start_colour = prev.pressure(t);
+        self.entry = prev.target;
+        self.log_ratio = (self.target / self.entry).ln();
+        let semitones = (12. * self.log_ratio / std::f64::consts::LN_2).abs();
+        self.sweep = (semitones * 0.042)
+            .min(0.46)
+            .min(length as f64 * self.dt * 0.72);
+    }
+    fn frame(&mut self) -> [f32; 2] {
+        let t = self.age as f64 * self.dt;
+        self.age += 1;
+        let time = (t + self.mod_phase) as f32;
+        let vibrato = (TAU * 4.45 * time + 0.53 * (TAU * 0.73 * time).sin()).sin();
+        let drift = (TAU * 1.29 * time).sin();
+        let phase = (self.cycles(t).fract() as f32) * TAU + 0.44 * vibrato + 0.20 * drift;
+        let width = 0.18 + 0.14 * (TAU * 3.1 * time).sin();
+        let c = self.pressure(t);
+        let freq = if t < self.sweep {
+            self.entry.max(self.target)
+        } else {
+            self.target
+        };
+        let mut stereo = [0.; 2];
+        let harmonics = [1., 0.07 + c, 0.025 + 0.23 * c, 0.015 + 0.085 * c, 0.057 * c];
+        let gain = (0.54 + 0.061 * vibrato + 0.046 * drift) / (1. + c * c).sqrt();
+        for (i, a) in harmonics.into_iter().enumerate() {
+            let h = (i + 1) as f32;
+            if freq * f64::from(h) * self.dt >= 0.46 {
+                break;
+            }
+            let phi = h * phase + i as f32 * 0.55;
+            let spread = width * h;
+            stereo[0] += a * (phi - spread).sin();
+            stereo[1] += a * (phi + spread).sin();
+        }
+        stereo.map(|x| x * gain)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Resonance {
+    pair: [Vec<Partial>; 2],
+    noise: [Band; 2],
+    seed: u32,
+}
+impl Resonance {
+    // Hard felt strikes two unison strings through a dispersive bridge.
+    // The soundboard has broad resonances in the upper midrange.
+    fn upright(hz: f32, dt: f32, v: f32, mut seed: u32) -> Self {
+        let mut pair = [Vec::with_capacity(42), Vec::with_capacity(42)];
+        let hardness = v * v;
+        let position = 0.105 + 0.007 * random(&mut seed);
+        let stiffness = (0.00046 * (hz / 390.).sqrt()).clamp(0.0001, 0.0014);
+        for n in 1..=20 {
+            let h = n as f32;
+            let f = hz * h * (1. + stiffness * (h * h - 1.)).sqrt();
+            if f * dt > 0.46 {
+                break;
+            }
+            let resonance = |centre: f32, width: f32| 1. / (1. + ((f - centre) / width).powi(2));
+            let board = 0.44
+                + 0.84 * resonance(754., 216.)
+                + 1.18 * resonance(1890., 470.)
+                + 0.23 * resonance(3390., 890.);
+            let felt = 1. / (1. + (f / (900. + hardness * 3250.)).powi(3));
+            let strike = (std::f32::consts::PI * h * position).sin();
+            let level = 0.245 * board * felt * strike / h.powf(0.66)
+                * (if n == 1 { 1. } else { 0.33 + hardness });
+            let phase = random(&mut seed) * 0.35 + h * 0.17;
+            let loss = 0.87 + 0.18 * h + 0.016 * h * h + f * 0.00012;
+            for (i, modes) in pair.iter_mut().enumerate() {
+                let side = if i == 0 { -1. } else { 1. };
+                let shift = side * (0.0021 + 0.00039 * random(&mut seed));
+                for (pitch, scale, angle) in [
+                    (1.0019 + shift, 1., phase + side * 0.25 * h),
+                    (1.0019 - shift, 0.34, phase - side * 0.19 * h),
+                ] {
+                    if let Some(p) = Partial::new(f * pitch, level * scale, loss, angle, dt) {
+                        modes.push(p)
+                    }
+                }
+            }
+        }
+        let noise =
+            std::array::from_fn(|_| Band::new(1600. + 2600. * v, 0.82, 0.039 * hardness, 133., dt));
+        Self { pair, noise, seed }
+    }
+
+    // Band-limited unison. The slightly offset oscillators beat against
+    // each other. A velocity-dependent filter leaves the lower voice full.
+    fn saw(hz: f32, dt: f32, v: f32, mut seed: u32) -> Self {
+        let mut pair = [Vec::with_capacity(72), Vec::with_capacity(72)];
+        let spread = 0.0023 + 0.0016 * v;
+        let cutoff = 680. + 4700. * v * v;
+        // Keep the rotation radius just inside unity after f32 rounding.
+        let loss = f32::EPSILON / dt;
+        for n in 1..=36 {
+            let h = n as f32;
+            let f = hz * h;
+            if f * dt > 0.46 {
+                break;
+            }
+            let phase = random(&mut seed) * 0.055;
+            let shape = 1. / (1. + (f / cutoff).powi(3));
+            let hp = (f / 210.).powi(2);
+            let level = 0.56 * shape / h * (hp / (1. + hp));
+            for (i, modes) in pair.iter_mut().enumerate() {
+                let side = if i == 0 { -1. } else { 1. };
+                for (detune, weight, angle) in [
+                    (0., 0.8, phase),
+                    (side * spread, 0.55, phase + side * h * 0.08),
+                ] {
+                    if let Some(p) =
+                        Partial::new(f * (1. + detune), weight * level, loss, angle, dt)
+                    {
+                        modes.push(p)
+                    }
+                }
+            }
+        }
+        let noise = std::array::from_fn(|_| Band::new(1400., 1., 0.003 * v, 63., dt));
+        Self { pair, noise, seed }
+    }
+    fn frame(&mut self) -> [f32; 2] {
+        std::array::from_fn(|i| {
+            let mut x = self.noise[i].next(random(&mut self.seed));
+            for p in &mut self.pair[i] {
+                x += p.next()
+            }
+            x / (1. + x * x).sqrt()
+        })
+    }
+}
+
+/// A gated clap heard through a short resonant room. Early sound is shared.
+/// Independently scattered reflections fill the sides as the sound opens.
+#[derive(Clone)]
+pub(super) struct Wash {
+    bands: [[Band; 4]; 3],
+    seed: u32,
+    dt: f32,
+    time: f32,
+}
+impl Wash {
+    fn new(dt: f32, v: f32, mut seed: u32, tuning: f32) -> Self {
+        let bands = std::array::from_fn(|_| {
+            let shift = tuning * (1. + 0.045 * random(&mut seed));
+            [
+                Band::new(680. * shift, 5.4, 0.133, 0., dt),
+                Band::new(1270. * shift, 4.2, 0.078, 0., dt),
+                Band::new(2300. * shift, 3.5, 0.060 * v, 0., dt),
+                Band::new(4700. * shift, 2.1, 0.058 * v * v, 0., dt),
+            ]
+        });
+        Self {
+            bands,
+            seed,
+            dt,
+            time: 0.,
+        }
+    }
+    fn frame(&mut self) -> [f32; 2] {
+        let t = self.time;
+        self.time += self.dt;
+        let [direct, l, r] = self.bands.each_mut().map(|bands| {
+            let x = random(&mut self.seed);
+            bands.iter_mut().map(|b| b.next(x)).sum::<f32>()
+        });
+        let distance = ((t - 0.04) * 8.).clamp(0., 1.);
+        let env = (-((t - 0.30).max(0.)) * 17.).exp();
+        [l, r].map(|wet| ((1. - 0.62 * distance) * direct + (0.19 + 0.76 * distance) * wet) * env)
+    }
+}

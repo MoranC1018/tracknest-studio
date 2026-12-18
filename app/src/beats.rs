@@ -19,9 +19,10 @@ pub const SOUNDS: [Sound; 9] = [
     Sound("frame-drum", 64),
 ];
 // An alternate occupies its existing row and uses the same MIDI kit key.
-const ALTERNATES: [(usize, Sound); 3] = [
+const ALTERNATES: [(usize, Sound); 4] = [
     (1, Sound("punch-kick", SOUNDS[1].1)),
     (2, Sound("wire-snare", SOUNDS[2].1)),
+    (3, Sound("air-clap", SOUNDS[3].1)),
     (4, Sound("pedal-hat", SOUNDS[4].1)),
 ];
 #[derive(Clone, Copy, Debug)]

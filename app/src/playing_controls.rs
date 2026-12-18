@@ -103,6 +103,44 @@ fn try_paired_strings_on_a_linked_pattern_before_applying_or_undoing() {
 }
 
 #[test]
+fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
+    for (sound, title) in [
+        ("bright-upright", "Bright Upright"),
+        ("air-lead", "Air Lead"),
+        ("unison-saw", "Unison Saw"),
+        ("air-clap", "Air Clap"),
+    ] {
+        let (mut r, id, a, _) = if sound == "air-clap" {
+            setup(980., 640.)
+        } else {
+            setup(1370., 835.)
+        };
+        r.double(&format!("clip-{a}")).unwrap();
+        wait_for_ui(&mut r);
+        let old = r.app.session.p.blocks[&id].clone();
+        crate::check::pick_sound(&mut r, sound).unwrap();
+        let preview = audition(&mut r, "try-melody");
+        assert!(
+            preview.iter().any(|z| (z[0] - z[1]).abs() > 0.001),
+            "{sound}"
+        );
+        assert_eq!(r.app.session.p.blocks[&id], old);
+        press(&mut r, "apply-sound");
+        assert_eq!(r.app.session.p.uses(id), 2);
+        assert!(
+            matches!(&r.app.session.p.blocks[&id].kind,Kind::Notes{preset,..} if preset==sound)
+        );
+        assert!(audition(&mut r, "try-melody") == preview);
+        if sound == "air-lead" {
+            shot(&mut r, title);
+        }
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        wait_for_ui(&mut r);
+        assert_eq!(r.app.session.p.blocks[&id], old);
+    }
+}
+
+#[test]
 fn collapsed_hints_name_only_pinned_fields_and_distinguish_explicit_zero() {
     let (r, id, placement, _) = setup(980., 640.);
     let mut b = r.app.session.p.blocks[&id].clone();

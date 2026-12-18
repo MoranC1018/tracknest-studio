@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::f32::consts::TAU;
 mod body;
+mod colour;
 mod courses;
 mod struck;
 
@@ -49,6 +50,10 @@ enum Mode {
     Wire,
     Pedal,
     Paired,
+    Air,
+    Saw,
+    Upright,
+    Wash,
 }
 
 macro_rules! p {
@@ -56,7 +61,7 @@ macro_rules! p {
         Preset{id:$id,name:$name,family:Family::$f,partials:[$($h),+],attack:$a,decay:$d,sustain:$s,release:$r,mode:Mode::$mode}
     };
 }
-pub static PRESETS: [Preset; 39] = [
+pub static PRESETS: [Preset; 43] = [
     p!(
         "soft-keys",
         "Felt Keys",
@@ -122,6 +127,17 @@ pub static PRESETS: [Preset; 39] = [
         4.8,
         0.,
         0.35
+    ),
+    p!(
+        "bright-upright",
+        "Bright Upright",
+        Keys,
+        Upright,
+        [1., 0., 0., 0., 0.],
+        0.0012,
+        6.,
+        0.,
+        0.32
     ),
     p!(
         "pure-sub",
@@ -355,6 +371,28 @@ pub static PRESETS: [Preset; 39] = [
         0.24
     ),
     p!(
+        "air-lead",
+        "Air Lead",
+        Lead,
+        Air,
+        [1., 0., 0., 0., 0.],
+        0.033,
+        0.24,
+        0.96,
+        0.146
+    ),
+    p!(
+        "unison-saw",
+        "Unison Saw",
+        Lead,
+        Saw,
+        [1., 0., 0., 0., 0.],
+        0.011,
+        0.27,
+        0.86,
+        0.20
+    ),
+    p!(
         "deep-kick",
         "Deep Kick",
         Drums,
@@ -486,12 +524,32 @@ pub static PRESETS: [Preset; 39] = [
         0.,
         0.04
     ),
+    p!(
+        "air-clap",
+        "Air Clap",
+        Drums,
+        Wash,
+        [1., 0., 0., 0., 0.],
+        0.047,
+        0.73,
+        0.,
+        0.04
+    ),
 ];
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
 }
 
 impl Preset {
+    pub fn stereo(&self) -> bool {
+        matches!(
+            self.mode,
+            Mode::Air | Mode::Saw | Mode::Upright | Mode::Wash
+        )
+    }
+    pub fn legato(&self) -> bool {
+        matches!(self.mode, Mode::Air)
+    }
     /// Struck instruments added after the original resonant bank.
     pub fn uses_struck_kit(&self) -> bool {
         matches!(self.mode, Mode::Punch | Mode::Wire | Mode::Pedal)
@@ -531,6 +589,8 @@ pub struct Voice {
     ratio: f32,
     body: Option<Box<body::Body>>,
     hit: Option<Box<struck::Hit>>,
+    layer: Option<Box<colour::Layer>>,
+    legato: Option<f32>,
 }
 impl Voice {
     pub fn new(
@@ -598,6 +658,8 @@ impl Voice {
             },
             dt,
             velocity,
+            layer: colour::Layer::new(p.mode, hz, dt, velocity, seed, ratio),
+            legato: None,
             body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),
             hit: struck::Hit::new(p.mode, dt, velocity, seed, ratio),
             ratio,
@@ -608,9 +670,51 @@ impl Voice {
             noise_band: 0.,
         })
     }
+    /// Join two consecutive held notes. The caller ends the first voice
+    /// on the boundary. A silent key or a repeated pitch takes a new breath.
+    pub fn join(&mut self, previous: &Self, elapsed: u64, length: u64) -> bool {
+        if self.velocity == 0.
+            || previous.velocity == 0.
+            || self.step[0] == previous.step[0]
+            || elapsed == 0
+            || length == 0
+            || self.dt != previous.dt
+        {
+            return false;
+        }
+        if let (Some(colour::Layer::Air(w)), Some(colour::Layer::Air(before))) =
+            (self.layer.as_deref_mut(), previous.layer.as_deref())
+        {
+            w.join(before, elapsed, length);
+            self.legato = Some(previous.envelope_at(previous.dt * elapsed as f32));
+            true
+        } else {
+            false
+        }
+    }
     fn envelope(&self) -> f32 {
-        if self.t < self.attack {
-            let a = self.t / self.attack;
+        self.envelope_at(self.t)
+    }
+    fn envelope_at(&self, t: f32) -> f32 {
+        if let Some(initial) = self.legato {
+            let mix = (t / 0.04).min(1.);
+            return initial * (1. - mix) + self.velocity * self.p.sustain * mix;
+        }
+        let shape = self.shape(t);
+        // The stereo voices include velocity here to crossfade safely down
+        // to silence. Keep the older voices' gain and rounding unchanged.
+        if self.layer.is_some() {
+            shape * self.velocity
+        } else {
+            shape
+        }
+    }
+    fn shape(&self, t: f32) -> f32 {
+        if matches!(self.p.mode, Mode::Wash) && t >= self.attack {
+            return ((self.attack + self.p.decay - t) / 0.08).clamp(0., 1.);
+        }
+        if t < self.attack {
+            let a = t / self.attack;
             return if matches!(self.p.mode, Mode::Paired) {
                 // A rounded pick contact keeps the onset clear of a hard edge.
                 a * a * (3. - 2. * a)
@@ -618,7 +722,7 @@ impl Voice {
                 a
             };
         }
-        let x = ((self.t - self.attack) / self.p.decay).clamp(0., 1.);
+        let x = ((t - self.attack) / self.p.decay).clamp(0., 1.);
         let y = (1. - x) * (1. - x);
         self.p.sustain + (1. - self.p.sustain) * y
     }
@@ -633,8 +737,12 @@ impl Voice {
             || (self.p.sustain == 0. && self.t >= self.attack + self.p.decay)
     }
     pub fn next_sample(&mut self) -> f32 {
+        let [l, r] = self.next_frame();
+        (l + r) * 0.5
+    }
+    pub fn next_frame(&mut self) -> [f32; 2] {
         if self.finished() {
-            return 0.;
+            return [0.; 2];
         }
         let env = if self.release_age >= 0. {
             let f = 1. - self.release_age / self.p.release;
@@ -642,6 +750,11 @@ impl Voice {
         } else {
             self.envelope()
         };
+        if let Some(model) = &mut self.layer {
+            let raw = model.frame();
+            self.advance();
+            return raw.map(|x| (x * env * 0.83).clamp(-1., 1.));
+        }
         let raw = if let Some(body) = &mut self.body {
             body.next()
         } else if let Some(hit) = &mut self.hit {
@@ -668,11 +781,14 @@ impl Voice {
             }
             s
         };
+        self.advance();
+        [raw * env * self.velocity * 0.83; 2]
+    }
+    fn advance(&mut self) {
         self.t += self.dt;
         if self.release_age >= 0. {
             self.release_age += self.dt;
         }
-        raw * env * self.velocity * 0.83
     }
     fn drum_sample(&mut self) -> f32 {
         self.rng ^= self.rng << 13;

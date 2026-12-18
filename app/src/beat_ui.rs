@@ -348,7 +348,7 @@ impl Studio {
                 hint(ui, "Linked repeats change together.");
             });
             self.mark("beat-sounds", sounds.response.rect);
-            sounds.response.on_hover_text("Try another kick, snare or hi-hat on the same rhythm.");
+            sounds.response.on_hover_text("Try another kick, snare, clap or hi-hat on the same rhythm.");
             if ui.available_width() >= 86. {
                 hint(ui, plural(g.hits(), "hit"));
             }
