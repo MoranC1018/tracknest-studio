@@ -22,7 +22,8 @@ pub(super) struct Draft {
     caption: String,
     scope: String,
     parent: Playing,
-    varies: [bool; 6],
+    varies: [bool; 7],
+    picked: bool,
     drum_body: bool,
     upright: bool,
     original: Playing,
@@ -44,6 +45,8 @@ pub(super) fn settings_line(label: &str, v: Playing) -> String {
         v.octave_ring
             .map(|x| format!("Octave ring {x}% (Bright Upright)")),
         v.drum_body.map(|x| format!("Drum body {x}%")),
+        v.string_contact
+            .map(|x| format!("String contact {x}% (Picked Bass)")),
     ];
     format!(
         "\n{label}  /  {}",
@@ -145,7 +148,7 @@ impl Target {
         };
         // A trimmed clip can start halfway through a phrase. Show only
         // inherited values of notes which will actually sound in this clip.
-        let mut varies = [false; 6];
+        let mut varies = [false; 7];
         let mut audible = !notes.is_empty();
         if let Some(c) = c {
             let until = c.offset + c.span.unwrap_or(b.length - c.offset);
@@ -162,6 +165,8 @@ impl Target {
                     varies[3] |= v.damp_db_s.unwrap_or(0) != parent.damp_db_s.unwrap_or(0);
                     varies[4] |= v.octave_ring.unwrap_or(0) != parent.octave_ring.unwrap_or(0);
                     varies[5] |= v.drum_body.unwrap_or(0) != parent.drum_body.unwrap_or(0);
+                    varies[6] |=
+                        v.string_contact.unwrap_or(0) != parent.string_contact.unwrap_or(0);
                 }
             } else {
                 audible = false;
@@ -175,6 +180,7 @@ impl Target {
             block: id,
             caption: format!("{title}   /   {}", b.name),
             upright: preset == "bright-upright",
+            picked: preset == "picked-bass",
             drum_body: looproom_instruments::preset(preset).is_some_and(|p| p.has_drum_body()),
             scope,
             parent,
@@ -345,6 +351,15 @@ impl Studio {
                 "%",
                 "Emphasise the kick beater, lower snare head, cymbal wash, rim rebound or clap room. Zero keeps the original hit.",
             ),
+            (
+                "contact",
+                "String contact",
+                &mut v.string_contact,
+                parent.string_contact,
+                0..=100,
+                "%",
+                "Bring out pick and fret noise on Picked Bass. Touch two different notes for a slide, or leave a gap to pluck again. Zero keeps the original sound.",
+            ),
         ];
         egui::Grid::new("performance-fields")
             .spacing([20., 9.])
@@ -355,6 +370,7 @@ impl Studio {
                     let inactive = match id {
                         "ring" if !d.upright => Some("Upright only"),
                         "body" if !d.drum_body => Some("Other sound"),
+                        "contact" if !d.picked => Some("Other sound"),
                         _ => None,
                     };
                     if let Some(reason) = inactive {

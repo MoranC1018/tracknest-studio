@@ -644,12 +644,13 @@ impl Preset {
 }
 
 /// Physical adjustments for one note. The default leaves every model unchanged.
-/// Both percentages are retained when auditioning a different instrument.
+/// All three percentages are retained when auditioning a different instrument.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Voicing {
     pub cents: i16,
     pub octave_ring: i16,
     pub drum_body: i16,
+    pub string_contact: i16,
 }
 
 #[derive(Clone)]
@@ -736,10 +737,19 @@ impl Voice {
             cents,
             octave_ring: ring_percent,
             drum_body,
+            string_contact,
         } = voicing;
-        if !(0..=100).contains(&ring_percent) || !(0..=100).contains(&drum_body) {
+        if !(0..=100).contains(&ring_percent)
+            || !(0..=100).contains(&drum_body)
+            || !(0..=100).contains(&string_contact)
+        {
             return None;
         }
+        let contact = if matches!(p.mode, Mode::Picked) {
+            f32::from(string_contact) / 100.
+        } else {
+            0.
+        };
         let weight = if p.has_drum_body() {
             f32::from(drum_body) / 100.
         } else {
@@ -803,7 +813,15 @@ impl Voice {
             },
             dt,
             velocity,
-            layer: colour::Layer::new(p.mode, hz, dt, velocity, seed, ratio, ring + weight),
+            layer: colour::Layer::new(
+                p.mode,
+                hz,
+                dt,
+                velocity,
+                seed,
+                ratio,
+                ring + weight + contact,
+            ),
             release_time: p.release + 0.46 * ring,
             legato: None,
             body: body::Body::new(p.mode, hz, dt, velocity, seed, ratio),

@@ -541,3 +541,114 @@ fn drum_body_keeps_inactive_and_zero_overrides_in_nested_copies() {
     s.p.add(spare);
     assert_eq!(storage::required_version(&s.p), 24);
 }
+
+#[test]
+fn bass_contact_round_trips_on_a_slide_without_changing_the_old_session() {
+    let (mut s, c, b) = song("picked-bass");
+    let mut part = s.p.blocks[&b].clone();
+    {
+        let notes = part.notes_mut().unwrap();
+        notes[0].key = 33;
+        notes[0].len = PPQ * 2;
+        notes[1].key = 36;
+    }
+    s.apply(Command::Edit(part)).unwrap();
+    let out = scratch::dir("bass-contact");
+    let old = out.join("Neutral.nest");
+    storage::save(&s.p, &old).unwrap();
+    let bytes = fs::read(&old).unwrap();
+    assert_eq!(&bytes[..8], b"TRACKN22");
+    let mut s = Session::from_project(storage::open(&old).unwrap());
+    let dry = read(&s.p);
+    let mut part = s.p.blocks[&b].clone();
+    let Kind::Notes { playing, notes, .. } = &mut part.kind else {
+        unreachable!()
+    };
+    playing.string_contact = Some(90);
+    notes[0].playing.string_contact = Some(0);
+    s.apply(Command::Edit(part)).unwrap();
+    let joined = read(&s.p);
+    assert!(dry[..48000] == joined[..48000] && dry[48000..] != joined[48000..]);
+    for amount in [-1, 101] {
+        let mut bad = s.p.clip(c).unwrap().clone();
+        bad.playing.string_contact = Some(amount);
+        assert!(s.apply(Command::Adjust(bad)).is_err());
+    }
+    clip(
+        &mut s,
+        c,
+        Playing {
+            string_contact: Some(100),
+            ..Default::default()
+        },
+    );
+    let wet = read(&s.p);
+    assert!(wet[..48000] != joined[..48000]);
+    assert!(s.undo() && read(&s.p) == joined);
+    assert!(s.redo() && read(&s.p) == wet);
+    assert_eq!(storage::required_version(&s.p), 25);
+    assert!(storage::save(&s.p, &old).is_err());
+    assert_eq!(fs::read(&old).unwrap(), bytes);
+    let new = out.join("Playing.nest");
+    storage::save(&s.p, &new).unwrap();
+    let restored = storage::open(&new).unwrap();
+    assert!(read(&restored) == wet);
+    let part = tracknest::device::rehearse_window(&restored, 48753..67364, RATE, 473).unwrap();
+    assert!(part == wet[48753..67364]);
+    assert_eq!(
+        restored.blocks[&b].notes_ref()[0].playing.string_contact,
+        Some(0)
+    );
+    let mut data = fs::read(&new).unwrap();
+    assert_eq!(&data[..8], b"TRACKN25");
+    data[..8].copy_from_slice(b"TRACKN24");
+    let wrong = out.join("Mislabeled.nest");
+    fs::write(&wrong, data).unwrap();
+    assert!(storage::open(&wrong).is_err());
+    let wav = out.join("Bass.wav");
+    formats::export(&restored, &wav, Output::Float, 0, &AtomicBool::new(false)).unwrap();
+    let actual = hound::WavReader::open(&wav)
+        .unwrap()
+        .samples::<f32>()
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(actual.as_slice() == &wet.as_flattened()[..actual.len()]);
+}
+
+#[test]
+fn inactive_contact_is_preserved_in_a_nested_fork_without_revoicing_it() {
+    let (mut s, c, _) = song("bright-upright");
+    let dry = read(&s.p);
+    let value = Playing {
+        string_contact: Some(62),
+        ..Default::default()
+    };
+    clip(&mut s, c, value);
+    assert!(read(&s.p) == dry);
+    let group = s
+        .apply(Command::Group {
+            clips: vec![c],
+            name: "Section".into(),
+        })
+        .unwrap();
+    let linked = copy(&mut s, group, false, BAR);
+    let fork = copy(&mut s, group, true, 2 * BAR);
+    let nested = |p: &Project, id| p.tracks_in(p.clip(id).unwrap().block).unwrap()[0].clips[0].id;
+    let target = nested(&s.p, linked);
+    let other = nested(&s.p, fork);
+    assert_ne!(target, other);
+    clip(&mut s, target, Playing::default());
+    let folder = scratch::dir("optional-fret");
+    let file = folder.join("Parts.nest");
+    storage::save(&s.p, &file).unwrap();
+    let saved = storage::open(&file).unwrap();
+    assert!(saved.clip(nested(&saved, group)).unwrap().playing.empty());
+    assert_eq!(saved.clip(nested(&saved, fork)).unwrap().playing, value);
+    assert_eq!(storage::required_version(&saved), 25);
+    clip(&mut s, other, Playing::default());
+    assert!(storage::required_version(&s.p) < 25);
+    let mut spare = Block::notes("Outtake", "picked-bass", BAR, vec![Note::new(33, 0, PPQ)]);
+    spare.notes_mut().unwrap()[0].playing.string_contact = Some(0);
+    s.p.add(spare);
+    assert_eq!(storage::required_version(&s.p), 25);
+}

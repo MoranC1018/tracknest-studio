@@ -905,6 +905,7 @@ impl Plan<'_> {
                                 cents,
                                 octave_ring: touch.octave_ring.unwrap_or_default(),
                                 drum_body: touch.drum_body.unwrap_or_default(),
+                                string_contact: touch.string_contact.unwrap_or_default(),
                             },
                         )
                         .ok_or("Unable to start voice")?;

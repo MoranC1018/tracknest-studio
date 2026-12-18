@@ -33,7 +33,7 @@ impl Layer {
             Mode::Live | Mode::Loose => Self::Kit(Box::new(live::Kit::new(
                 mode, dt, v, seed, tuning, response,
             ))),
-            Mode::Picked => Self::Electric(live::Electric::new(hz, dt, v, seed)),
+            Mode::Picked => Self::Electric(live::Electric::new(hz, dt, v, seed, response)),
             _ => return None,
         };
         Some(Box::new(voice))

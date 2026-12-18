@@ -506,3 +506,52 @@ fn drum_body_can_be_auditioned_per_piece_and_pinned_for_one_hit() {
         assert!(crate::storage::required_version(&r.app.session.p) < 24);
     }
 }
+
+#[test]
+fn bass_contact_interaction_only_changes_the_selected_playing_layer() {
+    for (w, h) in [(980., 640.), (1370., 835.)] {
+        let (mut r, b, a, c) = setup(w, h);
+        r.app.session.p.tracks[0].name = "Picked Bass".into();
+        let mut part = r.app.session.p.blocks[&b].clone();
+        let Kind::Notes { notes, preset, .. } = &mut part.kind else {
+            unreachable!()
+        };
+        *preset = "picked-bass".into();
+        *notes = vec![
+            Note::new(33, 0, PPQ),
+            Note::new(36, PPQ, PPQ),
+            Note::new(40, PPQ * 3, PPQ),
+        ];
+        r.app.session.apply(Command::Edit(part)).unwrap();
+        wait_for_ui(&mut r);
+        right(&mut r, &format!("clip-{a}"), None);
+        let dry = audition(&mut r, "touch-original");
+        type_in(&mut r, "touch-contact", "90").unwrap();
+        let wet = audition(&mut r, "touch-hear");
+        assert!(dry != wet);
+        assert!(r.hit("touch-apply").unwrap().bottom() < h - 5.);
+        assert!(r.hit("touch-inherit-contact").unwrap().right() < w - 5.);
+        shot(
+            &mut r,
+            if w > 1000. {
+                "String contact"
+            } else {
+                "String contact compact"
+            },
+        );
+        press(&mut r, "touch-apply");
+        let local = r.app.session.p.clip(a).unwrap().playing;
+        assert_eq!(local.string_contact, Some(90));
+        assert!(playing_ui::settings_line("Clip", local).contains("String contact 90%"));
+        assert!(r.app.session.p.clip(c).unwrap().playing.empty());
+        right(&mut r, &format!("clip-{a}"), None);
+        press(&mut r, "touch-inherit-contact");
+        assert!(audition(&mut r, "touch-hear") == dry);
+        press(&mut r, "touch-apply");
+        key(&mut r, Key::Z, Modifiers::COMMAND);
+        wait_for_ui(&mut r);
+        right(&mut r, &format!("clip-{a}"), None);
+        assert!(audition(&mut r, "touch-original") == wet);
+        press(&mut r, "touch-cancel");
+    }
+}

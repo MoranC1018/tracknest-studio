@@ -181,6 +181,7 @@ fn drum_body_does_not_change_the_upright_when_both_controls_are_stored() {
                 cents: 4,
                 octave_ring: 79,
                 drum_body,
+                ..Default::default()
             },
         )
         .unwrap()

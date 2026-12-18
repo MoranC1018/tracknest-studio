@@ -178,9 +178,10 @@ pub(super) struct Electric {
     start: f32,
     overlap: f32,
     metal: f32,
+    contact: Option<Contact>,
 }
 impl Electric {
-    pub(super) fn new(hz: f32, dt: f32, v: f32, mut seed: u32) -> Self {
+    pub(super) fn new(hz: f32, dt: f32, v: f32, mut seed: u32, amount: f32) -> Self {
         Self {
             hz: hz.into(),
             dt: dt.into(),
@@ -193,6 +194,7 @@ impl Electric {
             start: 0.,
             overlap: 0.,
             metal: 1. + 0.07 * random(&mut seed),
+            contact: (amount > 0.).then(|| Contact::new(amount, &mut seed, hz, v)),
         }
     }
     // Integrating the slide analytically also gives a sample-exact
@@ -213,9 +215,16 @@ impl Electric {
         self.entry = previous.hz;
         self.start = previous.at(t);
         let distance = (12. * (self.entry / self.hz).log2()).abs();
-        self.sweep = (0.025 + distance * 0.011)
+        let travel = self
+            .contact
+            .as_ref()
+            .map_or(0., |c| 0.039 * c.amount as f64);
+        self.sweep = (0.025 + distance * 0.011 + travel)
             .min(0.145)
             .min(length as f64 * self.dt * 0.65);
+        if let Some(c) = &mut self.contact {
+            c.excite(self.hz as f32, self.touch, true);
+        }
         self.overlap = (self.sweep as f32 * 0.35).min(0.003);
     }
     fn at(&self, t: f64) -> f32 {
@@ -276,6 +285,9 @@ impl Electric {
         out += knock + 0.035 * pick * (-time * 61.).exp() * (TAU * time * 2440.).sin();
         out *= 0.92 + 0.08 * (1. - (-12. * t).exp());
         out /= (1. + 0.42 * out * out).sqrt();
+        if let Some(contact) = &self.contact {
+            out += contact.amount * (contact.response(self, theta, t, limit) - out);
+        }
         if t < self.overlap {
             out = self.start + (out - self.start) * (t / self.overlap);
         }
@@ -285,5 +297,209 @@ impl Electric {
         let r = self.at(self.age as f64 * self.dt);
         self.age += 1;
         [r, r]
+    }
+}
+
+// A fretted string loses energy briefly as the player crosses the fret.
+// At low pressure the finger excites the windings before the new note
+// settles. This auxiliary model is optional so old performances still use
+// the original pickup, right down to phase and envelope.
+#[derive(Clone)]
+struct Contact {
+    amount: f32,
+    position: f32,
+    speed: f32,
+    phase: f32,
+    side: f32,
+    modes: [(f32, f32); 14],
+}
+
+impl Contact {
+    fn new(amount: f32, seed: &mut u32, hz: f32, v: f32) -> Self {
+        let mut result = Self {
+            amount,
+            position: 0.15 + 0.034 * random(seed),
+            speed: 1. + 0.035 * random(seed),
+            phase: 2.7 * random(seed),
+            side: 1. + 0.025 * random(seed),
+            modes: [(0., 0.); 14],
+        };
+        result.excite(hz, v, false);
+        result
+    }
+
+    // Pluck position, pickup response and mode losses do not change
+    // during a note. Recalculate them only on a new attack or a slide.
+    fn excite(&mut self, hz: f32, v: f32, slide: bool) {
+        let low = ((63. - hz) / 9.).clamp(0., 1.);
+        let edge = (1. - low) * Self::edge(v);
+        let excitation = (self.position + 0.035 * (1. - v) + if slide { 0.062 } else { 0. })
+            * std::f32::consts::PI;
+        for (i, mode) in self.modes.iter_mut().enumerate() {
+            let f = (i + 7) as f32;
+            let comb = (f * excitation).sin() * (0.9 + 0.3 * (f * 1.08).cos());
+            // String motion drives the neck through two broad resonances.
+            let freq = hz * f;
+            let peak = |centre: f32, width: f32| (1. - ((freq - centre) / width).abs()).max(0.);
+            let neck = peak(473. * self.side, 105.) + 0.85 * peak(710., 96.);
+            let wire = peak(1030., 180.);
+            let color =
+                0.42 + neck * 1.09 + wire * (0.70 * (1. - low) + if slide { 0.70 } else { 0. });
+            let band = 0.012 + 0.009 * comb;
+            let loss = (1.33 + 0.121 * f) * (1. - 0.36 * neck);
+            let wound = (1. - ((hz - 38.) / 12.).abs()).clamp(0., 1.);
+            let glint = if slide { 1.55 } else { 0.74 + 0.14 * low };
+            let loss = loss * (1. - 0.70 * neck * wound);
+            let edge_pick = 0.032 * edge * peak(467., 100.);
+            *mode = (band * glint * color * (7. / f).sqrt() + edge_pick, loss);
+        }
+    }
+    fn edge(v: f32) -> f32 {
+        // Soft strokes allow more fret rattle. At harder velocities the
+        // note carries and the short contact adds less colour to its tail.
+        (1. - (v - 0.42) * 5.6).clamp(0., 1.)
+    }
+
+    // The fret and winding excite different bands while the player slides.
+    // Integrate a rise and fall in rubbing speed. A fixed-pitch chirp here
+    // makes each transition sound like a second instrument.
+    fn slide(&self, s: f32, rising: bool, strength: f32) -> f32 {
+        if s >= 3. {
+            return 0.;
+        }
+        let x = s.min(1.);
+        let bend = x * x * (1.25 - 0.54 * x);
+        let dir = if rising { 1. } else { -1. };
+        let drift = if rising { 0. } else { 425. };
+        let cycles = (s * (605. + drift) + dir * 440. * (bend + 0.88 * (s - x))) * self.speed;
+        let a = TAU * 0.09 * cycles;
+        let b = TAU * 0.09 * s * self.side;
+        let tap = (s * 3.).min(1.) * (3. - s).min(1.);
+        let grit = (a + 0.80 * (b * 34.).sin() + 0.67 * (b * 104.).sin() + self.phase).sin();
+        let wire = (a * 1.051 + (b * 81.).sin() * 0.64).sin();
+        let neck = (b * 693. + 1.13 * (b * 44.).sin()).sin();
+        let air = (1.78 * a + 0.9 * (b * 70.).sin()).sin();
+        tap * strength
+            * (0.55 + 0.53 * s).min(1.)
+            * (-1.03 * (s - 0.72).abs()).exp()
+            * (0.045 * grit + 0.022 * wire + 0.041 * neck + 0.019 * air)
+    }
+
+    fn response(&self, string: &Electric, theta: f32, t: f32, limit: f64) -> f32 {
+        let v = string.touch;
+        let hz = string.hz as f32;
+        let up = string.hz > string.entry;
+        let slide = string.sweep > 0.;
+        let fret = string.sweep as f32;
+        let a = if slide { (t - fret).max(0.) } else { t };
+        let pick = 0.49 + 0.77 * v;
+        let ring = (-a * 1.96).exp();
+        // The lower courses retain their octave longer than the open
+        // fundamental. The pickup moves toward an antinode on shorter notes.
+        let low = ((63.0 - hz) / 9.).clamp(0., 1.);
+        let force = ((v - 0.67) * 4.6).clamp(0., 1.);
+        let length = ((hz - 32.) / 24.).clamp(0., 1.);
+        let deep = 0.046 + 0.118 * length + 0.31 * force + if slide { 0.047 } else { 0. };
+        let root = (deep * (0.53 + 0.47 * (-a * 0.68).exp())) * low + 0.63 * (1. - low);
+        let second = (0.600 - 0.074 * ring) * low + (0.123 + 0.19 * (-a * 3.1).exp()) * (1. - low);
+        // A slight loss of tension on release from the pick, followed
+        // by recoupling of the two vibration planes in the low mids.
+        let dip = if slide { 0. } else { 0.34 * low };
+        let phase = theta + dip * (1. - (-a * 17.).exp()) * (1. - (-a * 17.).exp())
+            - dip * (1. - (-a * 44.).exp());
+        let (sn, cs) = phase.sin_cos();
+        let mut out = if limit > 1. { sn * root } else { 0. };
+        if limit > 2. {
+            // The octave involves a second motion at the pickup. Its
+            // brief sag and catch-up are independent of the higher modes.
+            let warp = if a < 0.18 && !slide {
+                let x = (a / 0.062).min(1.);
+                let sag = -1.73 * low * length * x * x * (3. - 2. * x);
+                sag * (1. - ((a - 0.062) / 0.118).clamp(0., 1.))
+            } else {
+                0.
+            };
+            out += if warp == 0. {
+                2. * sn * cs * second
+            } else {
+                (phase * 2. + warp).sin() * second
+            };
+        }
+        // Shifting the point of contact creates nodes in the overtones.
+        // Stiffness on the winding makes the upper partials beat briefly.
+        let tension = (0.014 + 0.027 * length) * self.speed;
+        let bloom = 1. - (-a * 15.).exp();
+        let bright = Self::edge(v);
+        let pressure = if slide { 0.75 } else { 1. };
+        let edge = (1. - low) * bright;
+        let body = (1. - length) * low;
+        let hard = (hz / 64.).clamp(0.14, 1.);
+        for n in 3..=20 {
+            let f = n as f32;
+            if f64::from(f) * 1.035 >= limit {
+                break;
+            }
+            let lift = match n {
+                3 => {
+                    (0.014 + (0.124 + 0.047 * body) * ring) * low * pressure
+                        + (0.049 + 0.045 * ring + 0.134 * bright) * (1. - low)
+                }
+                4 => {
+                    (0.026 + 0.035 * body + 0.042 * ring) * low * pressure
+                        + (0.009 + 0.025 * ring + 0.068 * bright) * (1. - low)
+                }
+                5 => (0.018 + 0.036 * low) * ring * ring + 0.021 * edge,
+                6 => (0.012 + 0.047 * ring) * (1. - length * 0.24) + 0.020 * edge,
+                _ => {
+                    let (amp, loss) = self.modes[n - 7];
+                    amp * (-a * loss).exp()
+                }
+            };
+            let drift = TAU * hz * a * tension * 0.001 * f * f * f;
+            let initial = 0.27 * (f * 1.91 + self.phase).sin() * (-a * 12.).exp();
+            let offset = 0.54 * (f * 2.77 + self.phase).cos();
+            let beat = (TAU * (0.6 + 0.14 * f) * self.speed * a + self.phase).sin();
+            let phi = phase * f + drift + self.phase * 0.5 + bloom * 0.13 * f + beat * 0.052 * f;
+            out += pick * lift * (1. + 0.23 * beat) * (phi + 0.5 * f + initial + offset).sin();
+        }
+        let time = a * self.speed;
+        let rub = if slide {
+            let contact = if t < fret * 0.31 {
+                1. - t / (fret * 0.31) * 0.86
+            } else {
+                0.14 + 0.86 * ((t / fret - 0.78) * 3.5).clamp(0., 1.)
+            };
+            out *= contact;
+            self.slide(t / 0.09, up, if up { 0.69 + v * 0.35 } else { 0.46 })
+        } else {
+            out *= (0.96 + 0.04 * bloom) * (0.72 + 0.28 * (t * 77.).min(1.));
+            let hit = (-time * 167.).exp() * pick;
+            // Fast, irregular pick contact and a little fret chatter. The
+            // slower return of the wire gets louder on a firm stroke.
+            let scrape = (TAU * time * 1875. + 3.1 * (TAU * time * 439.).sin()).sin()
+                + (TAU * time * 952. + 1.74 * (TAU * time * 181.).sin()).sin();
+            let chatter = (TAU * time * 683. + 1.14 * (TAU * time * 37.).sin()).sin()
+                * (-time * 19.).exp()
+                * (t * 54.).min(1.);
+            let slide_back = (TAU * time * (900. - time.min(0.16) * 932.)
+                + 1.25 * (TAU * time * 103.).sin())
+            .sin();
+            let rebound = (TAU * time * 424. + 0.41 * (TAU * time * 120.).sin()).sin();
+            let landing = (time * 129.).min(1.) * (-time * 48.).exp();
+            let impact = 0.013 * chatter
+                + hit * scrape * (0.013 + 0.182 * edge)
+                + landing * (0.031 * slide_back + 0.025 * rebound);
+            let scuff = (TAU * 1195. * time + 1.65 * (TAU * 112. * time).sin()).sin();
+            impact + hit * (0.044 * scuff + 0.018 * (TAU * 1770. * time).sin())
+        };
+        let sparkle = if slide && t < fret {
+            0.
+        } else {
+            let overtone = (TAU * time * 722. + 0.54 * (TAU * 73. * time).sin()).sin();
+            let rattle = (TAU * time * 495. + 0.26 * (TAU * 52. * time).sin()).sin();
+            (0.011 * overtone + 0.011 * rattle) * hard * pick * (-time * 6.).exp()
+        };
+        let full = out + rub + sparkle;
+        full / (1. + 0.20 * full * full).sqrt()
     }
 }
