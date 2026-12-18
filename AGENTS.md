@@ -1,0 +1,8 @@
+# Tracknest Studio
+
+- Use a focused `dev/*` branch. The current public branch is `dev/tracknest`. Preserve existing commits, the default branch and other people's work. Never publish a private development checkout or force-push.
+- Conor Power-Moran (`MoranC1018`) directs product decisions and maintains the repository. For work he develops with a coding agent, use his verified GitHub no-reply identity as primary author. Add the Tracknest Development co-author trailer in [Development](docs/Development.md) only for actual agent contributions. Human-only work gets no such credit. Avoid vendor branding in source, commits, branches and artifacts. Preserve required notices.
+- Keep source audio immutable and projects recoverable. Use original synthetic fixtures. Keep private recordings, licensed references, projects, personal paths, credentials, generated binaries and local configuration out of the entire public history.
+- For changes to user workflows, update the [feature wiki](docs/Features.md), guide, examples and limitations in the same pull request. Check the real UI labels and shortcuts.
+- Reproduce defects first. Keep fixes and tests together. Before a development push, inspect all outgoing commits and run the Windows checkpoint in [Development](docs/Development.md). Tidy only the reviewed scope, count the commits and preserve focused history. Make a separate cleanup commit only for real changes.
+- A source checkpoint does not approve a release. Verify the actual Windows app, user workflow, saved projects, audio, exports and recovery separately. Use the microphone only with an informed participant.
