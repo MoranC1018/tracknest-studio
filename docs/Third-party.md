@@ -30,7 +30,7 @@ The owner selected the original Tracknest Takeoff C mark. The source archive ret
 
 ## Audio and reference provenance
 
-The 48 original synthesized instrument presets including Picked Bass, Stage Kick, Live Snare, Loose Hat and Rim Click, seeded percussion, mixer code and synthetic test performances were created for this project. Two verses and Lantern Steps are original exercises. Ode to Joy uses a public-domain melody from Beethoven's Ninth Symphony with an original synthetic voice, accompaniment and transition. The package includes no commercial recording, microphone take or private reference song.
+The 50 original synthesized instrument presets including Brass Saw, Drift Lead, Picked Bass, Stage Kick, Live Snare, Loose Hat and Rim Click, seeded percussion, mixer code and synthetic test performances were created for this project. Two verses and Lantern Steps are original exercises. Ode to Joy uses a public-domain melody from Beethoven's Ninth Symphony with an original synthetic voice, accompaniment and transition. The package includes no commercial recording, microphone take or private reference song.
 
 The original [Bosca Ceoil](https://github.com/TerryCavanagh/boscaceoil) and [Bosca Ceoil Blue](https://github.com/YuriSizov/boscaceoil-blue) provided workflow references. Blue's upstream LICENSE contains MIT terms and the original Terry Cavanagh BSD-2-Clause-Views notice. [GDSiON](https://github.com/YuriSizov/gdsion) includes upstream and original SiON MIT notices. Its instrument catalog consists of synthesized presets. Example song and individual asset rights can differ from engine licensing. No Bosca or GDSiON source, preset catalog, example music, samples or fonts were copied into this build.
 

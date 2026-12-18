@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Try two mono sounds under **Lead**. **Brass Saw** softens as a note rings. **Drift Lead** glides between touching solo notes and brightens with velocity. Both require format 26. Save an older project under a new name.
 - Connected Picked Bass and Air Lead notes now ease into changes in **Tone**, **Attack** and **Damping** to prevent clicks at the join.
 
 - **String contact** on Picked Bass brings out the sound of a pluck or a sliding finger. A note, pattern or placement can have its own setting. The original sound stays at 0%. Save contact changes to a new format 25 file.

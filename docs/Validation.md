@@ -62,6 +62,12 @@ From the first song bar, sketch a pattern and a recorded part, then add two more
 
 4. From that saved example choose **Use Stage Kick**, **Use Live Snare**, **Use Loose Hat** and **Use Rim Click**. Listen to soft and hard hits, undo, redo and check timing. Make a new **Picked Bass** pattern. Touch two different notes, repeat a pitch, then leave a gap. Compare the slide with a fresh attack. Save under a new name, reopen the format 22 copy, export and check [playback against the WAV](../app/tests/colour.rs). Confirm the format 18 file is unchanged.
 
+## Compare two mono leads
+
+1. In **Create**, draw one low note lasting four beats, then two touching notes with a jump in pitch. Save the initial pattern with **Air Lead** in a disposable project.
+2. Compare **Brass Saw** and **Drift Lead** with **Try melody**. Lower **Velocity** on the first note. Check the changing brightness, release and continuous pitch on the connected Drift Lead pair. Listen again with a gap. Make sure the [picker](../app/src/playing_controls.rs) leaves the linked copies alone until **Apply sound**, and undo restores both.
+3. Keep both sounds in the bin. Use **File > Save project as** with a fresh name, reopen and seek into the glide. Compare the exact [float WAV and playback samples](../app/tests/colour.rs). Check the older project still sounds the same and retains its original bytes. Test the format 26 warning on a separate older build.
+
 ## Shape a bass slide
 
 1. Draw two different low notes in one Picked Bass pattern. Let them touch. Place it twice with **Linked Copy**, then save. Try **Performance > String contact** at 90% on one clip, compare the two attacks, undo and redo. Check the [preview and reset](../app/src/playing_controls.rs) at both window sizes.

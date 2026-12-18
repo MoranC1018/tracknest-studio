@@ -166,6 +166,8 @@ fn live_demos_play_and_export_identically_after_a_seek_and_reopen() {
     };
     let dir = scratch::dir("sound-check");
     for id in [
+        "brass-saw",
+        "drift-lead",
         "picked-bass",
         "live-snare",
         "loose-hat",
@@ -250,6 +252,52 @@ fn stereo_patches_keep_their_image_and_minimum_format_after_reopen() {
         assert_eq!(&data[..8], b"TRACKN21");
         data[..8].copy_from_slice(b"TRACKN20");
         let wrong = root.join(format!("wrong-{sound}.nest"));
+        fs::write(&wrong, data).unwrap();
+        assert!(storage::open(&wrong).is_err());
+    }
+}
+
+#[test]
+fn filtered_leads_require_a_separate_compatible_save_even_in_the_bin() {
+    let dir = scratch::dir("filtered");
+    for id in ["brass-saw", "drift-lead"] {
+        let old = dir.join(format!("previous-{id}.nest"));
+        let line = vec![
+            Note::new(60, 0, PPQ),
+            Note::new(65, PPQ, PPQ),
+            Note::new(62, PPQ * 2, PPQ),
+        ];
+        storage::save(&session("air-lead", line), &old).unwrap();
+        let before = fs::read(&old).unwrap();
+        let mut p = storage::open(&old).unwrap();
+        let palette = p.add(Block::notes("Spare", id, BAR, vec![]));
+        assert_eq!(storage::required_version(&p), 26);
+        p.blocks.remove(&palette);
+        assert_eq!(storage::required_version(&p), 21);
+        let block = p.tracks[0].clips[0].block;
+        let Kind::Notes { preset, notes, .. } = &mut p.blocks.get_mut(&block).unwrap().kind else {
+            unreachable!()
+        };
+        *preset = id.into();
+        notes[0].velocity = 0.38;
+        notes[1].velocity = 0.93;
+        notes[2].velocity = 0.58;
+        assert!(storage::save(&p, &old).is_err());
+        assert_eq!(fs::read(&old).unwrap(), before);
+        let next = dir.join(format!("{id}.nest"));
+        storage::save(&p, &next).unwrap();
+        let restored = storage::open(&next).unwrap();
+        let audio = play(&p);
+        assert!(audio == play(&restored));
+        let start = p.frame(PPQ) + 3193;
+        let stop = start + 12481;
+        let excerpt =
+            tracknest::device::rehearse_window(&restored, start..stop, RATE, 227).unwrap();
+        assert!(excerpt == audio[start as usize..stop as usize]);
+        let mut data = fs::read(&next).unwrap();
+        assert_eq!(&data[..8], b"TRACKN26");
+        data[..8].copy_from_slice(b"TRACKN25");
+        let wrong = dir.join(format!("mislabeled-{id}.nest"));
         fs::write(&wrong, data).unwrap();
         assert!(storage::open(&wrong).is_err());
     }

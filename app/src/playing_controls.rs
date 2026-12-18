@@ -108,6 +108,8 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
         ("bright-upright", "Bright Upright"),
         ("air-lead", "Air Lead"),
         ("unison-saw", "Unison Saw"),
+        ("brass-saw", "Brass Saw"),
+        ("drift-lead", "Drift Lead"),
         ("air-clap", "Air Clap"),
         ("live-snare", "Live Snare"),
         ("loose-hat", "Loose Hat"),
@@ -115,7 +117,7 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
         ("stage-kick", "Stage Kick"),
         ("rim-click", "Rim Click"),
     ] {
-        let (mut r, id, a, _) = if sound == "air-clap" {
+        let (mut r, id, a, _) = if matches!(sound, "air-clap" | "brass-saw") {
             setup(980., 640.)
         } else {
             setup(1370., 835.)
@@ -128,7 +130,10 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
         assert!(preview.iter().any(|z| z[0].abs() > 0.001));
         assert_eq!(
             preview.iter().any(|z| (z[0] - z[1]).abs() > 0.001),
-            !matches!(sound, "picked-bass" | "stage-kick" | "rim-click"),
+            !matches!(
+                sound,
+                "picked-bass" | "stage-kick" | "rim-click" | "brass-saw" | "drift-lead"
+            ),
             "{sound}"
         );
         assert_eq!(r.app.session.p.blocks[&id], old);
@@ -138,7 +143,10 @@ fn stereo_picker_previews_each_voice_without_modifying_the_linked_phrase() {
             matches!(&r.app.session.p.blocks[&id].kind,Kind::Notes{preset,..} if preset==sound)
         );
         assert!(audition(&mut r, "try-melody") == preview);
-        if matches!(sound, "air-lead" | "picked-bass") {
+        if matches!(
+            sound,
+            "air-lead" | "picked-bass" | "brass-saw" | "drift-lead"
+        ) {
             shot(&mut r, title);
         }
         key(&mut r, Key::Z, Modifiers::COMMAND);

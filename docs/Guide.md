@@ -35,6 +35,10 @@ In **Create**, use **Try melody** to compare these sounds on your own notes. **A
 
 These four sounds need at least .nest format 21, even in the bin. Save the upgrade under a new name. MIDI keeps the notes and velocities. Export audio to keep the glide, stereo colour and tails.
 
+For a short brass accent, choose **Lead > Brass Saw** in **Create**. Draw a low note and hold it for two seconds. Listen for the bright opening and softer tail. Try a lower **Velocity** to start with less buzz. Leave a gap for the tail or shorten the note for a stab.
+
+For a lead that moves between pitches, choose **Lead > Drift Lead**. Draw a quiet note and a louder one an octave higher. Touch the two ends to glide and hear the second note brighten. A gap, chord or repeated pitch gives each note a fresh attack. Compare with **Try melody**, then choose **Apply sound**. Both leads start in mono. Use the clip's **Pan** to place them. These sounds need format 26 even in the bin. Choose **File > Save project as** and give an older project a new name.
+
 For a moving bass line, choose **Bass > Picked Bass** in **Create**. Draw two low notes of different pitches with no gap in one pattern. Use **Try melody** to hear the short slide, then shorten the first note to hear two separate plucks. Chords and repeated pitches keep separate attacks. Increase **Velocity** on a low string for more bottom end. **Apply sound** changes linked copies together. Even an unused Picked Bass pattern requires format 22.
 
 ### Edit a performance

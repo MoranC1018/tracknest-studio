@@ -1,4 +1,4 @@
-//! Versions TRACKN02 through TRACKN25 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
+//! Versions TRACKN02 through TRACKN26 use an eight-byte magic, u64 manifest length, SHA-256, UTF-8 manifest,
 //! then native-rate little-endian PCM by sorted asset hash. No external paths.
 use crate::{project::*, song};
 use sha2::{Digest, Sha256};
@@ -133,10 +133,11 @@ const LIVE_VOICES: &[u8; 8] = b"TRACKN22";
 const RING: &[u8; 8] = b"TRACKN23";
 const DRUM_BODY: &[u8; 8] = b"TRACKN24";
 const STRING_CONTACT: &[u8; 8] = b"TRACKN25";
+const ANALOGUE: &[u8; 8] = b"TRACKN26";
 const fn number(header: &[u8; 8]) -> u8 {
     (header[6] - b'0') * 10 + header[7] - b'0'
 }
-pub const LATEST: u8 = number(STRING_CONTACT);
+pub const LATEST: u8 = number(ANALOGUE);
 
 /// A file declaring an unknown schema cannot be decoded even as a partial
 /// project. Stop before reading its manifest or adopting its save path.
@@ -162,6 +163,12 @@ pub(crate) fn upgrade_at(p: &Project, path: &Path) -> Option<(u8, u8)> {
 }
 
 fn format_for(p: &Project) -> &'static [u8; 8] {
+    if p.blocks.values().any(|b| {
+        matches!(&b.kind, Kind::Notes { preset, .. }
+            if looproom_instruments::preset(preset).is_some_and(|s| s.uses_analogue()))
+    }) {
+        return ANALOGUE;
+    }
     // Preserve explicit zeroes and dormant settings when changing instruments.
     let any_touch = |has: fn(&Playing) -> bool| {
         p.blocks.values().any(|b| {
@@ -308,6 +315,7 @@ fn recognized(magic: &[u8]) -> bool {
         || magic == RING
         || magic == DRUM_BODY
         || magic == STRING_CONTACT
+        || magic == ANALOGUE
 }
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("nest.bak")

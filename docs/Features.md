@@ -166,6 +166,8 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Performance > String contact](Guide.md#edit-a-performance) | Right-click a Picked Bass clip or note | Soften a fret change and hear the windings under the finger. |
 | [Performance > Drum body](Guide.md#edit-a-performance) | Right-click a supported drum name, hit or clip | Give one backbeat a deeper shell sound. |
 | [Performance > Octave ring](Guide.md#edit-a-performance) | Right-click a Bright Upright clip or note | Let the last chord ring a little longer. |
+| [Brass Saw](Guide.md#shape-an-instrumental-part) | Create > Lead | Hold a low note, then play it softly for a darker attack. |
+| [Drift Lead](Guide.md#shape-an-instrumental-part) | Create > Lead | Touch two solo notes and raise the velocity of the second. |
 | [Air Lead](Guide.md#shape-an-instrumental-part) | Try melody | Touch two solo notes to hear a glide. |
 | [Unison Saw](Guide.md#shape-an-instrumental-part) | Try melody | Hold a low note and vary its brightness with velocity. |
 | [Air Clap](Guide.md#shape-an-instrumental-part) | Try melody | Add a soft stereo tail to a hit. |
