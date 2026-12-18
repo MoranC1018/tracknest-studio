@@ -33,6 +33,26 @@ pub(super) fn recall(view: &mut WaveView, route: &Route, side: usize, at_frame: 
     view.set(marked(change));
     true
 }
+/// On the first visit, offer a saved edit instead of a non-editable
+/// overlap across the default selection. Respect deliberate subranges and
+/// never move the selection to audio outside the trim.
+pub(super) fn first_edit(view: &mut WaveView, route: &Route, trim: [u64; 2]) {
+    if view.correction.selection.is_some() || view.bounds() != trim {
+        return;
+    }
+    let first = (0..2)
+        .filter(|i| view.selected.is_none_or(|s| s == *i))
+        .filter_map(|side| {
+            let list = route.inputs[side].corrections.changes();
+            let pos = list.partition_point(|v| v.range().start < trim[0]);
+            let edit = list.get(pos).filter(|v| v.range().end <= trim[1])?;
+            Some((edit.range().start, side))
+        })
+        .min();
+    if let Some((frame, side)) = first {
+        recall(view, route, side, frame);
+    }
+}
 fn next(view: &mut WaveView, route: &Route, total: u64) {
     let selected = view.selected;
     let start = view.bounds()[0];
@@ -232,7 +252,7 @@ impl Studio {
             hint(
                 ui,
                 format!(
-                    "Saved pitch {:+} cents, timing {:+} frames. Reset range keeps other edits.",
+                    "Applied pitch {:+} cents, timing {:+} frames. Reset range keeps other edits.",
                     current.cents, current.frames
                 ),
             );

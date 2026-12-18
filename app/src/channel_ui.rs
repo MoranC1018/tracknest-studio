@@ -381,6 +381,9 @@ impl Studio {
                 self.join_parts(ui,block,&mut view,&mut derive);
             }
         });
+        if view.tool == Tool::Correct {
+            local::first_edit(&mut view, channels, [*from, *to]);
+        }
         let mut changed = false;
         view.detail
             .request_input(&self.session.p.media[input], hearing, view.window);

@@ -157,6 +157,23 @@ fn audio_menu_reaches_phrase_timing_and_a_saved_range_can_be_found_again() {
     type_in(&mut r, "range-in", "62000").unwrap();
     press(&mut r, "correct-next");
     assert!(preview(&mut r, "correct-hear") == after);
+    // Reopening a take starts with the whole trim. Show a usable saved
+    // selection immediately instead of an overlap error on a valid document.
+    r.app.wave = Default::default();
+    settle(&mut r);
+    let revision = r.app.session.rev;
+    press(&mut r, "channel-correct");
+    assert_eq!(r.app.session.rev, revision);
+    assert!(preview(&mut r, "correct-hear") == after);
+    // A deliberate range remains available when switching between tools.
+    type_in(&mut r, "range-out", "95400").unwrap();
+    press(&mut r, "channel-range");
+    press(&mut r, "channel-correct");
+    r.app.silent_preview = None;
+    press(&mut r, "correct-hear");
+    assert!(r.app.silent_preview.is_none());
+    press(&mut r, "correct-next");
+    assert!(preview(&mut r, "correct-hear") == after);
     image(&mut r, "Phrase timing");
     press(&mut r, "correct-reset");
     assert!(!r.app.session.p.blocks[&id].route().unwrap().corrected());
