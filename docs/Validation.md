@@ -62,6 +62,12 @@ From the first song bar, sketch a pattern and a recorded part, then add two more
 
 4. From that saved example choose **Use Stage Kick**, **Use Live Snare**, **Use Loose Hat** and **Use Rim Click**. Listen to soft and hard hits, undo, redo and check timing. Make a new **Picked Bass** pattern. Touch two different notes, repeat a pitch, then leave a gap. Compare the slide with a fresh attack. Save under a new name, reopen the format 22 copy, export and check [playback against the WAV](../app/tests/colour.rs). Confirm the format 18 file is unchanged.
 
+## Shape a bass slide
+
+1. Draw two different low notes in one Picked Bass pattern. Let them touch. Place it twice with **Linked Copy**, then save. Try **Performance > String contact** at 90% on one clip, compare the two attacks, undo and redo. Check the [preview and reset](../app/src/playing_controls.rs) at both window sizes.
+2. Leave a short gap before the second note. Compare the distinct pick attack with [the connected slide](../bank/tests/contact.rs). Listen to the whole pattern in each case. Restore the slide. Confirm that changing the sound leaves the control inactive and **Inherit** removes the stored value.
+3. Save a new format 25 copy with contact applied, reopen and compare playback, a seek into the transition and float WAV samples. Confirm the [original file, linked placements and deep copies](../app/tests/playing.rs) retain the expected settings.
+
 ## Compare a drum row with one accented hit
 
 1. Choose **Draw a beat** and put two hits on the second kick row. Choose **Drum sounds** and **Use Stage Kick**. Save the untouched session. Right-click the row, compare **Drum body** at 0% and 85%, then apply. Right-click one hit and enter 0%. Check the other hit keeps the changed sound. Use **Inherit** and compare again. Check [the controls and preview](../app/src/playing_controls.rs) at compact and normal sizes.

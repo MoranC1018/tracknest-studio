@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **String contact** on Picked Bass brings out the sound of a pluck or a sliding finger. A note, pattern or placement can have its own setting. The original sound stays at 0%. Save contact changes to a new format 25 file.
 - Adjust **Drum body** on Stage Kick, Live Snare, Rim Click, Loose Hat and Air Clap. A row, hit or clip can carry its own setting. Older sessions keep their sound. Use a new filename to save an override in format 24.
 - Shape the upper strings and release of **Bright Upright** with **Performance > Octave ring**. Adjust a pattern, one note or a single placement. Earlier parts keep their sound. Saving an override requires format 23 and a new filename for an upgrade.
 

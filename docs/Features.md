@@ -163,6 +163,7 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | --- | --- | --- |
 | [Picked Bass](Guide.md#shape-an-instrumental-part) | Try melody | Join two different pitches for a short slide. |
 | [Bright Upright](Guide.md#shape-an-instrumental-part) | Try melody | Compare a light chord with a hard strike. |
+| [Performance > String contact](Guide.md#edit-a-performance) | Right-click a Picked Bass clip or note | Soften a fret change and hear the windings under the finger. |
 | [Performance > Drum body](Guide.md#edit-a-performance) | Right-click a supported drum name, hit or clip | Give one backbeat a deeper shell sound. |
 | [Performance > Octave ring](Guide.md#edit-a-performance) | Right-click a Bright Upright clip or note | Let the last chord ring a little longer. |
 | [Air Lead](Guide.md#shape-an-instrumental-part) | Try melody | Touch two solo notes to hear a glide. |
