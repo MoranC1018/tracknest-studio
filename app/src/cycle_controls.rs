@@ -184,6 +184,43 @@ fn shift_precision_and_play_use_the_same_song_samples_after_scrolling() {
 }
 
 #[test]
+fn fitted_arrangement_stays_visible_while_the_last_effect_rings_out() {
+    let (mut r, clip) = fixture(980., 640.);
+    r.press("fit").unwrap();
+    draw(&mut r);
+    let mut device = Device::synthetic_playing();
+    device.start = r.app.session.p.frame(4 * BAR + PPQ);
+    r.app.reset_at = BAR;
+    r.app.start_audio(Ok(device), Transport::Song);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    assert!(r.app.cursor() > 4 * BAR);
+    assert_eq!(r.app.view.first, 0);
+    assert!(r.hit(&format!("clip-{clip}")).is_ok());
+    r.app.device.as_ref().unwrap().finish_playback_fixture();
+    draw(&mut r);
+    assert_eq!(r.app.cursor(), BAR);
+    assert_eq!(r.app.view.first, 0);
+}
+
+#[test]
+fn finishing_a_song_reveals_the_starting_cue_after_paging() {
+    let (mut r, _) = fixture(980., 640.);
+    let mut device = Device::synthetic_playing();
+    device.start = r.app.session.p.frame(3 * BAR + 2 * PPQ);
+    r.app.reset_at = PPQ;
+    r.app.start_audio(Ok(device), Transport::Song);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    assert!(r.app.view.first > PPQ);
+    r.app.device.as_ref().unwrap().finish_playback_fixture();
+    draw(&mut r);
+    assert_eq!(r.app.cursor(), PPQ);
+    assert!(r.app.view.first <= PPQ);
+    assert!(!r.app.session.dirty());
+}
+
+#[test]
 fn shortening_the_song_does_not_reinterpret_a_loop_as_whole_song_playback() {
     let (mut r, id) = fixture(980., 640.);
     drag(&mut r, 2., 6.);

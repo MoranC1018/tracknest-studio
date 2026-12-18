@@ -879,8 +879,15 @@ impl Studio {
         let (all, response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
         self.mark("arrange-canvas", all);
         let x = all.left() + HEADER;
-        let left = self.view.first;
         let scroll = self.zoom;
+        let span = ((width - HEADER) * PPQ as f32 / scroll).ceil() as u64;
+        let context = (span / 4).min(BAR);
+        if std::mem::take(&mut self.view.reveal_cursor)
+            && !(self.view.first..self.view.first + span).contains(&self.view.cursor)
+        {
+            self.view.first = self.view.cursor.saturating_sub(context);
+        }
+        let left = self.view.first;
         let clock = crate::automation::Clock::new(&self.session.p);
         let axis = Ruler::new(&clock, x, self.view.at + left, scroll);
         let pixel = |t: u64| x + (t as f64 - left as f64) as f32 * scroll / PPQ as f32;
@@ -889,7 +896,6 @@ impl Studio {
             let raw = left + (((pos - x).max(0.) * PPQ as f32 / scroll).round() as u64);
             ((raw + snap / 2) / snap * snap).min(END)
         };
-        let span = ((width - HEADER) * PPQ as f32 / scroll).ceil() as u64;
         let end = left + span;
         if let Some(track) = self.view.reveal.take() {
             if let Some(i) = self
@@ -1435,8 +1441,14 @@ impl Studio {
                     (first as i64 - wheel.y.signum() as i64).clamp(0, max_row as i64) as usize;
             }
         }
-        if self.active() && self.transport != Transport::Preview && self.view.cursor >= end {
-            self.view.first = self.view.cursor
+        // The transport counts the effects tail, but there's no next page
+        // of clips once the end of the arrangement is already on screen.
+        if self.active()
+            && self.transport != Transport::Preview
+            && self.view.cursor >= end
+            && (self.transport != Transport::Song || end < self.view.length(&self.session.p))
+        {
+            self.view.first = self.view.cursor.saturating_sub(context)
         }
         self.view.row = self.view.row.min(max_row);
         ui.horizontal(|ui| {

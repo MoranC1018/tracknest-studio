@@ -1142,6 +1142,10 @@ impl Device {
         self.pipe.ready.store(true, Release);
         self.pipe.output(out, 2, &mut Transfer::default());
     }
+    pub(crate) fn finish_playback_fixture(&self) {
+        assert!(self.input.is_none() && self.output.is_none() && !self.recorded());
+        self.pipe.eof.store(true, Release);
+    }
     pub(crate) fn synthetic_playing() -> Self {
         Self {
             output: None,

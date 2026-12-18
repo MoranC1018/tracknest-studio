@@ -120,6 +120,7 @@ struct View {
     first: u64,
     row: usize,
     reveal: Option<Id>,
+    reveal_cursor: bool,
     at: u64,
     track: Id,
     volume: bool,
@@ -1329,6 +1330,7 @@ impl Studio {
             self.stop(true);
             if was_song {
                 self.view.cursor = self.reset_at;
+                self.view.reveal_cursor = true;
             }
             if timed {
                 self.invalidate_input();
