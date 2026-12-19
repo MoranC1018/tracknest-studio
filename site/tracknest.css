@@ -12,7 +12,9 @@
   --md-accent-fg-color: #c6b5ff;
 }
 .md-header__button.md-logo img { border-radius: .25rem; }
-.md-banner__inner a { text-decoration: underline; }
+.md-header { background-color: #242135; }
+.md-banner__inner a { color: #e0d3ff; text-decoration: underline; }
+.md-banner__inner a:hover, .md-banner__inner a:focus-visible { color: white; }
 .md-typeset table:not([class]) { font-size: .73rem; }
 .md-typeset table:not([class]) td:first-child { min-width: 6rem; }
 .md-typeset table:not([class]) td:last-child { min-width: 10rem; }
