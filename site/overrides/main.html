@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block announce %}
+  Windows development documentation &middot; {{ config.extra.source_version }}
+  &middot; <a href="{{ config.repo_url }}/tree/{{ config.extra.source_sha }}">Source revision</a>
+  {% if config.extra.guide_range and page and page.file.src_uri == "Guide.md" %}
+  <br>
+  <strong>Project compatibility:</strong> This reader supports .nest formats {{ config.extra.reader_range }}.
+  The source guide's {{ config.extra.guide_range }} range is a known documentation error.
+  {% endif %}
+{% endblock %}
