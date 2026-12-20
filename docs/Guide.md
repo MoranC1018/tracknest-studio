@@ -452,7 +452,7 @@ Choose **File > Save** or press **Ctrl+S**. Pick a name and folder for a new .ne
 
 ### Opening earlier and newer projects
 
-This build reads .nest formats 2 through 22. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **File > Save project as…** before editing whenever you want to keep the earlier version. Use that menu if another Windows program takes the **Ctrl+Shift+S** shortcut.
+This build reads .nest formats 2 through 26. Open an earlier file with **File → Open project or recovery** or **Ctrl+O**. For example, open a format 11 session, add reverb and press **Ctrl+S**. Tracknest asks for a new name because that mix needs format 15. The older project stays unchanged. If you keep the same format, **Save** works as usual. Choose **File > Save project as…** before editing whenever you want to keep the earlier version. Use that menu if another Windows program takes the **Ctrl+Shift+S** shortcut.
 
 **Newer project format** shows the version declared by the file and the highest version this build understands. Choose **Cancel**, Escape or Enter. Your current project stays open. An unknown schema could discard media or edits. Use a newer Tracknest build or open a compatible backup. Renaming the file cannot change its format.
 

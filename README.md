@@ -6,6 +6,8 @@ Tracknest is a native Windows music editor. Start with a blank arrangement. Sing
 
 This branch contains source code for testing. Build locally using the [instructions below](#rebuild-from-source). Back up important work. Microphone timing, audible playback and interactive Windows behavior still require hands-on checks. Open **Help > Feature guide** (F1) in the app or browse the [feature wiki](docs/Features.md) by control name. See the [guide](docs/Guide.md), [workflow coverage](docs/Workflows.md), [validation checklist](docs/Validation.md), [development notes](docs/Development.md) and [third-party notices](docs/Third-party.md).
 
+[Build a searchable preview](site/README.md) from the same Markdown used by the app. The [public website](https://moranc1018.github.io/tracknest-studio/) identifies its own source revision.
+
 ## Start a song
 
 1. Start the locally built **Tracknest.exe**.

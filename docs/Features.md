@@ -125,7 +125,6 @@ Use **Help > Feature guide** or **F1** for this index offline. Press **F10** to 
 | [Mixer panel](Guide.md#use-the-menu-bar-and-panels) | — | Reopen the current fader or routing view. |
 | [Export panel](Guide.md#use-the-menu-bar-and-panels) | — | Return to the current delivery settings. |
 | [Open as Panel](Guide.md#use-the-menu-bar-and-panels) | — | Choose this in the relevant tool menu to open its panel in the workspace. |
-
 | [Float active panel](Guide.md#use-the-menu-bar-and-panels) | — | Move the current panel into its own window. Use the project tab to bring it back to the front. |
 | [Save layout…](Guide.md#use-the-menu-bar-and-panels) | — | Save your panel positions as a .tnlayout file, independently of the song. |
 | [Open layout…](Guide.md#use-the-menu-bar-and-panels) | — | Restore the mixer and editor. A panel with no matching display returns to the tabs. |
