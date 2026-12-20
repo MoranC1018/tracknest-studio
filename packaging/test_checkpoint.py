@@ -181,6 +181,15 @@ class SourceCheck(unittest.TestCase):
                     "<tracknest-development@tracknest.invalid>")
         self.check("1 outgoing", 0)
 
+    def test_only_reviewed_documentation_build_files_are_source(self):
+        (self.root / "site").mkdir()
+        self.write("site/build.py", "# Render the wiki\n")
+        self.commit("Build documentation")
+        self.check("1 outgoing", 0)
+        self.write("site/index.html", "Generated output\n")
+        self.commit("Unexpected HTML")
+        self.check("unreviewed source path")
+
     def test_reject_main_even_from_the_active_development_branch(self):
         plan = self.root / "proposed-refs"
         plan.write_text(

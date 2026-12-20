@@ -14,6 +14,8 @@ ART = {
 SOURCE = re.compile(
     r"AGENTS\.md|README\.md|CHANGELOG\.md|\.gitignore|\.gitattributes|dev\.ps1|"
     r"\.github/workflows/checkpoint\.yml|\.githooks/pre-push|docs/[\w-]+\.md|"
+    r"\.github/workflows/docs\.yml|site/(?:\.gitignore|README\.md|build\.py|test_build\.py|"
+    r"mkdocs\.yml|overrides/main\.html|requirements\.txt|tracknest\.css)|"
     r"app/assets/\.gitattributes|core/\.gitignore|"
     r"(?:app|core|bank|mixer)/(?:Cargo\.(?:lock|toml)|README\.md|build\.rs|"
     r"(?:src|tests|examples)/(?:\w+/)*\w+\.rs)|"

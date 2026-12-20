@@ -1,5 +1,6 @@
 # Local build products, installations and editor files
 /.build/
+/.venv/
 /out/
 /installed/
 **/target/

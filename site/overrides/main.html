@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block announce %}
+  Windows development documentation &middot; {{ config.extra.source_version }}
+  &middot; <a href="{{ config.repo_url }}/tree/{{ config.extra.source_sha }}">Source revision</a>
+  &middot; .nest formats {{ config.extra.reader_range }}
+{% endblock %}
