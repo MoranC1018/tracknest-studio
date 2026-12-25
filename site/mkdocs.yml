@@ -37,7 +37,6 @@ extra_css:
 extra:
   source_version: !ENV TRACKNEST_DOCS_VERSION
   source_sha: !ENV TRACKNEST_DOCS_SHA
-  guide_range: !ENV [TRACKNEST_DOCS_GUIDE_RANGE, ""]
   reader_range: !ENV TRACKNEST_DOCS_READER_RANGE
 validation:
   nav:

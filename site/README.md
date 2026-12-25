@@ -1,24 +1,23 @@
-# Tracknest Studio documentation website
+# Preview the Tracknest Studio wiki
 
-The website builds the public Feature wiki, User guide and Workflow coverage from one reviewed Git revision. Update the Markdown in the app source branch; do not copy it into this directory. The explicit pin in **source.txt** keeps the site on a coherent public development checkpoint while application work continues. It is not a release channel.
+The development site reads [Features](../docs/Features.md), the [Guide](../docs/Guide.md) and [Workflows](../docs/Workflows.md) from this checkout. Edit those files to change the website and offline help together. The app manifest supplies the version. The reader in `app/src/storage.rs` supplies the supported .nest range.
 
-## Preview
+## Run locally
 
-Use Python 3.12 from the repository root:
+From the repository root with Python 3.12 on Windows, run the following commands.
 
-    python -m venv .venv
-    # Activate the virtual environment before the following commands.
-    python -m pip install -r site/requirements.txt
-    python -B site/test_build.py
-    python -B site/build.py
-    python -m http.server 8000 --directory site/_build
+```powershell
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r site/requirements.txt
+.venv/Scripts/python.exe -B site/test_build.py
+.venv/Scripts/python.exe -B site/build.py
+.venv/Scripts/python.exe -m http.server 8000 --bind 127.0.0.1 --directory site/_build
+```
 
-Open http://localhost:8000. Browsing and search require only the built files. The current Material theme is in maintenance through May 2027; its maintainers document a gradual move to [Zensical](https://zensical.org/docs/compatibility/mkdocs/migration/) using the same configuration. If you already have the pinned public commit locally, add `--public-mirror PATH` to the build command to build without fetching it again. The strict build validates Markdown links and headings, then checks rendered links and the search index. The artifact includes a built-in notice if the Guide's numeric compatibility claim differs from the selected source's reader, without changing its Markdown.
+Open [the preview](http://127.0.0.1:8000/). The preview includes local edits. The revision link points at HEAD, so commit the changes before comparing a preview with a pull request. On other platforms use the Python executable under `.venv/bin`.
 
-## Update or publish
+The build checks project compatibility, table continuity, rendered links, page anchors, remote assets and search destinations. Keep the generated files under `site/_build` out of Git.
 
-1. Publish and review the documentation changes on the app's public development branch; copy the full public source SHA into **source.txt** on a docs-only branch.
-2. Open a PR into **main**. Check **Documentation website** and download **tracknest-docs-preview** from the run for an independent preview. Do not merge the app branch to change the website.
-3. For the first deployment only, the repository administrator selects **Settings → Pages → Source → GitHub Actions**. The production job runs only on **main**, including a manual run after enabling Pages. It publishes only the built HTML and its assets. Verify the deployment URL, then check navigation and search from the live site.
+## Review on GitHub
 
-Neither editing the site nor advancing its pin tags a release of the native app.
+The **Documentation website** workflow builds the proposed commit on development pushes and pull requests into `main` or a development branch. Download the **tracknest-docs-preview** artifact to review that commit. Only the `main` workflow publishes the built website using GitHub Pages; it uses the checked-out main revision, not a separate source pin. The build job has read-only repository permissions. The Pages deployment does not publish a native app package or announce a release.
