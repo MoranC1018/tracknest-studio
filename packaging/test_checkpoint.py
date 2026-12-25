@@ -190,6 +190,15 @@ class SourceCheck(unittest.TestCase):
         self.commit("Unexpected HTML")
         self.check("unreviewed source path")
 
+    def test_only_the_reviewed_legacy_wiki_pin_is_allowed(self):
+        (self.root / "site").mkdir()
+        self.write("site/source.txt", "a88d4ac42a705804177b36330b7bdbcd3d83c324\n")
+        self.commit("Record the reviewed public wiki source")
+        self.check("1 outgoing", 0)
+        self.write("site/source.txt", "0" * 40 + "\n")
+        self.commit("Change the legacy pin")
+        self.check("unreviewed source path")
+
     def test_reject_main_even_from_the_active_development_branch(self):
         plan = self.root / "proposed-refs"
         plan.write_text(

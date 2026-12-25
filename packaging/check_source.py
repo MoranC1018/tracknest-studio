@@ -11,6 +11,9 @@ ART = {
     "app/assets/Tracknest-header.png": "18d63e680bee9dad9534b050249517247b10b0fcf50d0c1904159083aec34f41",
     "app/assets/Tracknest-Takeoff-C.svg": "08ae72eba2e886e9d3387de70f89151b4d2bcf03710e61b01e8870c3d8f5813e",
 }
+# The old public website pinned one reviewed development commit before the wiki
+# moved into the app checkout. Keep only that exact public history blob allowed.
+HISTORICAL_SOURCE = {"site/source.txt": b"e2c7fde8ae7511a75ec0ee82141f461b6c9d0230"}
 SOURCE = re.compile(
     r"AGENTS\.md|README\.md|CHANGELOG\.md|\.gitignore|\.gitattributes|dev\.ps1|"
     r"\.github/workflows/checkpoint\.yml|\.githooks/pre-push|docs/[\w-]+\.md|"
@@ -57,7 +60,8 @@ def tree_objects(commit, objects):
         if mode != expected or kind != b"blob" or path.casefold() in paths:
             raise ValueError(f"{commit[:9]}: unexpected mode, type or duplicate path for object {oid[:9].decode()}")
         paths.add(path.casefold())
-        if path not in ART and not SOURCE.fullmatch(path):
+        if (path not in ART and not SOURCE.fullmatch(path)
+                and HISTORICAL_SOURCE.get(path) != oid):
             raise ValueError(f"{commit[:9]}: unreviewed source path for object {oid[:9].decode()}")
         objects.setdefault(oid, set()).add(path)
 
