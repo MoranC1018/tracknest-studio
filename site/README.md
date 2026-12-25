@@ -20,4 +20,4 @@ The build checks project compatibility, table continuity, rendered links, page a
 
 ## Review on GitHub
 
-The **Documentation website** workflow builds the proposed commit on development pushes and pull requests into `dev/tracknest`. Download the **tracknest-docs-preview** artifact to review that commit. The workflow has read-only repository permissions. Publishing the standalone website from `main` remains a separate action.
+The **Documentation website** workflow builds the proposed commit on development pushes and pull requests into `main` or a development branch. Download the **tracknest-docs-preview** artifact to review that commit. Only the `main` workflow publishes the built website using GitHub Pages; it uses the checked-out main revision, not a separate source pin. The build job has read-only repository permissions. The Pages deployment does not publish a native app package or announce a release.
